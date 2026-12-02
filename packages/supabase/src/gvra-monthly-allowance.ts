@@ -3,6 +3,16 @@ import { localDateStringInTz, STAFF_CLOCK_TIMEZONE } from "./staff-time-clock-sh
 import { loadActivityTypeByCode } from "./es-time-tracking";
 import { isStaffRole } from "./roles";
 import { isMissingSchemaError } from "./schema-fallback";
+import { isArchivedClient } from "./client-archive";
+import {
+  entryCountsTowardClientBillableWithActivity,
+  isGvraMonthlyAllowanceEntry,
+  type ClientBillableEntry,
+} from "./client-billable";
+import {
+  lastAssigneeInCalendarMonth,
+  type AssignmentEventRow,
+} from "./es-client-assignment-events";
 
 const GVRA_ALLOWANCE_ACTIVITY_CODE = "JT-CSE-051";
 const ALLOWANCE_MINUTES = 120;
@@ -21,6 +31,72 @@ export function assigneeIsEligibleForGvraAllowance(
   return isStaffRole(role);
 }
 
+/** Active path: archived_at is unset (matches historical grant query). */
+export function isActiveForGvraAllowance(
+  archivedAt: string | null | undefined
+): boolean {
+  return archivedAt == null || archivedAt.length === 0;
+}
+
+/**
+ * Archived path: effectively archived at grant time (archived_at <= grantTime).
+ * Pending-archive rows (future archived_at) stay on neither path, matching prior behavior.
+ */
+export function isArchivedForGvraAllowance(
+  archivedAt: string | null | undefined,
+  grantTime: Date
+): boolean {
+  return isArchivedClient(archivedAt, grantTime.getTime());
+}
+
+/** Non-rejected, non-allowance billable service in the month. */
+export function entryIsNonAllowanceBillableService(
+  entry: ClientBillableEntry & { status?: string | null },
+  activity:
+    | { code?: string | null; counts_toward_client_billable?: boolean | null }
+    | null
+    | undefined
+): boolean {
+  if ((entry.status ?? "").toLowerCase() === "rejected") return false;
+  if (isGvraMonthlyAllowanceEntry(entry)) return false;
+  return entryCountsTowardClientBillableWithActivity(entry, activity);
+}
+
+/**
+ * Eligibility gate after demo / discarded filters:
+ * (a) active clients always qualify;
+ * (b) archived clients qualify only with billable non-allowance service that month.
+ */
+export function clientQualifiesForGvraMonthlyAllowance(opts: {
+  archivedAt: string | null | undefined;
+  isDemo?: boolean | null;
+  intakeStatus?: string | null;
+  hasNonAllowanceBillableServiceInMonth: boolean;
+  grantTime: Date;
+}): boolean {
+  if (opts.isDemo === true) return false;
+  if ((opts.intakeStatus ?? "").trim().toLowerCase() === "discarded") return false;
+  if (isActiveForGvraAllowance(opts.archivedAt)) return true;
+  if (isArchivedForGvraAllowance(opts.archivedAt, opts.grantTime)) {
+    return opts.hasNonAllowanceBillableServiceInMonth;
+  }
+  return false;
+}
+
+/**
+ * Prefer the current caseload assignee (same as historical grants).
+ * If none, use the last assignment event on/before month end that covered the month.
+ */
+export function pickGvraAllowanceAssigneeUserId(opts: {
+  currentAssigneeUserId: string | null | undefined;
+  assignmentEvents: AssignmentEventRow[];
+  monthKey: string;
+}): string | null {
+  const current = (opts.currentAssigneeUserId ?? "").trim();
+  if (current) return current;
+  return lastAssigneeInCalendarMonth(opts.assignmentEvents, opts.monthKey);
+}
+
 function monthStartYmdFromDate(d: Date): string {
   const ymd = localDateStringInTz(d, STAFF_CLOCK_TIMEZONE);
   const [y, m] = ymd.split("-");
@@ -31,6 +107,10 @@ function lastDayOfMonthYmd(monthStart: string): string {
   const [y, m] = monthStart.split("-").map(Number);
   const last = new Date(Date.UTC(y, m, 0, 12, 0, 0));
   return `${last.getUTCFullYear()}-${String(last.getUTCMonth() + 1).padStart(2, "0")}-${String(last.getUTCDate()).padStart(2, "0")}`;
+}
+
+function monthKeyFromMonthStart(monthStart: string): string {
+  return monthStart.slice(0, 7);
 }
 
 export type GvraEligibleClient = {
@@ -44,47 +124,185 @@ export type GvraSkippedNonStaffClient = {
   assigneeRole: string | null;
 };
 
+export type GvraSkippedNoAssigneeClient = {
+  clientId: string;
+  reason: "no_assignee";
+};
+
+async function loadCurrentAssigneeUserId(
+  admin: SupabaseClient,
+  clientId: string
+): Promise<string | null> {
+  const { data: assignment } = await admin
+    .from("es_client_assignments")
+    .select("es_user_id")
+    .eq("client_id", clientId)
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  return (assignment?.es_user_id as string | null) ?? null;
+}
+
+async function loadAssignmentEventsForClient(
+  admin: SupabaseClient,
+  clientId: string,
+  monthEndIso: string
+): Promise<AssignmentEventRow[]> {
+  const { data } = await admin
+    .from("es_client_assignment_events")
+    .select("client_id, es_user_id, effective_at")
+    .eq("client_id", clientId)
+    .lte("effective_at", monthEndIso)
+    .order("effective_at", { ascending: true });
+  return (data ?? []).map((row) => ({
+    client_id: row.client_id as string,
+    es_user_id: row.es_user_id as string,
+    effective_at: row.effective_at as string,
+  }));
+}
+
+async function loadClientsWithNonAllowanceBillableServiceInMonth(
+  admin: SupabaseClient,
+  clientIds: string[],
+  monthStart: string,
+  monthEnd: string
+): Promise<Set<string>> {
+  const served = new Set<string>();
+  if (clientIds.length === 0) return served;
+
+  const chunkSize = 200;
+  for (let i = 0; i < clientIds.length; i += chunkSize) {
+    const chunk = clientIds.slice(i, i + chunkSize);
+    const { data, error } = await admin
+      .from("es_time_entries")
+      .select(
+        "client_id, duration_minutes, status, flags, service_activity_types ( code, counts_toward_client_billable )"
+      )
+      .in("client_id", chunk)
+      .gte("service_date", monthStart)
+      .lte("service_date", monthEnd)
+      .neq("status", "rejected");
+
+    if (error) {
+      console.error("gvra allowance billable-service load failed:", error.message);
+      continue;
+    }
+
+    for (const row of data ?? []) {
+      const clientId = row.client_id as string | null;
+      if (!clientId || served.has(clientId)) continue;
+      const embed = row.service_activity_types as
+        | { code?: string | null; counts_toward_client_billable?: boolean | null }
+        | { code?: string | null; counts_toward_client_billable?: boolean | null }[]
+        | null;
+      const activity = Array.isArray(embed) ? embed[0] : embed;
+      const flags = (row.flags as Record<string, boolean> | null) ?? null;
+      if (
+        entryIsNonAllowanceBillableService(
+          {
+            duration_minutes: (row.duration_minutes as number) ?? 0,
+            status: (row.status as string | null) ?? null,
+            flags,
+            counts_toward_client_billable:
+              activity?.counts_toward_client_billable ?? null,
+            activity_code: activity?.code ?? null,
+          },
+          activity
+        )
+      ) {
+        served.add(clientId);
+      }
+    }
+  }
+
+  return served;
+}
+
 async function loadEligibleClients(
   admin: SupabaseClient,
-  serviceNames: string[]
+  serviceNames: string[],
+  opts: { monthStart: string; grantTime: Date }
 ): Promise<{
   eligible: GvraEligibleClient[];
   skippedNonStaff: GvraSkippedNonStaffClient[];
+  skippedNoAssignee: GvraSkippedNoAssigneeClient[];
 }> {
   const { data: services } = await admin
     .from("services")
     .select("id, name")
     .in("name", serviceNames);
   const serviceIds = (services ?? []).map((s) => s.id as string);
-  if (serviceIds.length === 0) return { eligible: [], skippedNonStaff: [] };
+  if (serviceIds.length === 0) {
+    return { eligible: [], skippedNonStaff: [], skippedNoAssignee: [] };
+  }
 
   const { data: clients, error } = await admin
     .from("clients")
     .select("id, current_service_id, archived_at, intake_status, is_demo")
     .in("current_service_id", serviceIds)
-    .is("archived_at", null)
     .neq("intake_status", "discarded");
 
   if (error) {
     console.error("gvra allowance client load failed:", error.message);
-    return { eligible: [], skippedNonStaff: [] };
+    return { eligible: [], skippedNonStaff: [], skippedNoAssignee: [] };
   }
+
+  const monthEnd = lastDayOfMonthYmd(opts.monthStart);
+  const monthKey = monthKeyFromMonthStart(opts.monthStart);
+  const monthEndIso = `${monthEnd}T23:59:59.999Z`;
+
+  const candidates = (clients ?? []).filter((row) => row.is_demo !== true);
+  const archivedCandidateIds = candidates
+    .filter((row) =>
+      isArchivedForGvraAllowance(row.archived_at as string | null, opts.grantTime)
+    )
+    .map((row) => row.id as string);
+
+  const servedArchivedIds = await loadClientsWithNonAllowanceBillableServiceInMonth(
+    admin,
+    archivedCandidateIds,
+    opts.monthStart,
+    monthEnd
+  );
 
   const eligible: GvraEligibleClient[] = [];
   const skippedNonStaff: GvraSkippedNonStaffClient[] = [];
+  const skippedNoAssignee: GvraSkippedNoAssigneeClient[] = [];
 
-  for (const row of clients ?? []) {
-    if (row.is_demo === true) continue;
+  for (const row of candidates) {
     const clientId = row.id as string;
-    const { data: assignment } = await admin
-      .from("es_client_assignments")
-      .select("es_user_id")
-      .eq("client_id", clientId)
-      .order("created_at", { ascending: false })
-      .limit(1)
-      .maybeSingle();
-    const esUserId = (assignment?.es_user_id as string | null) ?? null;
-    if (!esUserId) continue;
+    const archivedAt = (row.archived_at as string | null) ?? null;
+    const qualifies = clientQualifiesForGvraMonthlyAllowance({
+      archivedAt,
+      isDemo: row.is_demo as boolean | null,
+      intakeStatus: row.intake_status as string | null,
+      hasNonAllowanceBillableServiceInMonth: servedArchivedIds.has(clientId),
+      grantTime: opts.grantTime,
+    });
+    if (!qualifies) continue;
+
+    const currentAssigneeUserId = await loadCurrentAssigneeUserId(admin, clientId);
+    let assignmentEvents: AssignmentEventRow[] = [];
+    if (!currentAssigneeUserId) {
+      assignmentEvents = await loadAssignmentEventsForClient(
+        admin,
+        clientId,
+        monthEndIso
+      );
+    }
+    const esUserId = pickGvraAllowanceAssigneeUserId({
+      currentAssigneeUserId,
+      assignmentEvents,
+      monthKey,
+    });
+
+    if (!esUserId) {
+      console.warn(
+        `gvra allowance: skipping client ${clientId} — no staff assignee found for ${monthKey}`
+      );
+      skippedNoAssignee.push({ clientId, reason: "no_assignee" });
+      continue;
+    }
 
     const { data: assigneeProfile } = await admin
       .from("profiles")
@@ -106,18 +324,25 @@ async function loadEligibleClients(
 
     eligible.push({ id: clientId, es_user_id: esUserId });
   }
-  return { eligible, skippedNonStaff };
+  return { eligible, skippedNonStaff, skippedNoAssignee };
 }
 
 /**
  * Grant 2.0 billable hours per IJP/TSE client for a calendar month (Eastern).
  * Idempotent per client + month. Excluded from Active (in-person) ratio via flags.
+ *
+ * Eligible clients:
+ * (a) active (archived_at null) IJP/TSE non-demo clients at grant time;
+ * (b) archived IJP/TSE non-demo clients with non-rejected, non-allowance billable
+ *     service dated in that month.
  */
 export type GvraAllowanceGrantResult = {
   granted: number;
   skipped: number;
   skippedNonStaff: number;
   skippedNonStaffClients: GvraSkippedNonStaffClient[];
+  skippedNoAssignee: number;
+  skippedNoAssigneeClients: GvraSkippedNoAssigneeClient[];
 };
 
 export async function grantGvraMonthlyAllowancesForMonth(
@@ -134,13 +359,26 @@ export async function grantGvraMonthlyAllowancesForMonth(
   }
   if (!activity?.id) {
     console.error("gvra allowance: no activity type for system entries");
-    return { granted: 0, skipped: 0, skippedNonStaff: 0, skippedNonStaffClients: [] };
+    return {
+      granted: 0,
+      skipped: 0,
+      skippedNonStaff: 0,
+      skippedNonStaffClients: [],
+      skippedNoAssignee: 0,
+      skippedNoAssigneeClients: [],
+    };
   }
 
-  const { eligible: clients, skippedNonStaff: skippedNonStaffClients } =
-    await loadEligibleClients(admin, [...GVRA_MONTHLY_SERVICE_NAMES]);
+  const {
+    eligible: clients,
+    skippedNonStaff: skippedNonStaffClients,
+    skippedNoAssignee: skippedNoAssigneeClients,
+  } = await loadEligibleClients(admin, [...GVRA_MONTHLY_SERVICE_NAMES], {
+    monthStart,
+    grantTime: now,
+  });
   let granted = 0;
-  let skipped = skippedNonStaffClients.length;
+  let skipped = skippedNonStaffClients.length + skippedNoAssigneeClients.length;
 
   for (const client of clients) {
     const { data: existingGrant } = await admin
@@ -230,6 +468,8 @@ export async function grantGvraMonthlyAllowancesForMonth(
     skipped,
     skippedNonStaff: skippedNonStaffClients.length,
     skippedNonStaffClients,
+    skippedNoAssignee: skippedNoAssigneeClients.length,
+    skippedNoAssigneeClients,
   };
 }
 
