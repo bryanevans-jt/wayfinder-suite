@@ -16,6 +16,7 @@ import {
   summarizeTimeEntries,
   summarizeTimeEntriesByClientService,
 } from "@/lib/es-time-client";
+import { buildTimesheetClientProfileHref } from "@/lib/timesheet-client-access";
 
 type Props = {
   role: string;
@@ -338,7 +339,15 @@ export function TimesheetWorkspace({
                             isSupervisorRole(role) ||
                             canViewClientProfiles(role)) ? (
                             <Link
-                              href={`/dashboard/clients/${group.clientId}`}
+                              href={
+                                isFieldSpecialistRole(role) || isSupervisorRole(role)
+                                  ? buildTimesheetClientProfileHref({
+                                      clientId: group.clientId,
+                                      monthKey,
+                                      esUserId,
+                                    })
+                                  : `/dashboard/clients/${group.clientId}`
+                              }
                               className="font-medium text-brand-green hover:underline"
                             >
                               {group.clientName}

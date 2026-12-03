@@ -8,6 +8,7 @@ import {
   USER_FACING_FORBIDDEN,
 } from "@wayfinder/supabase/error-log";
 import { getAppSession } from "@wayfinder/supabase/preview-server";
+import { resolveTimesheetPriorClientViewAccess } from "@/lib/timesheet-client-access";
 import { NextResponse } from "next/server";
 
 export async function GET(request: Request) {
@@ -37,12 +38,15 @@ export async function GET(request: Request) {
     if (!session) {
       return NextResponse.json({ error: "Please sign in again to continue." }, { status: 401 });
     }
-    const allowed = await requireStaffClientAccess(session, clientId);
-    if (!allowed) {
+    const admin = createServiceRoleClient();
+    const caseworkAllowed = await requireStaffClientAccess(session, clientId);
+    const priorView = await resolveTimesheetPriorClientViewAccess(admin, session, clientId, {
+      month: url.searchParams.get("month"),
+      es: url.searchParams.get("es"),
+    });
+    if (!caseworkAllowed && !priorView.allowed) {
       return NextResponse.json({ error: USER_FACING_FORBIDDEN }, { status: 403 });
     }
-
-    const admin = createServiceRoleClient();
     const rows = await loadActivityLogs(
       admin,
       {

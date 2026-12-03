@@ -13,6 +13,9 @@ type Props = {
   esName?: string | null;
   defaultFrom: string;
   defaultTo: string;
+  /** Timesheet prior-service access context (month YYYY-MM + source ES). */
+  timesheetMonth?: string | null;
+  timesheetEsUserId?: string | null;
 };
 
 export function ClientActivityReportPanel({
@@ -21,6 +24,8 @@ export function ClientActivityReportPanel({
   esName,
   defaultFrom,
   defaultTo,
+  timesheetMonth = null,
+  timesheetEsUserId = null,
 }: Props) {
   const [dateFrom, setDateFrom] = useState(defaultFrom);
   const [dateTo, setDateTo] = useState(defaultTo);
@@ -40,6 +45,8 @@ export function ClientActivityReportPanel({
           to: dateTo,
           format: "text",
         });
+        if (timesheetMonth) params.set("month", timesheetMonth);
+        if (timesheetEsUserId) params.set("es", timesheetEsUserId);
         const res = await fetch(`/api/exports/client-activity-report?${params.toString()}`);
         if (!res.ok) {
           const parsed = await parseApiErrorResponse(res);
@@ -52,7 +59,7 @@ export function ClientActivityReportPanel({
         setReportText(null);
       }
     });
-  }, [clientId, dateFrom, dateTo]);
+  }, [clientId, dateFrom, dateTo, timesheetMonth, timesheetEsUserId]);
 
   async function copyReport() {
     if (!reportText) return;
@@ -65,7 +72,15 @@ export function ClientActivityReportPanel({
     }
   }
 
-  const csvHref = `/api/exports/client-activity-report?client=${encodeURIComponent(clientId)}&from=${encodeURIComponent(dateFrom)}&to=${encodeURIComponent(dateTo)}&format=csv`;
+  const csvParams = new URLSearchParams({
+    client: clientId,
+    from: dateFrom,
+    to: dateTo,
+    format: "csv",
+  });
+  if (timesheetMonth) csvParams.set("month", timesheetMonth);
+  if (timesheetEsUserId) csvParams.set("es", timesheetEsUserId);
+  const csvHref = `/api/exports/client-activity-report?${csvParams.toString()}`;
 
   return (
     <div className="rounded-xl border border-neutral-200 bg-white p-4">

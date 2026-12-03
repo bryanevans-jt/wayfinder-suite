@@ -10,6 +10,7 @@ import {
   type FormalReportEpisode,
   type FormalReportServiceRow,
 } from "@/lib/formal-report-history";
+import { resolveTimesheetPriorClientViewAccess } from "@/lib/timesheet-client-access";
 import { NextResponse } from "next/server";
 
 export const dynamic = "force-dynamic";
@@ -20,7 +21,7 @@ export const dynamic = "force-dynamic";
  * clients.current_service_id. Paginate past PostgREST's 1000-row default.
  */
 export async function GET(
-  _request: Request,
+  request: Request,
   context: { params: Promise<{ id: string }> }
 ) {
   const route = "api/clients/[id]/formal-reports";
@@ -28,14 +29,19 @@ export async function GET(
   const session = await requireAppSession();
   const caseworkAccess = await requireStaffClientAccess(session, clientId);
   const oversight = canOverseeFormalReportSubmissions(session.effectiveRole);
-  if (!caseworkAccess && !oversight) {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
-  }
 
   const actor = { userId: session.effectiveUserId, userRole: session.effectiveRole };
 
   try {
     const admin = createServiceRoleClient();
+    const url = new URL(request.url);
+    const priorView = await resolveTimesheetPriorClientViewAccess(admin, session, clientId, {
+      month: url.searchParams.get("month"),
+      es: url.searchParams.get("es"),
+    });
+    if (!caseworkAccess && !oversight && !priorView.allowed) {
+      return NextResponse.json({ error: "Not found" }, { status: 404 });
+    }
 
     const [submissions, { data: client }, episodes] = await Promise.all([
       fetchAllPostgrestRows<{

@@ -24,9 +24,15 @@ type SubmissionRow = {
 
 type Props = {
   clientId: string;
+  timesheetMonth?: string | null;
+  timesheetEsUserId?: string | null;
 };
 
-export function SubmittedFormalReportsPanel({ clientId }: Props) {
+export function SubmittedFormalReportsPanel({
+  clientId,
+  timesheetMonth = null,
+  timesheetEsUserId = null,
+}: Props) {
   const [rows, setRows] = useState<SubmissionRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -37,7 +43,13 @@ export function SubmittedFormalReportsPanel({ clientId }: Props) {
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch(`/api/clients/${clientId}/formal-reports`);
+      const params = new URLSearchParams();
+      if (timesheetMonth) params.set("month", timesheetMonth);
+      if (timesheetEsUserId) params.set("es", timesheetEsUserId);
+      const qs = params.toString();
+      const res = await fetch(
+        `/api/clients/${clientId}/formal-reports${qs ? `?${qs}` : ""}`
+      );
       if (!res.ok) {
         const body = (await res.json().catch(() => null)) as { error?: string } | null;
         throw new Error(body?.error ?? "Could not load submitted reports");
@@ -50,7 +62,7 @@ export function SubmittedFormalReportsPanel({ clientId }: Props) {
     } finally {
       setLoading(false);
     }
-  }, [clientId]);
+  }, [clientId, timesheetMonth, timesheetEsUserId]);
 
   useEffect(() => {
     void load();

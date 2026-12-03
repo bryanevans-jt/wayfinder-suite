@@ -64,6 +64,7 @@ import { ClientStageForm } from "./client-stage-form";
 import { NaturalSupportPanel } from "./natural-support-panel";
 import { ClientActivityReportPanel } from "@/components/client-activity-report-panel";
 import { SubmittedFormalReportsPanel } from "@/components/submitted-formal-reports-panel";
+import { ClientAccessDenied } from "@/components/client-access-denied";
 import { ClientPresentGuidanceBanner } from "@/components/client-present-guidance-banner";
 import { IjpClientSignatureSection } from "@/components/ijp-client-signature-section";
 import { canAccessIjpClientSignature } from "@/lib/ijp-field-access";
@@ -71,8 +72,13 @@ import { loadIjpSignatureUiStatus } from "@/lib/ijp-attestation-status";
 import { ServiceEpisodeBadges } from "@/components/service-episode-badges";
 import { VocationalServiceRenderedExportPanel } from "@/components/vocational-service-rendered-export-panel";
 import { loadClientEpisodeContext } from "@/lib/client-episode-data";
+import { resolveTimesheetPriorClientViewAccess } from "@/lib/timesheet-client-access";
+import { monthLabelFromKey } from "@/lib/es-time-data";
 
-type PageProps = { params: Promise<{ id: string }> };
+type PageProps = {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<{ month?: string; es?: string }>;
+};
 
 type ClientDetailRow = {
   id: string;
@@ -163,16 +169,12 @@ async function loadClientDetailRow(
   };
 }
 
-export default async function EsClientDetailPage({ params }: PageProps) {
+export default async function EsClientDetailPage({ params, searchParams }: PageProps) {
   const { id: clientId } = await params;
+  const timesheetQuery = await searchParams;
 
   const session = await requireAppSession();
   const role = session.effectiveRole;
-  const hasWriteAccess = await requireStaffClientAccess(session, clientId);
-  const hasViewAccess = hasWriteAccess || canViewClientProfiles(role);
-  if (!hasViewAccess) {
-    notFound();
-  }
 
   const auditPreview = session.isPreviewing;
 
@@ -194,8 +196,23 @@ export default async function EsClientDetailPage({ params }: PageProps) {
     notFound();
   }
 
+  const hasWriteAccess = await requireStaffClientAccess(session, clientId);
+  const priorTimesheetView = await resolveTimesheetPriorClientViewAccess(
+    admin,
+    session,
+    clientId,
+    timesheetQuery
+  );
+  const hasPriorServiceView = priorTimesheetView.allowed;
+  const hasOrgView = canViewClientProfiles(role);
+  const hasViewAccess = hasWriteAccess || hasOrgView || hasPriorServiceView;
+  if (!hasViewAccess) {
+    return <ClientAccessDenied />;
+  }
+
   // Archived profiles stay open for assigned specialists so they can file owed
   // monthly reports, but casework edits are otherwise read-only.
+  // Timesheet prior-service access is always view-only (never grants write).
   const clientArchived = isArchivedClient(client.archived_at);
   const clientPendingArchive = isPendingArchive(client.archived_at);
   const archiveLocksCasework = clientArchived || clientPendingArchive;
@@ -203,6 +220,9 @@ export default async function EsClientDetailPage({ params }: PageProps) {
   const showCaseworkUi = hasViewAccess && (hasWriteAccess || auditPreview);
   const formReadOnly = auditPreview || !hasWriteAccess || archiveLocksCasework;
   const readOnly = !canWriteCasework;
+  const timesheetMonthLabel = priorTimesheetView.monthKey
+    ? monthLabelFromKey(priorTimesheetView.monthKey)
+    : null;
 
   const ijpSignatureAccess = await canAccessIjpClientSignature(admin, {
     role,
@@ -527,9 +547,10 @@ export default async function EsClientDetailPage({ params }: PageProps) {
   const canWriteNotes = canWriteStaffOnlyClientNotes(role) && !session.isPreviewing;
   const showCheckIns = canLogHospitalityCheckIns(role) || showStaffNotes;
   // Assigned specialists keep formal-report history + launch even when archive locks casework.
+  // Timesheet prior-service viewers get the same report tools (read-only profile).
   const showSubmittedFormalReports =
-    hasWriteAccess || canOverseeFormalReportSubmissions(role);
-  const showFormalReportLaunch = showCaseworkUi;
+    hasWriteAccess || hasPriorServiceView || canOverseeFormalReportSubmissions(role);
+  const showFormalReportLaunch = showCaseworkUi || hasPriorServiceView;
   const canEditEsAssignment = canAssignClientEs(role) && !session.isPreviewing;
   const canEditIntakeAppt =
     canEditClientIntakeAppointment(role) &&
@@ -587,6 +608,13 @@ export default async function EsClientDetailPage({ params }: PageProps) {
           <p className="mt-3 max-w-2xl text-sm text-brand-black/70">
             This client is archived. Profile details are view-only — you can still open official
             monthly reporting from Generate Activity Report below.
+          </p>
+        ) : null}
+        {hasPriorServiceView && !hasWriteAccess && !auditPreview ? (
+          <p className="mt-3 max-w-2xl rounded-lg border border-neutral-200 bg-neutral-50 px-4 py-3 text-sm text-brand-black/80">
+            View-only from your {timesheetMonthLabel ?? "selected"} timesheet — you are not the
+            current assignee. You can review history and open official reporting for that month;
+            casework edits stay with the assigned specialist.
           </p>
         ) : null}
         <dl className="mt-4 grid max-w-2xl gap-3 text-sm sm:grid-cols-2">
@@ -820,12 +848,29 @@ export default async function EsClientDetailPage({ params }: PageProps) {
             clientId={client.id}
             clientName={displayName}
             esName={esDisplayName}
-            defaultFrom={reportDefaultFrom}
-            defaultTo={reportDefaultTo}
+            defaultFrom={
+              priorTimesheetView.monthKey
+                ? `${priorTimesheetView.monthKey}-01`
+                : reportDefaultFrom
+            }
+            defaultTo={
+              priorTimesheetView.monthKey
+                ? (() => {
+                    const [y, m] = priorTimesheetView.monthKey.split("-").map(Number);
+                    return formatLocalDate(new Date(y, m, 0));
+                  })()
+                : reportDefaultTo
+            }
+            timesheetMonth={priorTimesheetView.monthKey}
+            timesheetEsUserId={priorTimesheetView.sourceEsUserId}
           />
         ) : null}
         {showSubmittedFormalReports ? (
-          <SubmittedFormalReportsPanel clientId={client.id} />
+          <SubmittedFormalReportsPanel
+            clientId={client.id}
+            timesheetMonth={priorTimesheetView.monthKey}
+            timesheetEsUserId={priorTimesheetView.sourceEsUserId}
+          />
         ) : null}
         {showCaseworkUi ? <NaturalSupportPanel clientId={client.id} /> : null}
       </section>
