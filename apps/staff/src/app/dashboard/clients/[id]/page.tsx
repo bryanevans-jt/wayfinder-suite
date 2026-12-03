@@ -12,6 +12,7 @@ import {
   isSupervisorRole,
   listContactLogsForClientIds,
 } from "@wayfinder/supabase";
+import { isArchivedClient, isPendingArchive } from "@wayfinder/supabase/client-archive";
 import {
   canAssignClientEs,
   canEditClientIntakeAppointment,
@@ -104,10 +105,11 @@ type ClientDetailRow = {
   disability_history?: string | null;
   authorized_hours?: number | null;
   authorization_end_date?: string | null;
+  archived_at?: string | null;
 };
 
 const CLIENT_SELECT_FULL =
-  "id, user_id, profile_id, full_name, contact_email, current_service_id, current_stage_id, office_id, counselor_id, supervisor_user_id, job_start_date, home_address_line1, home_address_line2, home_city, home_state, home_zip, home_latitude, home_longitude, primary_phone, secondary_phone, employment_goal_primary, employment_goal_primary_other, employment_goal_secondary, employment_goal_secondary_other, prior_client_id, intake_status, intake_scheduling_needed, disability_history, authorized_hours, authorization_end_date";
+  "id, user_id, profile_id, full_name, contact_email, current_service_id, current_stage_id, office_id, counselor_id, supervisor_user_id, job_start_date, home_address_line1, home_address_line2, home_city, home_state, home_zip, home_latitude, home_longitude, primary_phone, secondary_phone, employment_goal_primary, employment_goal_primary_other, employment_goal_secondary, employment_goal_secondary_other, prior_client_id, intake_status, intake_scheduling_needed, disability_history, authorized_hours, authorization_end_date, archived_at";
 
 const CLIENT_SELECT_FULL_WITHOUT_AUTH_HOURS = CLIENT_SELECT_FULL.replace(
   ", authorized_hours, authorization_end_date",
@@ -152,11 +154,12 @@ async function loadClientDetailRow(
   }
 
   return {
-    ...(core.data as Omit<ClientDetailRow, "full_name" | "job_start_date">),
+    ...(core.data as Omit<ClientDetailRow, "full_name" | "job_start_date" | "archived_at">),
     full_name: null,
     job_start_date: null,
     authorized_hours: null,
     authorization_end_date: null,
+    archived_at: null,
   };
 }
 
@@ -172,10 +175,6 @@ export default async function EsClientDetailPage({ params }: PageProps) {
   }
 
   const auditPreview = session.isPreviewing;
-  const canWriteCasework = hasWriteAccess && !auditPreview;
-  const showCaseworkUi = hasViewAccess && (hasWriteAccess || auditPreview);
-  const formReadOnly = auditPreview || !hasWriteAccess;
-  const readOnly = !canWriteCasework;
 
   const supabase = await createServerClient();
 
@@ -194,6 +193,16 @@ export default async function EsClientDetailPage({ params }: PageProps) {
   if (!client) {
     notFound();
   }
+
+  // Archived profiles stay open for assigned specialists so they can file owed
+  // monthly reports, but casework edits are otherwise read-only.
+  const clientArchived = isArchivedClient(client.archived_at);
+  const clientPendingArchive = isPendingArchive(client.archived_at);
+  const archiveLocksCasework = clientArchived || clientPendingArchive;
+  const canWriteCasework = hasWriteAccess && !auditPreview && !archiveLocksCasework;
+  const showCaseworkUi = hasViewAccess && (hasWriteAccess || auditPreview);
+  const formReadOnly = auditPreview || !hasWriteAccess || archiveLocksCasework;
+  const readOnly = !canWriteCasework;
 
   const ijpSignatureAccess = await canAccessIjpClientSignature(admin, {
     role,
@@ -517,8 +526,10 @@ export default async function EsClientDetailPage({ params }: PageProps) {
     canEditClientAuthorizedHoursFields(role) && canWriteCasework;
   const canWriteNotes = canWriteStaffOnlyClientNotes(role) && !session.isPreviewing;
   const showCheckIns = canLogHospitalityCheckIns(role) || showStaffNotes;
+  // Assigned specialists keep formal-report history + launch even when archive locks casework.
   const showSubmittedFormalReports =
-    canWriteCasework || canOverseeFormalReportSubmissions(role);
+    hasWriteAccess || canOverseeFormalReportSubmissions(role);
+  const showFormalReportLaunch = showCaseworkUi;
   const canEditEsAssignment = canAssignClientEs(role) && !session.isPreviewing;
   const canEditIntakeAppt =
     canEditClientIntakeAppointment(role) &&
@@ -560,7 +571,24 @@ export default async function EsClientDetailPage({ params }: PageProps) {
       </Link>
 
       <header className="mt-6 border-b border-neutral-200 pb-6">
-        <h1 className="text-3xl font-semibold text-brand-black">{displayName}</h1>
+        <div className="flex flex-wrap items-center gap-3">
+          <h1 className="text-3xl font-semibold text-brand-black">{displayName}</h1>
+          {clientArchived ? (
+            <span className="rounded-full bg-neutral-200 px-2.5 py-0.5 text-xs font-semibold uppercase tracking-wide text-brand-black/60">
+              Archived
+            </span>
+          ) : clientPendingArchive ? (
+            <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-semibold uppercase tracking-wide text-amber-900">
+              Closing
+            </span>
+          ) : null}
+        </div>
+        {archiveLocksCasework && hasWriteAccess && !auditPreview ? (
+          <p className="mt-3 max-w-2xl text-sm text-brand-black/70">
+            This client is archived. Profile details are view-only — you can still open official
+            monthly reporting from Generate Activity Report below.
+          </p>
+        ) : null}
         <dl className="mt-4 grid max-w-2xl gap-3 text-sm sm:grid-cols-2">
           <div>
             <dt className="font-medium text-brand-black/55">Primary Phone</dt>
@@ -787,7 +815,7 @@ export default async function EsClientDetailPage({ params }: PageProps) {
             />
           </fieldset>
         ) : null}
-        {showCaseworkUi ? (
+        {showFormalReportLaunch ? (
           <ClientActivityReportPanel
             clientId={client.id}
             clientName={displayName}

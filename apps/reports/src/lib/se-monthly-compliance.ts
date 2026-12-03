@@ -1,5 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { clientDisplayName } from "@wayfinder/branding";
+import { isRemovedFromEsCaseload } from "@wayfinder/supabase/client-archive";
+import { loadArchivedClientIdsOwingMonthlyReports } from "@wayfinder/supabase/archived-caseload-visibility";
 import {
   GVRA_DEADLINE_DAY,
   GVRA_DEADLINE_HOUR,
@@ -146,38 +148,27 @@ async function loadSubmittedClientIds(
   return submitted;
 }
 
-export async function loadSeMonthlyCandidates(admin: SupabaseClient): Promise<SeMonthlyCandidate[]> {
-  const { data: gaOffices } = await admin.from("offices").select("id").eq("state", "GA");
-  const officeIds = (gaOffices ?? []).map((o) => o.id as string);
-  if (officeIds.length === 0) return [];
+type SeCandidateClientRow = {
+  id: string;
+  full_name: string | null;
+  user_id: string | null;
+  profile_id: string | null;
+  contact_email: string | null;
+  current_stage_id: string | null;
+  archived_at?: string | null;
+  current_service_id?: string | null;
+};
 
-  const { data: tseServices } = await admin
-    .from("services")
-    .select("id")
-    .ilike("name", "Traditional Supported Employment%");
-  const tseServiceIds = (tseServices ?? []).map((s) => s.id as string);
-  if (tseServiceIds.length === 0) return [];
+async function hydrateSeMonthlyCandidates(
+  admin: SupabaseClient,
+  clients: SeCandidateClientRow[],
+  stageById: Map<string, string>,
+  opts?: { requireKnownStage?: boolean; fallbackStageTitle?: string }
+): Promise<SeMonthlyCandidate[]> {
+  if (clients.length === 0) return [];
 
-  const { data: milestones } = await admin
-    .from("service_milestones")
-    .select("id, title")
-    .in("title", [...SUPPORTED_EMPLOYMENT_STAGES]);
-
-  const stageIds = (milestones ?? []).map((m) => m.id as string);
-  const stageById = new Map((milestones ?? []).map((m) => [m.id as string, m.title as string]));
-  if (stageIds.length === 0) return [];
-
-  const { data: clients } = await admin
-    .from("clients")
-    .select("id, full_name, user_id, profile_id, contact_email, current_stage_id")
-    .in("office_id", officeIds)
-    .in("current_service_id", tseServiceIds)
-    .in("current_stage_id", stageIds)
-    .is("archived_at", null);
-
-  if (!clients?.length) return [];
-
-  const clientIds = clients.map((c) => c.id as string);
+  const requireKnownStage = opts?.requireKnownStage !== false;
+  const clientIds = clients.map((c) => c.id);
   const { data: assignments } = await admin
     .from("es_client_assignments")
     .select("client_id, es_user_id")
@@ -214,14 +205,16 @@ export async function loadSeMonthlyCandidates(admin: SupabaseClient): Promise<Se
 
   const results: SeMonthlyCandidate[] = [];
   for (const client of clients) {
-    const clientId = client.id as string;
+    const clientId = client.id;
     const esUserId = esByClient.get(clientId);
     if (!esUserId) continue;
 
     const stageTitle = client.current_stage_id
-      ? stageById.get(client.current_stage_id as string)
+      ? stageById.get(client.current_stage_id)
       : undefined;
-    if (!stageTitle) continue;
+    const resolvedStage = stageTitle ?? opts?.fallbackStageTitle;
+    if (!resolvedStage) continue;
+    if (requireKnownStage && !stageTitle) continue;
 
     const authId = (client.user_id ?? client.profile_id) as string | null;
     const rosterName =
@@ -231,16 +224,104 @@ export async function loadSeMonthlyCandidates(admin: SupabaseClient): Promise<Se
       clientId,
       clientName: clientDisplayName({
         full_name: rosterName || profileName,
-        contact_email: client.contact_email as string | null,
+        contact_email: client.contact_email,
         id: clientId,
       }),
       esUserId,
       esName: esNameById.get(esUserId) ?? "Unknown ES",
-      stageTitle,
+      stageTitle: resolvedStage,
     });
   }
 
   return results;
+}
+
+export async function loadSeMonthlyCandidates(admin: SupabaseClient): Promise<SeMonthlyCandidate[]> {
+  const { data: gaOffices } = await admin.from("offices").select("id").eq("state", "GA");
+  const officeIds = (gaOffices ?? []).map((o) => o.id as string);
+  if (officeIds.length === 0) return [];
+
+  const { data: tseServices } = await admin
+    .from("services")
+    .select("id")
+    .ilike("name", "Traditional Supported Employment%");
+  const tseServiceIds = (tseServices ?? []).map((s) => s.id as string);
+  if (tseServiceIds.length === 0) return [];
+
+  const { data: milestones } = await admin
+    .from("service_milestones")
+    .select("id, title")
+    .in("title", [...SUPPORTED_EMPLOYMENT_STAGES]);
+
+  const stageIds = (milestones ?? []).map((m) => m.id as string);
+  const stageById = new Map((milestones ?? []).map((m) => [m.id as string, m.title as string]));
+  if (stageIds.length === 0) return [];
+
+  const { data: clients } = await admin
+    .from("clients")
+    .select("id, full_name, user_id, profile_id, contact_email, current_stage_id")
+    .in("office_id", officeIds)
+    .in("current_service_id", tseServiceIds)
+    .in("current_stage_id", stageIds)
+    .is("archived_at", null);
+
+  return hydrateSeMonthlyCandidates(admin, (clients ?? []) as SeCandidateClientRow[], stageById);
+}
+
+/**
+ * Archived TSE clients that still owe an SE Monthly for the given reporting month
+ * (service or GVRA allowance that month, no formal/legacy submission yet).
+ */
+export async function loadArchivedSeMonthlyOwingCandidates(
+  admin: SupabaseClient,
+  reportingMonth: string
+): Promise<SeMonthlyCandidate[]> {
+  const { data: gaOffices } = await admin.from("offices").select("id").eq("state", "GA");
+  const officeIds = (gaOffices ?? []).map((o) => o.id as string);
+  if (officeIds.length === 0) return [];
+
+  const { data: tseServices } = await admin
+    .from("services")
+    .select("id, name")
+    .ilike("name", "Traditional Supported Employment%");
+  const tseServiceIds = (tseServices ?? []).map((s) => s.id as string);
+  if (tseServiceIds.length === 0) return [];
+
+  const serviceNameById = new Map(
+    (tseServices ?? []).map((s) => [s.id as string, s.name as string])
+  );
+
+  const { data: milestones } = await admin.from("service_milestones").select("id, title");
+  const stageById = new Map((milestones ?? []).map((m) => [m.id as string, m.title as string]));
+
+  const { data: archivedClients } = await admin
+    .from("clients")
+    .select(
+      "id, full_name, user_id, profile_id, contact_email, current_stage_id, current_service_id, archived_at"
+    )
+    .in("office_id", officeIds)
+    .in("current_service_id", tseServiceIds)
+    .not("archived_at", "is", null);
+
+  const archivedRows = ((archivedClients ?? []) as SeCandidateClientRow[]).filter((c) =>
+    isRemovedFromEsCaseload(c.archived_at)
+  );
+  if (archivedRows.length === 0) return [];
+
+  const owingIds = await loadArchivedClientIdsOwingMonthlyReports(
+    admin,
+    archivedRows,
+    serviceNameById,
+    new Date(),
+    [reportingMonth]
+  );
+  if (owingIds.size === 0) return [];
+
+  const owingClients = archivedRows.filter((c) => owingIds.has(c.id));
+  return hydrateSeMonthlyCandidates(admin, owingClients, stageById, {
+    requireKnownStage: false,
+    fallbackStageTitle: "Archived",
+  });
 }
 
 export async function computeSeMonthlyNonCompliant(
@@ -249,13 +330,25 @@ export async function computeSeMonthlyNonCompliant(
   now = new Date()
 ): Promise<{ candidates: SeMonthlyCandidate[]; period: ReportingPeriod }> {
   const period = getReportingPeriod(now);
-  const allCandidates = await loadSeMonthlyCandidates(admin);
+  const [allCandidates, archivedOwing] = await Promise.all([
+    loadSeMonthlyCandidates(admin),
+    loadArchivedSeMonthlyOwingCandidates(admin, period.reportingMonth),
+  ]);
   const submittedCurrent = await loadSubmittedClientIds(admin, period.reportingMonth);
   const submittedPrior = await loadSubmittedClientIds(admin, period.priorReportingMonth);
 
-  const candidates = allCandidates.filter(
+  const activeCandidates = allCandidates.filter(
     (c) => !submittedCurrent.has(c.clientId) && submittedPrior.has(c.clientId)
   );
+
+  const seen = new Set(activeCandidates.map((c) => c.clientId));
+  const candidates = [...activeCandidates];
+  for (const row of archivedOwing) {
+    if (seen.has(row.clientId)) continue;
+    if (submittedCurrent.has(row.clientId)) continue;
+    candidates.push(row);
+    seen.add(row.clientId);
+  }
 
   if (alertType === "overdue" && now < overdueAlertAtForReportingMonth(period.reportingMonth)) {
     return { candidates: [], period };

@@ -1,4 +1,5 @@
 import { isRemovedFromEsCaseload } from "@wayfinder/supabase/client-archive";
+import { filterClientsForDefaultCaseloadVisibility } from "@wayfinder/supabase/archived-caseload-visibility";
 import {
   filterRetiredMarketClients,
   retiredMarketContextFromOffices,
@@ -64,6 +65,18 @@ export async function esIsAssignedToClient(esUserId: string, clientId: string): 
   return Boolean(data);
 }
 
+async function loadServicesById(
+  admin: NonNullable<ReturnType<typeof getEsCaseloadAdmin>>
+): Promise<Map<string, { state: string | null; name: string | null }>> {
+  const { data: services } = await admin.from("services").select("id, name, state");
+  return new Map(
+    (services ?? []).map((s) => [
+      s.id as string,
+      { state: s.state as string | null, name: s.name as string | null },
+    ])
+  );
+}
+
 async function dropRetiredMarketClients(
   admin: NonNullable<ReturnType<typeof getEsCaseloadAdmin>>,
   rows: Array<
@@ -71,14 +84,15 @@ async function dropRetiredMarketClients(
       office_id?: string | null;
       referral_state?: string | null;
     }
-  >
+  >,
+  servicesById?: Map<string, { state: string | null; name: string | null }>
 ): Promise<EsCaseloadClientRow[]> {
   if (rows.length === 0) {
     return rows;
   }
-  const [{ data: offices }, { data: services }] = await Promise.all([
+  const [{ data: offices }, resolvedServices] = await Promise.all([
     admin.from("offices").select("id, state, name"),
-    admin.from("services").select("id, name, state"),
+    servicesById ? Promise.resolve(servicesById) : loadServicesById(admin),
   ]);
   const ctx = retiredMarketContextFromOffices(
     (offices ?? []).map((o) => ({
@@ -87,13 +101,26 @@ async function dropRetiredMarketClients(
       name: o.name as string | null,
     }))
   );
-  const servicesById = new Map(
-    (services ?? []).map((s) => [
-      s.id as string,
-      { state: s.state as string | null, name: s.name as string | null },
-    ])
+  return filterRetiredMarketClients(rows, ctx, resolvedServices) as EsCaseloadClientRow[];
+}
+
+/**
+ * Default caseload (View archived off): active clients, plus archived clients that
+ * still owe a monthly report for current/prior-month service or allowance.
+ */
+async function applyDefaultCaseloadArchiveFilter(
+  admin: NonNullable<ReturnType<typeof getEsCaseloadAdmin>>,
+  rows: EsCaseloadClientRow[],
+  servicesById: Map<string, { state: string | null; name: string | null }>
+): Promise<EsCaseloadClientRow[]> {
+  const intakeVisible = rows.filter((c) =>
+    intakeVisibleToFieldStaff((c as EsCaseloadClientRow).intake_status)
   );
-  return filterRetiredMarketClients(rows, ctx, servicesById) as EsCaseloadClientRow[];
+  const serviceNameById = new Map<string, string>();
+  for (const [id, meta] of servicesById) {
+    if (meta.name) serviceNameById.set(id, meta.name);
+  }
+  return filterClientsForDefaultCaseloadVisibility(admin, intakeVisible, serviceNameById);
 }
 
 export async function fetchEsCaseloadClients(
@@ -149,15 +176,12 @@ export async function fetchEsCaseloadClients(
         authorized_hours: null,
         authorization_end_date: null,
       }));
+      const servicesById = await loadServicesById(admin);
       let clients = filterCaseloadDemoClients(rows, demoOnly);
       clients = includeArchived
         ? clients
-        : clients.filter(
-            (c) =>
-              !isRemovedFromEsCaseload(c.archived_at) &&
-              intakeVisibleToFieldStaff((c as EsCaseloadClientRow).intake_status)
-          );
-      clients = await dropRetiredMarketClients(admin, clients);
+        : await applyDefaultCaseloadArchiveFilter(admin, clients, servicesById);
+      clients = await dropRetiredMarketClients(admin, clients, servicesById);
       return { clients, error: null };
     }
   }
@@ -180,7 +204,9 @@ export async function fetchEsCaseloadClients(
       archived_at: null,
       job_start_date: null,
     })) as EsCaseloadClientRow[];
+    const servicesById = await loadServicesById(admin);
     let clients = filterCaseloadDemoClients(rows, demoOnly);
+    // No archived_at column — treat everyone as active (historical DBs).
     clients = includeArchived
       ? clients
       : clients.filter(
@@ -188,7 +214,7 @@ export async function fetchEsCaseloadClients(
             !isRemovedFromEsCaseload(c.archived_at) &&
             intakeVisibleToFieldStaff((c as EsCaseloadClientRow).intake_status)
         );
-    clients = await dropRetiredMarketClients(admin, clients);
+    clients = await dropRetiredMarketClients(admin, clients, servicesById);
     return { clients, error: null };
   }
 
@@ -202,15 +228,13 @@ export async function fetchEsCaseloadClients(
     if (fallback.error) {
       return { clients: [], error: fallback.error.message };
     }
+    const servicesById = await loadServicesById(admin);
     const rows = (fallback.data ?? []) as EsCaseloadClientRow[];
-    let clients = includeArchived
-      ? rows
-      : rows.filter(
-          (c) =>
-            !isRemovedFromEsCaseload(c.archived_at) &&
-            intakeVisibleToFieldStaff(c.intake_status)
-        );
-    clients = await dropRetiredMarketClients(admin, clients);
+    let clients = filterCaseloadDemoClients(rows, demoOnly);
+    clients = includeArchived
+      ? clients
+      : await applyDefaultCaseloadArchiveFilter(admin, clients, servicesById);
+    clients = await dropRetiredMarketClients(admin, clients, servicesById);
     return { clients, error: null };
   }
 
@@ -218,17 +242,14 @@ export async function fetchEsCaseloadClients(
     return { clients: [], error: clientsErr.message };
   }
 
+  const servicesById = await loadServicesById(admin);
   const rows = (clientRows ?? []) as EsCaseloadClientRow[];
   let clients = filterCaseloadDemoClients(rows, demoOnly);
   clients = includeArchived
     ? clients
-    : clients.filter(
-        (c) =>
-          !isRemovedFromEsCaseload(c.archived_at) &&
-          intakeVisibleToFieldStaff(c.intake_status)
-      );
+    : await applyDefaultCaseloadArchiveFilter(admin, clients, servicesById);
 
-  clients = await dropRetiredMarketClients(admin, clients);
+  clients = await dropRetiredMarketClients(admin, clients, servicesById);
 
   return { clients, error: null };
 }

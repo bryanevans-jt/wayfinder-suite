@@ -31,7 +31,12 @@ export function isPendingArchive(
 
 /**
  * Off the ES active caseload as soon as Closed/Dismissed/Services Interrupted is saved
- * (pending or fully archived).
+ * (pending or fully archived), unless a soft-visibility exception applies.
+ *
+ * Soft-visibility (see archived-caseload-visibility.ts): an already-archived client
+ * may still appear on the assigned specialist's default caseload with an Archived
+ * badge while a monthly report is owed for current/prior month service or allowance.
+ * Active clients are never hidden by report completion.
  */
 export function isRemovedFromEsCaseload(archivedAt: string | null | undefined): boolean {
   return archivedAt != null && archivedAt.length > 0;

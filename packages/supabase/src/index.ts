@@ -46,6 +46,7 @@ export type {
   StaffClockEditLogRow,
 } from "./staff-time-clock-shared";
 export * from "./client-archive";
+export * from "./archived-caseload-visibility";
 export * from "./auth-check-email";
 export * from "./auth-profile";
 export * from "./counselor-portal-access";
