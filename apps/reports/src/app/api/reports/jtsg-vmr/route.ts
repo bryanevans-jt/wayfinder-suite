@@ -5,6 +5,7 @@ import { getGoogleAuth, sendEmail } from '@/lib/google';
 import { generateJTSGVMRPdf } from '@/lib/pdf-generator';
 import { recordFormalSubmission } from '@/lib/record-submission';
 import { reportApiLoggedError } from "@/lib/api-error";
+import { reportingMonthFromJtsgVmrFields } from "@wayfinder/supabase/archived-caseload-visibility";
 import { renderTemplatedFlatEmail } from "@wayfinder/supabase/render-templated-email";
 import { NextResponse } from 'next/server';
 
@@ -52,12 +53,16 @@ export async function POST(request: Request) {
       fields: 'id',
     });
 
+    const reportingMonth = reportingMonthFromJtsgVmrFields(
+      String(reportData.MonthofService ?? reportData.Month ?? "")
+    );
+
     await recordFormalSubmission(admin, {
       wayfinderClientId: wayfinderClientId || null,
       clientName: String(reportData.ClientName ?? 'Client'),
       state: 'GA',
       reportTypeSlug: 'jtsgvmr',
-      reportingMonth: null,
+      reportingMonth,
       submittedBy: user.id,
       submittedByName: typedEsName || String(reportData.EmploymentSpecialistName ?? user.email),
       driveFileId: uploaded.data.id ?? null,

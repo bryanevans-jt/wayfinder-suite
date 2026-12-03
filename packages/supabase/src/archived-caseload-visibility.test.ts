@@ -5,6 +5,8 @@ import {
   entryCountsAsServiceOrReportingAllowance,
   monthStillOwesMonthlyReport,
   monthlyFormalReportSlugForServiceName,
+  reportingMonthFromJtsgVmrFields,
+  reportingMonthFromJtsgVmrSnapshot,
   staysOnDefaultCaseloadDespiteArchive,
 } from "./archived-caseload-visibility";
 
@@ -152,5 +154,27 @@ describe("caseloadReportVisibilityMonthKeys", () => {
     const keys = caseloadReportVisibilityMonthKeys(new Date("2026-01-15T17:00:00.000Z"));
     assert.equal(keys.currentMonth, "2026-01");
     assert.equal(keys.priorMonth, "2025-12");
+  });
+});
+
+describe("reportingMonthFromJtsgVmrFields", () => {
+  it("keeps YYYY-MM MonthofService values", () => {
+    assert.equal(reportingMonthFromJtsgVmrFields("2026-11"), "2026-11");
+    assert.equal(
+      reportingMonthFromJtsgVmrSnapshot({ MonthofService: "2026-10" }),
+      "2026-10"
+    );
+  });
+
+  it("derives YYYY-MM from legacy month ranges using created_at year", () => {
+    assert.equal(
+      reportingMonthFromJtsgVmrFields("11/01-11/30", "2026-12-01T12:00:00.000Z"),
+      "2026-11"
+    );
+  });
+
+  it("returns null for empty or unparseable values", () => {
+    assert.equal(reportingMonthFromJtsgVmrFields(""), null);
+    assert.equal(reportingMonthFromJtsgVmrFields("November 2026"), null);
   });
 });

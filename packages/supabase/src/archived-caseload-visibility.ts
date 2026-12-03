@@ -123,6 +123,52 @@ function completionKey(
   return `${clientId}|${monthKey}|${slug}`;
 }
 
+/**
+ * Normalize JTSG VMR month-of-service values to YYYY-MM.
+ * Newer forms store `2026-11`; a few legacy snapshots use ranges like `11/01-11/30`.
+ */
+export function reportingMonthFromJtsgVmrFields(
+  rawMonth: string | null | undefined,
+  fallbackCreatedAt?: string | null
+): string | null {
+  const raw = (rawMonth ?? "").trim();
+  if (!raw) return null;
+  if (/^\d{4}-\d{2}$/.test(raw)) return raw;
+
+  const withYear = raw.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+  if (withYear) {
+    const month = Number(withYear[1]);
+    const year = Number(withYear[3]);
+    if (month >= 1 && month <= 12) {
+      return `${year}-${String(month).padStart(2, "0")}`;
+    }
+  }
+
+  const monthOnly = raw.match(/^(\d{1,2})\/(\d{1,2})(?:\s*[-–]\s*\d{1,2}\/\d{1,2})?$/);
+  if (monthOnly) {
+    const month = Number(monthOnly[1]);
+    if (month < 1 || month > 12) return null;
+    const created = fallbackCreatedAt ? Date.parse(fallbackCreatedAt) : NaN;
+    if (Number.isNaN(created)) return null;
+    const year = new Date(created).getUTCFullYear();
+    return `${year}-${String(month).padStart(2, "0")}`;
+  }
+
+  return null;
+}
+
+export function reportingMonthFromJtsgVmrSnapshot(
+  snapshot: Record<string, unknown> | null | undefined,
+  fallbackCreatedAt?: string | null
+): string | null {
+  if (!snapshot) return null;
+  const raw = snapshot.MonthofService ?? snapshot.MonthOfService ?? snapshot.Month ?? snapshot.month;
+  return reportingMonthFromJtsgVmrFields(
+    raw == null ? null : String(raw),
+    fallbackCreatedAt
+  );
+}
+
 async function loadFormalReportCompletions(
   admin: SupabaseClient,
   clientIds: string[],
@@ -133,6 +179,8 @@ async function loadFormalReportCompletions(
   if (clientIds.length === 0 || months.length === 0 || slugs.length === 0) {
     return completed;
   }
+
+  const monthSet = new Set(months);
 
   const { data: formal } = await admin
     .from("formal_report_submissions")
@@ -147,6 +195,28 @@ async function loadFormalReportCompletions(
     const slug = row.report_type_slug as string | null;
     if (!clientId || !month || (slug !== "seMonthly" && slug !== "jtsgvmr")) continue;
     completed.add(completionKey(clientId, month, slug));
+  }
+
+  // Historical JTSG VMR rows were saved with reporting_month null; derive from snapshot.
+  if (slugs.includes("jtsgvmr")) {
+    const { data: legacyVmr } = await admin
+      .from("formal_report_submissions")
+      .select("wayfinder_client_id, reporting_month, report_type_slug, field_snapshot, created_at")
+      .in("wayfinder_client_id", clientIds)
+      .eq("report_type_slug", "jtsgvmr")
+      .is("reporting_month", null);
+
+    for (const row of legacyVmr ?? []) {
+      const clientId = row.wayfinder_client_id as string | null;
+      if (!clientId) continue;
+      const snapshot = (row.field_snapshot as Record<string, unknown> | null) ?? null;
+      const month = reportingMonthFromJtsgVmrSnapshot(
+        snapshot,
+        (row.created_at as string | null) ?? null
+      );
+      if (!month || !monthSet.has(month)) continue;
+      completed.add(completionKey(clientId, month, "jtsgvmr"));
+    }
   }
 
   // Legacy SE monthly table — only applies to seMonthly.
