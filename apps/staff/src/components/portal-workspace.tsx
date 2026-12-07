@@ -2839,7 +2839,7 @@ export function PortalWorkspace({
               <h2 className="text-lg font-semibold text-brand-black">Assign Staff Role by Email</h2>
               <p className="text-sm text-brand-black/70">
                 Invites the user if they do not exist yet, then sets their Wayfinder Pro role. Only
-                Super Admin can assign Admin (Org Admin cannot grant Admin or Super Admin).
+                Super Admin can assign Admin, Super Admin, or Operations Specialist.
               </p>
               <div className="flex flex-wrap gap-2">
                 <input

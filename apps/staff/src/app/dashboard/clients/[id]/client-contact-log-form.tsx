@@ -8,13 +8,15 @@ import {
   activityCountsTowardClientBillable,
   isNoteOnlyActivityCode,
 } from "@wayfinder/supabase/client-billable";
-import { DEFAULT_ACTIVITY_CODES } from "@wayfinder/supabase/es-time-tracking";
-import type { ServiceActivityType } from "@wayfinder/supabase/es-time-tracking";
-import { defaultActivityMinutes } from "@wayfinder/supabase/es-time-tracking";
+import {
+  DEFAULT_ACTIVITY_CODES,
+  defaultActivityMinutes,
+  todayLocalDate,
+  type ServiceActivityType,
+} from "@wayfinder/supabase/es-time-tracking";
 import type { ActionResult } from "@wayfinder/supabase/error-log";
 import type { ServiceEpisodeRow } from "@wayfinder/supabase/service-episodes";
 import { suggestContactLogFollowUps } from "@wayfinder/supabase/contact-log-suggestions";
-import { todayLocalDate } from "@wayfinder/supabase";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState, useTransition } from "react";
 import { ServiceEpisodePicker } from "@/components/service-episode-picker";

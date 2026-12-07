@@ -106,6 +106,14 @@ begin
       authorized_hours = v_row.authorized_hours,
       authorization_end_date = v_row.end_date
     where c.id = v_client_id;
+  else
+    -- No history rows left: clear denormalized current-auth fields.
+    update public.clients c
+    set
+      authorization_number = null,
+      authorized_hours = null,
+      authorization_end_date = null
+    where c.id = v_client_id;
   end if;
 
   return coalesce(new, old);
@@ -142,7 +150,13 @@ select
   'Backfilled from clients row (migration 20261207140000)',
   c.created_at
 from public.clients c
-left join public.service_episodes se on se.client_id = c.id
+left join lateral (
+  select se0.service_id, se0.authorization_number, se0.started_at
+  from public.service_episodes se0
+  where se0.client_id = c.id
+  order by se0.started_at desc nulls last, se0.created_at desc nulls last
+  limit 1
+) se on true
 where coalesce(c.current_service_id, se.service_id) is not null
   and (
     nullif(trim(coalesce(c.authorization_number, '')), '') is not null

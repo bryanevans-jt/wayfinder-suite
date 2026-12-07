@@ -26,7 +26,8 @@ describe("staff role assignment gates", () => {
     assert.equal(isSuperAdminOnlyAssignableRole("super_admin"), true);
     assert.equal(isSuperAdminOnlyAssignableRole("operations_specialist"), true);
     assert.equal(isAssignableStaffRole("admin"), false);
-    assert.equal(isAssignableStaffRole("operations_specialist"), false);
+    // Surfaced in ASSIGNABLE for picker lists; grant still Super Admin–only via SUPER_ADMIN_ONLY check.
+    assert.equal(isAssignableStaffRole("operations_specialist"), true);
   });
 
   it("allows only Super Admin to grant Admin, Super Admin, or Operations Specialist", () => {

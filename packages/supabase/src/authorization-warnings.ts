@@ -555,11 +555,21 @@ export async function runAuthorizationWarningsScan(
   let endedNotified = 0;
 
   for (const row of authRows ?? []) {
-    const client = row.clients as {
-      id: string;
-      full_name: string | null;
-      current_service_id: string | null;
-    };
+    const clientEmbed = row.clients as
+      | {
+          id: string;
+          full_name: string | null;
+          current_service_id: string | null;
+        }
+      | {
+          id: string;
+          full_name: string | null;
+          current_service_id: string | null;
+        }[]
+      | null;
+    const client = Array.isArray(clientEmbed) ? clientEmbed[0] ?? null : clientEmbed;
+    if (!client?.id) continue;
+
     const serviceEmbed = row.services as { name?: string | null } | { name?: string | null }[] | null;
     const serviceName = Array.isArray(serviceEmbed)
       ? (serviceEmbed[0]?.name ?? null)
@@ -576,7 +586,7 @@ export async function runAuthorizationWarningsScan(
       authorizationStartDate: (row.start_date as string).slice(0, 10),
       authorizationId: row.id as string,
       serviceName,
-      displayName: (client.full_name as string | null) ?? null,
+      displayName: client.full_name ?? null,
     };
     const existing = byClient.get(clientId);
     if (
@@ -589,7 +599,7 @@ export async function runAuthorizationWarningsScan(
     if (authorizationEndedYesterdayOrEarlier(row.end_date as string | null, todayYmd)) {
       const ended = await notifyEndedAuthorizationIfNeeded(admin, {
         clientId,
-        clientName: (client.full_name as string | null)?.trim() || "Client",
+        clientName: client.full_name?.trim() || "Client",
         authorization: authRow,
         serviceName,
         todayYmd,
