@@ -71,8 +71,8 @@ export function authorizationHoursThresholds(
 }
 
 /**
- * Pure evaluator. Returns no active warnings when authorized_hours is null —
- * including no end-date warning.
+ * Pure evaluator. Hour thresholds require authorized_hours. End-date warnings still apply
+ * when only an end date is set for a supported service.
  */
 export function evaluateAuthorizationWarnings(input: {
   authorizedHours: number | null | undefined;
@@ -81,44 +81,17 @@ export function evaluateAuthorizationWarnings(input: {
   serviceName?: string | null;
   /** America/New_York calendar date YYYY-MM-DD. */
   todayYmd: string;
+  /** When set, included in fingerprint (multi-authorization). */
+  authorizationId?: string | null;
 }): AuthorizationWarningEvaluation {
   const endDate = (input.authorizationEndDate ?? null)?.trim().slice(0, 10) || null;
   const billedHours =
     Number.isFinite(input.billedHours) && input.billedHours > 0 ? Number(input.billedHours) : 0;
 
-  if (input.authorizedHours == null) {
-    return {
-      applicable: false,
-      authorizedHours: null,
-      authorizationEndDate: endDate,
-      billedHours,
-      hoursLevel: null,
-      endDatePassed: false,
-      activeKinds: [],
-      thresholds: null,
-      fingerprint: null,
-    };
-  }
-
-  const authorizedHours = Number(input.authorizedHours);
-  if (!Number.isFinite(authorizedHours) || authorizedHours < 0) {
-    return {
-      applicable: false,
-      authorizedHours: null,
-      authorizationEndDate: endDate,
-      billedHours,
-      hoursLevel: null,
-      endDatePassed: false,
-      activeKinds: [],
-      thresholds: null,
-      fingerprint: null,
-    };
-  }
-
   if (!serviceSupportsAuthorizedHoursFields(input.serviceName)) {
     return {
       applicable: false,
-      authorizedHours,
+      authorizedHours: null,
       authorizationEndDate: endDate,
       billedHours,
       hoursLevel: null,
@@ -129,22 +102,47 @@ export function evaluateAuthorizationWarnings(input: {
     };
   }
 
-  const thresholds = authorizationHoursThresholds(authorizedHours, input.serviceName);
-  let hoursLevel: AuthorizationHoursLevel | null = null;
-  if (billedHours > thresholds.exceededAbove) {
-    hoursLevel = "exceeded";
-  } else if (thresholds.approachingAt > 0 && billedHours >= thresholds.approachingAt) {
-    hoursLevel = "approaching";
-  } else if (thresholds.earlyAt > 0 && billedHours >= thresholds.earlyAt) {
-    hoursLevel = "early";
+  const hoursRaw = input.authorizedHours;
+  const hasHours = hoursRaw != null && Number.isFinite(Number(hoursRaw)) && Number(hoursRaw) >= 0;
+  if (!hasHours && !endDate) {
+    return {
+      applicable: false,
+      authorizedHours: null,
+      authorizationEndDate: endDate,
+      billedHours,
+      hoursLevel: null,
+      endDatePassed: false,
+      activeKinds: [],
+      thresholds: null,
+      fingerprint: null,
+    };
   }
 
+  const authorizedHours = hasHours ? Number(hoursRaw) : null;
   const today = input.todayYmd.trim().slice(0, 10);
   const endDatePassed = Boolean(endDate && today && endDate < today);
+
+  let hoursLevel: AuthorizationHoursLevel | null = null;
+  let thresholds: AuthorizationHoursThresholds | null = null;
+  if (authorizedHours != null) {
+    thresholds = authorizationHoursThresholds(authorizedHours, input.serviceName);
+    if (billedHours > thresholds.exceededAbove) {
+      hoursLevel = "exceeded";
+    } else if (thresholds.approachingAt > 0 && billedHours >= thresholds.approachingAt) {
+      hoursLevel = "approaching";
+    } else if (thresholds.earlyAt > 0 && billedHours >= thresholds.earlyAt) {
+      hoursLevel = "early";
+    }
+  }
 
   const activeKinds: AuthorizationWarningKind[] = [];
   if (hoursLevel) activeKinds.push(hoursLevel);
   if (endDatePassed) activeKinds.push("end_date_passed");
+
+  const fingerprintBase = authorizationFingerprint(authorizedHours ?? -1, endDate);
+  const fingerprint = input.authorizationId
+    ? `${input.authorizationId}|${fingerprintBase}`
+    : fingerprintBase;
 
   return {
     applicable: true,
@@ -155,7 +153,7 @@ export function evaluateAuthorizationWarnings(input: {
     endDatePassed,
     activeKinds,
     thresholds,
-    fingerprint: authorizationFingerprint(authorizedHours, endDate),
+    fingerprint: activeKinds.length > 0 || hasHours || endDate ? fingerprint : null,
   };
 }
 
@@ -167,7 +165,7 @@ export function authorizationWarningListLabel(
   if (evaluation.hoursLevel === "exceeded") parts.push("Auth hours exceeded");
   else if (evaluation.hoursLevel === "approaching") parts.push("Auth hours nearly used");
   else if (evaluation.hoursLevel === "early") parts.push("Auth hours watch");
-  if (evaluation.endDatePassed) parts.push("Auth ended");
+  if (evaluation.endDatePassed) parts.push("Auth ended – logs paused");
   return parts.length ? parts.join(" · ") : null;
 }
 
@@ -218,7 +216,7 @@ export function authorizationWarningBannerCopy(evaluation: AuthorizationWarningE
   }
   if (evaluation.endDatePassed && evaluation.authorizationEndDate) {
     lines.push(
-      `Authorization end date ${evaluation.authorizationEndDate} has passed (America/New_York). Soft warning only.`
+      `Authorization end date ${evaluation.authorizationEndDate} has passed (America/New_York). New contact logs are paused for assigned specialists until a new authorization is added.`
     );
   }
   const title =

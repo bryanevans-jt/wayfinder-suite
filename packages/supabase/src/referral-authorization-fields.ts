@@ -6,6 +6,7 @@
 import { isIndividualJobPlacementServiceName } from "@wayfinder/branding";
 import {
   canViewClientProfiles,
+  isAccountantRole,
   isAdminRole,
   isAdminTierRole,
   isFieldSpecialistRole,
@@ -94,6 +95,10 @@ export type ParseAuthorizationEndDateResult =
   | { ok: true; value: string | null }
   | { ok: false; error: string };
 
+export type ParseAuthorizationStartDateResult =
+  | { ok: true; value: string }
+  | { ok: false; error: string };
+
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 /** Empty / null → null (optional). Requires a real calendar YYYY-MM-DD date. */
@@ -122,6 +127,18 @@ export function parseAuthorizationEndDate(raw: unknown): ParseAuthorizationEndDa
   return { ok: true, value: trimmed };
 }
 
+/** Required for new authorization rows. */
+export function parseAuthorizationStartDate(raw: unknown): ParseAuthorizationStartDateResult {
+  const parsed = parseAuthorizationEndDate(raw);
+  if (!parsed.ok) {
+    return parsed;
+  }
+  if (!parsed.value) {
+    return { ok: false, error: "Authorization start date is required." };
+  }
+  return { ok: true, value: parsed.value };
+}
+
 /**
  * Who may see these fields on a client profile (when the service supports them).
  * Assigned ES/TS and supervisors still need caseload / visibility checks at the API.
@@ -137,15 +154,21 @@ export function canViewClientAuthorizedHoursFields(role: string | null | undefin
 }
 
 /**
- * Who may edit after intake on the client profile (same roles that can mutate client profile
- * data today). Assignment / supervisor visibility is enforced by assertClientProfileAccess.
- * Referral Queue / hospitality intake edits use canManageReferrals / canAccessHospitalityIntake.
+ * Who may add a new authorization row on the client profile (not referral intake).
+ */
+export function canAddClientAuthorization(role: string | null | undefined): boolean {
+  return isAdminTierRole(role) || isAccountantRole(role);
+}
+
+/**
+ * Who may edit authorization number, hours, or end date (referral queue / profile).
+ * Field specialists and supervisors are view-only; ops/admin tier and accounts specialist may write.
  */
 export function canEditClientAuthorizedHoursFields(role: string | null | undefined): boolean {
-  return (
-    isFieldSpecialistRole(role) ||
-    isSupervisorRole(role) ||
-    isSupervisorTierRole(role) ||
-    isReferralManagerRole(role)
-  );
+  return isReferralManagerRole(role) || isAdminTierRole(role) || isAccountantRole(role);
+}
+
+/** Referral / intake forms — same write rule as profile authorization fields. */
+export function canEditReferralAuthorizationFields(role: string | null | undefined): boolean {
+  return canEditClientAuthorizedHoursFields(role);
 }

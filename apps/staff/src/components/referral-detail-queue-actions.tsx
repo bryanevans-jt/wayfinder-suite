@@ -17,6 +17,7 @@ type Props = {
   directReferralAssignEnabled: boolean;
   canAssignFieldSpecialist: boolean;
   initialAssigneeUserId: string | null;
+  canEditAuthorizationFields?: boolean;
 };
 
 export function ReferralDetailQueueActions({
@@ -30,6 +31,7 @@ export function ReferralDetailQueueActions({
   directReferralAssignEnabled,
   canAssignFieldSpecialist,
   initialAssigneeUserId,
+  canEditAuthorizationFields = true,
 }: Props) {
   const router = useRouter();
   const [authNumber, setAuthNumber] = useState(authorizationNumber ?? "");
@@ -124,9 +126,10 @@ export function ReferralDetailQueueActions({
         <label className="text-sm">
           <span className="font-medium">Authorization #</span>
           <input
-            className="mt-1 w-full rounded-lg border border-neutral-200 bg-white px-3 py-2"
+            className="mt-1 w-full rounded-lg border border-neutral-200 bg-white px-3 py-2 disabled:bg-neutral-50"
             value={authNumber}
             onChange={(e) => setAuthNumber(e.target.value)}
+            disabled={!canEditAuthorizationFields}
           />
         </label>
         <label className="text-sm">
@@ -151,6 +154,7 @@ export function ReferralDetailQueueActions({
                 placeholder="e.g. 40"
                 value={authorizedHoursValue}
                 onChange={(e) => setAuthorizedHoursValue(e.target.value)}
+                disabled={!canEditAuthorizationFields}
               />
             </label>
             <label className="text-sm">
@@ -160,6 +164,7 @@ export function ReferralDetailQueueActions({
                 className="mt-1 w-full rounded-lg border border-neutral-200 bg-white px-3 py-2"
                 value={authorizationEndDateValue}
                 onChange={(e) => setAuthorizationEndDateValue(e.target.value)}
+                disabled={!canEditAuthorizationFields}
               />
             </label>
           </>
@@ -168,7 +173,7 @@ export function ReferralDetailQueueActions({
 
       <button
         type="button"
-        disabled={busy}
+        disabled={busy || !canEditAuthorizationFields}
         onClick={() => void saveAuth()}
         className="rounded-lg border border-neutral-200 bg-white px-3 py-1.5 text-sm font-medium hover:bg-neutral-50 disabled:opacity-50"
       >

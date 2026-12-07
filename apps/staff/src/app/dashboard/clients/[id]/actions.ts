@@ -61,11 +61,12 @@ export async function addClientContactLog(
 
   try {
     await assertNotPreviewMutation();
-    const { admin, userId } = await assertStaffClientWriteAccess(clientId);
+    const { admin, userId, session } = await assertStaffClientWriteAccess(clientId);
     actorUserId = userId;
 
     const result = await saveClientContactLog(admin, userId, {
       clientId,
+      actorRole: session.effectiveRole,
       contactNotes,
       internalNotes,
       time,

@@ -501,6 +501,7 @@ export async function PATCH(request: Request) {
     const result = await updateReferralClientInfo(admin, {
       clientId: body.clientId,
       actorUserId: actor,
+      actorRole: session.effectiveRole,
       patch: body.info ?? {},
     });
     if ("error" in result) {

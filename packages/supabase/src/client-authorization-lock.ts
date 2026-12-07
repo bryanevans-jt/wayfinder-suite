@@ -1,0 +1,154 @@
+/**
+ * Contact-log lock when the latest dated authorization has ended and no period covers today.
+ * America/New_York calendar dates (YYYY-MM-DD). Pure helpers for server + tests.
+ */
+
+import { serviceSupportsAuthorizedHoursFields } from "./referral-authorization-fields";
+import {
+  isFieldSpecialistRole,
+  isSupervisorRole,
+  isAdminTierRole,
+} from "./roles";
+
+export type ClientAuthorizationPeriod = {
+  startDate: string;
+  endDate: string | null;
+};
+
+export function normalizeAuthYmd(value: string | null | undefined): string | null {
+  const s = (value ?? "").trim().slice(0, 10);
+  return s || null;
+}
+
+/** Latest authorization by start_date, then stable tie-break on end_date desc. */
+export function pickLatestAuthorizationByStartDate(
+  authorizations: ClientAuthorizationPeriod[]
+): ClientAuthorizationPeriod | null {
+  if (authorizations.length === 0) return null;
+  const sorted = [...authorizations].sort((a, b) => {
+    const startCmp = (a.startDate ?? "").localeCompare(b.startDate ?? "");
+    if (startCmp !== 0) return -startCmp;
+    const endA = a.endDate ?? "9999-12-31";
+    const endB = b.endDate ?? "9999-12-31";
+    return endB.localeCompare(endA);
+  });
+  return sorted[0] ?? null;
+}
+
+export function authorizationPeriodCoversDate(
+  period: ClientAuthorizationPeriod,
+  dateYmd: string
+): boolean {
+  const start = normalizeAuthYmd(period.startDate);
+  const end = normalizeAuthYmd(period.endDate);
+  const day = normalizeAuthYmd(dateYmd);
+  if (!start || !day) return false;
+  if (day < start) return false;
+  if (end && day > end) return false;
+  return true;
+}
+
+export function hasOpenEndedAuthorization(authorizations: ClientAuthorizationPeriod[]): boolean {
+  return authorizations.some((a) => !normalizeAuthYmd(a.endDate));
+}
+
+export function authorizationStartsOnOrAfter(
+  period: ClientAuthorizationPeriod,
+  dateYmd: string
+): boolean {
+  const start = normalizeAuthYmd(period.startDate);
+  const day = normalizeAuthYmd(dateYmd);
+  if (!start || !day) return false;
+  return start > day;
+}
+
+export type ClientContactLogLockEvaluation = {
+  locked: boolean;
+  /** Field specialists may still log when the service/contact date falls in a past period. */
+  allowsServiceDate: (dateYmd: string) => boolean;
+  reason: string | null;
+};
+
+/**
+ * Lock applies to WRT / IJP / Job Coaching only when at least one authorization has an end date,
+ * the latest (by start_date) ended before today, and no period covers today or starts in the future.
+ */
+export function evaluateClientContactLogLock(input: {
+  authorizations: ClientAuthorizationPeriod[];
+  serviceName: string | null | undefined;
+  todayYmd: string;
+}): ClientContactLogLockEvaluation {
+  const today = normalizeAuthYmd(input.todayYmd) ?? "";
+  const allowsServiceDate = (dateYmd: string) =>
+    input.authorizations.some((p) => authorizationPeriodCoversDate(p, dateYmd));
+
+  if (!serviceSupportsAuthorizedHoursFields(input.serviceName)) {
+    return { locked: false, allowsServiceDate, reason: null };
+  }
+
+  const dated = input.authorizations.filter((a) => normalizeAuthYmd(a.endDate));
+  if (dated.length === 0) {
+    return { locked: false, allowsServiceDate, reason: null };
+  }
+
+  const latest = pickLatestAuthorizationByStartDate(input.authorizations);
+  const latestEnd = normalizeAuthYmd(latest?.endDate);
+  if (!latest || !latestEnd || latestEnd >= today) {
+    return { locked: false, allowsServiceDate, reason: null };
+  }
+
+  const coversToday = input.authorizations.some((p) =>
+    authorizationPeriodCoversDate(p, today)
+  );
+  const hasFuture = input.authorizations.some((p) =>
+    authorizationStartsOnOrAfter(p, today)
+  );
+  if (coversToday || hasFuture) {
+    return { locked: false, allowsServiceDate, reason: null };
+  }
+
+  return {
+    locked: true,
+    allowsServiceDate,
+    reason:
+      "This client's authorization has ended and new contact logs are paused. Add a new authorization or log service on a date within a past authorization period.",
+  };
+}
+
+export function fieldSpecialistContactLogLocked(
+  role: string | null | undefined,
+  lock: ClientContactLogLockEvaluation
+): boolean {
+  if (!lock.locked) return false;
+  if (isAdminTierRole(role) || isSupervisorRole(role)) return false;
+  return isFieldSpecialistRole(role);
+}
+
+export function contactLogSaveBlockedForRole(opts: {
+  role: string | null | undefined;
+  lock: ClientContactLogLockEvaluation;
+  serviceDateYmd?: string | null;
+}): { blocked: boolean; message: string | null } {
+  if (!fieldSpecialistContactLogLocked(opts.role, opts.lock)) {
+    return { blocked: false, message: null };
+  }
+  const serviceDate = normalizeAuthYmd(opts.serviceDateYmd);
+  if (serviceDate && opts.lock.allowsServiceDate(serviceDate)) {
+    return { blocked: false, message: null };
+  }
+  return {
+    blocked: true,
+    message:
+      opts.lock.reason ??
+      "Authorization ended — new contact logs are paused until a new authorization is added.",
+  };
+}
+
+/** GVRA monthly allowance: skip clients whose authorization is ended under the same rule. */
+export function clientAuthorizationEndedForAllowanceGrant(input: {
+  authorizations: ClientAuthorizationPeriod[];
+  serviceName: string | null | undefined;
+  todayYmd: string;
+}): boolean {
+  return evaluateClientContactLogLock(input).locked;
+}

@@ -10,11 +10,23 @@ import { loadActivityTypeById } from "@wayfinder/supabase/es-time-tracking";
 import type { ActionResult } from "@wayfinder/supabase/error-log";
 import { friendlyApplicationSaveError } from "@wayfinder/supabase/error-log";
 import { resolveEpisodeForActivity } from "@wayfinder/supabase/service-episodes";
+import {
+  contactLogSaveBlockedForRole,
+  evaluateClientContactLogLock,
+} from "@wayfinder/supabase/client-authorization-lock";
+import {
+  loadClientAuthorizations,
+  mapAuthorizationRowsToPeriods,
+} from "@wayfinder/supabase/client-authorizations";
+import { localDateStringInTz, STAFF_CLOCK_TIMEZONE } from "@wayfinder/supabase/staff-time-clock-shared";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { recordContactLogEvent } from "@/lib/contact-log-events";
 
 export type SaveClientContactLogInput = {
   clientId: string;
+  actorRole?: string | null;
+  /** When authorization ended, field specialists may use a date within a prior period. */
+  contactServiceDate?: string | null;
   contactNotes: string;
   internalNotes: string;
   serviceEpisodeId?: string | null;
@@ -59,6 +71,49 @@ export async function saveClientContactLog(
   const outcome = input.contactNotes.trim();
   if (!outcome) {
     return { ok: false, error: `${CONTACT_LOG_NOTES_LABEL} are required.` };
+  }
+
+  const { data: clientMeta } = await admin
+    .from("clients")
+    .select("id, current_service_id, authorization_end_date, created_at")
+    .eq("id", input.clientId)
+    .maybeSingle();
+  let serviceName: string | null = null;
+  const serviceId = (clientMeta?.current_service_id as string | null) ?? null;
+  if (serviceId) {
+    const { data: svc } = await admin.from("services").select("name").eq("id", serviceId).maybeSingle();
+    serviceName = (svc?.name as string | null) ?? null;
+  }
+
+  const todayYmd = localDateStringInTz(new Date(), STAFF_CLOCK_TIMEZONE);
+  const authRows = await loadClientAuthorizations(admin, input.clientId);
+  const fallbackPeriod =
+    clientMeta?.authorization_end_date && clientMeta.created_at
+      ? [
+          {
+            startDate: localDateStringInTz(
+              new Date(clientMeta.created_at as string),
+              STAFF_CLOCK_TIMEZONE
+            ),
+            endDate: (clientMeta.authorization_end_date as string).slice(0, 10),
+          },
+        ]
+      : [];
+  const lock = evaluateClientContactLogLock({
+    authorizations:
+      authRows.length > 0 ? mapAuthorizationRowsToPeriods(authRows) : fallbackPeriod,
+    serviceName,
+    todayYmd,
+  });
+  const serviceDateYmd =
+    input.contactServiceDate?.trim() || input.time?.serviceDate?.trim() || todayYmd;
+  const block = contactLogSaveBlockedForRole({
+    role: input.actorRole,
+    lock,
+    serviceDateYmd,
+  });
+  if (block.blocked) {
+    return { ok: false, error: block.message ?? "Authorization ended — contact logs paused." };
   }
 
   const fkIds = await clientFkIds(admin, input.clientId);
@@ -167,3 +222,4 @@ export async function saveClientContactLog(
 
   return warning ? { ok: true, warning, contactLogId } : { ok: true, contactLogId };
 }
+

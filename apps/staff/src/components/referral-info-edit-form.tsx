@@ -52,9 +52,10 @@ export type ReferralInfoEditInitial = {
 
 type Props = {
   initial: ReferralInfoEditInitial;
+  canEditAuthorizationFields?: boolean;
 };
 
-export function ReferralInfoEditForm({ initial }: Props) {
+export function ReferralInfoEditForm({ initial, canEditAuthorizationFields = true }: Props) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -233,9 +234,10 @@ export function ReferralInfoEditForm({ initial }: Props) {
           <label className="text-sm sm:col-span-2">
             <span className="font-medium">Authorization #</span>
             <input
-              className="mt-1 w-full rounded-lg border border-neutral-200 px-3 py-2"
+              className="mt-1 w-full rounded-lg border border-neutral-200 px-3 py-2 disabled:bg-neutral-50"
               value={form.authorizationNumber}
               onChange={(e) => update("authorizationNumber", e.target.value)}
+              disabled={!canEditAuthorizationFields}
             />
           </label>
           {showAuthorizedHoursFields ? (
@@ -251,6 +253,7 @@ export function ReferralInfoEditForm({ initial }: Props) {
                   value={form.authorizedHours}
                   onChange={(e) => update("authorizedHours", e.target.value)}
                   placeholder="e.g. 40"
+                  disabled={!canEditAuthorizationFields}
                 />
               </label>
               <label className="text-sm">
@@ -260,6 +263,7 @@ export function ReferralInfoEditForm({ initial }: Props) {
                   className="mt-1 w-full rounded-lg border border-neutral-200 px-3 py-2"
                   value={form.authorizationEndDate}
                   onChange={(e) => update("authorizationEndDate", e.target.value)}
+                  disabled={!canEditAuthorizationFields}
                 />
               </label>
             </>

@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   AUTHORIZED_HOURS_SERVICE_NAMES,
+  canAddClientAuthorization,
   canEditClientAuthorizedHoursFields,
+  canEditReferralAuthorizationFields,
   canViewClientAuthorizedHoursFields,
   parseAuthorizationEndDate,
   parseAuthorizedHours,
@@ -92,14 +94,15 @@ describe("parseAuthorizationEndDate", () => {
 });
 
 describe("authorized hours field permissions", () => {
-  it("lets assigned ES/TS roles view and edit (assignment checked at API)", () => {
+  it("lets assigned ES/TS roles view but not edit authorization fields", () => {
     assert.equal(canViewClientAuthorizedHoursFields("es"), true);
     assert.equal(canViewClientAuthorizedHoursFields("transition_specialist"), true);
-    assert.equal(canEditClientAuthorizedHoursFields("es"), true);
-    assert.equal(canEditClientAuthorizedHoursFields("transition_specialist"), true);
+    assert.equal(canEditClientAuthorizedHoursFields("es"), false);
+    assert.equal(canEditClientAuthorizedHoursFields("transition_specialist"), false);
+    assert.equal(canEditReferralAuthorizationFields("supervisor"), false);
   });
 
-  it("lets referral managers and profile viewers see; accountants view-only", () => {
+  it("lets referral managers, admin tier, and accountants write authorizations", () => {
     assert.equal(canViewClientAuthorizedHoursFields("hr"), true);
     assert.equal(canViewClientAuthorizedHoursFields("admin"), true);
     assert.equal(canViewClientAuthorizedHoursFields("super_admin"), true);
@@ -108,7 +111,10 @@ describe("authorized hours field permissions", () => {
 
     assert.equal(canEditClientAuthorizedHoursFields("hr"), true);
     assert.equal(canEditClientAuthorizedHoursFields("admin"), true);
-    assert.equal(canEditClientAuthorizedHoursFields("accountant"), false);
+    assert.equal(canEditClientAuthorizedHoursFields("operations_specialist"), true);
+    assert.equal(canEditClientAuthorizedHoursFields("accountant"), true);
+    assert.equal(canAddClientAuthorization("accountant"), true);
+    assert.equal(canAddClientAuthorization("es"), false);
   });
 
   it("denies counselors and unrelated roles", () => {

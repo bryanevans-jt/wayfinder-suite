@@ -7,6 +7,7 @@ import {
   canManageReferrals,
   loadDirectReferralAssignEnabled,
 } from "@wayfinder/supabase/referral-intake";
+import { canEditReferralAuthorizationFields } from "@wayfinder/supabase/referral-authorization-fields";
 import { getAppSession } from "@wayfinder/supabase/preview-server";
 import { staffHomePath } from "@wayfinder/supabase/roles";
 import { loadReferralExportRows } from "@/lib/referral-export-data";
@@ -38,6 +39,7 @@ export default async function ReferralDetailPage({ params }: PageProps) {
 
   const showAssignPanel = canAssignReferralFieldSpecialist(session.effectiveRole);
   const directReferralAssignEnabled = await loadDirectReferralAssignEnabled(admin);
+  const canEditAuthFields = canEditReferralAuthorizationFields(session.effectiveRole);
 
   return (
     <main className="px-6 py-10">
@@ -82,6 +84,7 @@ export default async function ReferralDetailPage({ params }: PageProps) {
         directReferralAssignEnabled={directReferralAssignEnabled}
         canAssignFieldSpecialist={showAssignPanel}
         initialAssigneeUserId={(assigneeLink?.es_user_id as string | null) ?? null}
+        canEditAuthorizationFields={canEditAuthFields}
       />
 
       <section className="mt-8 max-w-3xl">
@@ -93,6 +96,7 @@ export default async function ReferralDetailPage({ params }: PageProps) {
         </p>
         <div className="mt-4">
           <ReferralInfoEditForm
+            canEditAuthorizationFields={canEditAuthFields}
             initial={{
               id: row.id,
               full_name: row.full_name,

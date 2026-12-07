@@ -32,6 +32,7 @@ import {
   GA_WEBSITE_REFERRAL_SERVICES,
 } from "./referral-services";
 import {
+  canEditReferralAuthorizationFields,
   parseAuthorizationEndDate,
   parseAuthorizedHours,
 } from "./referral-authorization-fields";
@@ -1838,6 +1839,7 @@ export async function updateReferralClientInfo(
   opts: {
     clientId: string;
     actorUserId: string;
+    actorRole?: string | null;
     patch: ReferralClientInfoUpdate;
   }
 ): Promise<{ ok: true } | { error: string }> {
@@ -1897,6 +1899,15 @@ export async function updateReferralClientInfo(
   }
   if (p.counselorAvailability !== undefined) {
     update.counselor_availability = (p.counselorAvailability ?? "").trim() || null;
+  }
+  const authFieldPatch =
+    p.authorizationNumber !== undefined ||
+    p.authorizedHours !== undefined ||
+    p.authorizationEndDate !== undefined;
+  if (authFieldPatch && !canEditReferralAuthorizationFields(opts.actorRole)) {
+    return {
+      error: "Your role cannot edit authorization number, hours, or end date.",
+    };
   }
   if (p.authorizationNumber !== undefined) {
     update.authorization_number = (p.authorizationNumber ?? "").trim() || null;
