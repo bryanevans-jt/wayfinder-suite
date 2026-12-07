@@ -8,9 +8,11 @@ import {
 import { esIsAssignedToClient } from "@/lib/es-caseload-data";
 import { clientInSupervisorScope, loadSupervisorScope } from "@/lib/supervisor-client-scope";
 
-/** Accounts Specialist / Admin may choose which open capture month a signature applies to. */
+/** Staff assigned to the client (field ES/TS) plus Accounts / Admin may choose an open capture month. */
 export function canPickIjpAttestationMonth(role: string | null | undefined): boolean {
-  return isAdminTierRole(role) || isAccountantRole(role);
+  return (
+    isAdminTierRole(role) || isAccountantRole(role) || isFieldSpecialistRole(role)
+  );
 }
 
 export async function canAccessIjpClientSignature(
