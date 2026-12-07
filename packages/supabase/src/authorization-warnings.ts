@@ -13,6 +13,7 @@ export { sumAuthorizationBilledHoursFromEntries } from "./authorization-billed-h
 import { authorizationEndedYesterdayOrEarlier } from "./authorization-warnings-ended-helpers";
 import { notifyUser } from "./notify-user";
 import {
+  clientExcludedFromAuthorizationActiveSurfaces,
   loadAuthorizationBilledHoursForPeriod,
   loadAuthorizationEndedNotificationState,
   upsertAuthorizationEndedNotificationState,
@@ -415,6 +416,12 @@ export async function notifyEndedAuthorizationIfNeeded(
     serviceName: string | null;
     todayYmd: string;
     notify?: boolean;
+    /** When provided, skip archived/discarded/demo without an extra round-trip. */
+    clientVisibility?: {
+      archivedAt?: string | null;
+      intakeStatus?: string | null;
+      isDemo?: boolean | null;
+    };
   }
 ): Promise<boolean> {
   if (opts.notify === false) return false;
@@ -422,6 +429,29 @@ export async function notifyEndedAuthorizationIfNeeded(
     return false;
   }
   if (!serviceSupportsAuthorizedHoursFields(opts.serviceName)) {
+    return false;
+  }
+
+  let visibility = opts.clientVisibility;
+  if (!visibility) {
+    const { data: clientRow } = await admin
+      .from("clients")
+      .select("archived_at, intake_status, is_demo")
+      .eq("id", opts.clientId)
+      .maybeSingle();
+    visibility = {
+      archivedAt: (clientRow?.archived_at as string | null) ?? null,
+      intakeStatus: (clientRow?.intake_status as string | null) ?? null,
+      isDemo: (clientRow?.is_demo as boolean | null) ?? null,
+    };
+  }
+  if (
+    clientExcludedFromAuthorizationActiveSurfaces({
+      archivedAt: visibility.archivedAt,
+      intakeStatus: visibility.intakeStatus,
+      isDemo: visibility.isDemo,
+    })
+  ) {
     return false;
   }
 
@@ -533,22 +563,43 @@ export async function runAuthorizationWarningsScan(
   const todayYmd =
     opts?.todayYmd ?? localDateStringInTz(new Date(), STAFF_CLOCK_TIMEZONE);
 
-  const { data: authRows, error: authErr } = await admin
-    .from("client_authorizations")
-    .select(
-      `id, client_id, authorization_number, service_id, start_date, end_date, authorized_hours,
-       clients!inner ( id, full_name, archived_at, intake_status, current_service_id ),
-       services ( name )`
-    )
-    .is("clients.archived_at", null)
-    .neq("clients.intake_status", "discarded")
-    .limit(limit);
+  let authRows: Array<Record<string, unknown>> | null = null;
+  {
+    const first = await admin
+      .from("client_authorizations")
+      .select(
+        `id, client_id, authorization_number, service_id, start_date, end_date, authorized_hours,
+         clients!inner ( id, full_name, archived_at, intake_status, current_service_id, is_demo ),
+         services ( name )`
+      )
+      .is("clients.archived_at", null)
+      .neq("clients.intake_status", "discarded")
+      .limit(limit);
 
-  if (authErr && isMissingSchemaError(authErr.message)) {
-    return runAuthorizationWarningsScanLegacyClients(admin, { todayYmd, limit });
-  }
-  if (authErr) {
-    throw new Error(authErr.message);
+    if (first.error && isMissingSchemaError(first.error.message)) {
+      return runAuthorizationWarningsScanLegacyClients(admin, { todayYmd, limit });
+    }
+    if (first.error?.message.includes("is_demo")) {
+      const fallback = await admin
+        .from("client_authorizations")
+        .select(
+          `id, client_id, authorization_number, service_id, start_date, end_date, authorized_hours,
+           clients!inner ( id, full_name, archived_at, intake_status, current_service_id ),
+           services ( name )`
+        )
+        .is("clients.archived_at", null)
+        .neq("clients.intake_status", "discarded")
+        .limit(limit);
+      if (fallback.error && isMissingSchemaError(fallback.error.message)) {
+        return runAuthorizationWarningsScanLegacyClients(admin, { todayYmd, limit });
+      }
+      if (fallback.error) throw new Error(fallback.error.message);
+      authRows = (fallback.data ?? []) as Array<Record<string, unknown>>;
+    } else if (first.error) {
+      throw new Error(first.error.message);
+    } else {
+      authRows = (first.data ?? []) as Array<Record<string, unknown>>;
+    }
   }
 
   const byClient = new Map<string, ClientAuthWarningInput>();
@@ -560,15 +611,30 @@ export async function runAuthorizationWarningsScan(
           id: string;
           full_name: string | null;
           current_service_id: string | null;
+          archived_at?: string | null;
+          intake_status?: string | null;
+          is_demo?: boolean | null;
         }
       | {
           id: string;
           full_name: string | null;
           current_service_id: string | null;
+          archived_at?: string | null;
+          intake_status?: string | null;
+          is_demo?: boolean | null;
         }[]
       | null;
     const client = Array.isArray(clientEmbed) ? clientEmbed[0] ?? null : clientEmbed;
     if (!client?.id) continue;
+    if (
+      clientExcludedFromAuthorizationActiveSurfaces({
+        archivedAt: client.archived_at,
+        intakeStatus: client.intake_status,
+        isDemo: client.is_demo,
+      })
+    ) {
+      continue;
+    }
 
     const serviceEmbed = row.services as { name?: string | null } | { name?: string | null }[] | null;
     const serviceName = Array.isArray(serviceEmbed)
@@ -604,6 +670,11 @@ export async function runAuthorizationWarningsScan(
         serviceName,
         todayYmd,
         notify: true,
+        clientVisibility: {
+          archivedAt: client.archived_at,
+          intakeStatus: client.intake_status,
+          isDemo: client.is_demo,
+        },
       });
       if (ended) endedNotified += 1;
     }
@@ -652,21 +723,60 @@ async function runAuthorizationWarningsScanLegacyClients(
   admin: SupabaseClient,
   opts: { todayYmd: string; limit: number }
 ): Promise<{ scanned: number; notifiedClients: number }> {
-  const { data: rows, error } = await admin
-    .from("clients")
-    .select(
-      "id, full_name, authorized_hours, authorization_end_date, current_service_id, archived_at, intake_status"
-    )
-    .or("authorized_hours.not.is.null,authorization_end_date.not.is.null")
-    .is("archived_at", null)
-    .neq("intake_status", "discarded")
-    .limit(opts.limit);
+  type LegacyClientRow = {
+    id: string;
+    full_name: string | null;
+    authorized_hours: number | null;
+    authorization_end_date: string | null;
+    current_service_id: string | null;
+    archived_at?: string | null;
+    intake_status?: string | null;
+    is_demo?: boolean | null;
+  };
 
-  if (error) throw new Error(error.message);
+  let rows: LegacyClientRow[] | null = null;
+  {
+    const first = await admin
+      .from("clients")
+      .select(
+        "id, full_name, authorized_hours, authorization_end_date, current_service_id, archived_at, intake_status, is_demo"
+      )
+      .or("authorized_hours.not.is.null,authorization_end_date.not.is.null")
+      .is("archived_at", null)
+      .neq("intake_status", "discarded")
+      .limit(opts.limit);
+
+    if (first.error?.message.includes("is_demo")) {
+      const fallback = await admin
+        .from("clients")
+        .select(
+          "id, full_name, authorized_hours, authorization_end_date, current_service_id, archived_at, intake_status"
+        )
+        .or("authorized_hours.not.is.null,authorization_end_date.not.is.null")
+        .is("archived_at", null)
+        .neq("intake_status", "discarded")
+        .limit(opts.limit);
+      if (fallback.error) throw new Error(fallback.error.message);
+      rows = (fallback.data ?? []) as LegacyClientRow[];
+    } else if (first.error) {
+      throw new Error(first.error.message);
+    } else {
+      rows = (first.data ?? []) as LegacyClientRow[];
+    }
+  }
+
+  const eligibleLegacy = (rows ?? []).filter(
+    (r) =>
+      !clientExcludedFromAuthorizationActiveSurfaces({
+        archivedAt: r.archived_at ?? null,
+        intakeStatus: r.intake_status ?? null,
+        isDemo: r.is_demo ?? null,
+      })
+  );
 
   const serviceIds = [
     ...new Set(
-      (rows ?? [])
+      eligibleLegacy
         .map((r) => r.current_service_id as string | null)
         .filter((id): id is string => Boolean(id))
     ),
@@ -679,7 +789,7 @@ async function runAuthorizationWarningsScanLegacyClients(
     }
   }
 
-  const inputs: ClientAuthWarningInput[] = (rows ?? [])
+  const inputs: ClientAuthWarningInput[] = eligibleLegacy
     .map((r) => ({
       id: r.id as string,
       authorized_hours:

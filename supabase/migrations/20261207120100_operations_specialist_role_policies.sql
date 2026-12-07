@@ -1,4 +1,6 @@
 -- Operations Specialist: profiles check, admin-tier helpers, RLS policies, Pre-ETS enabled_roles.
+-- Rule: only ADD 'operations_specialist' to existing production role lists. Do not widen with
+-- transition_specialist, directors, instructor, hospitality, etc.
 
 alter table public.profiles drop constraint if exists profiles_role_allowed;
 alter table public.profiles add constraint profiles_role_allowed check (
@@ -26,7 +28,7 @@ alter table public.profiles add constraint profiles_role_allowed check (
 comment on column public.profiles.role is
   'Includes operations_specialist (Admin-equivalent ops; not Super Admin).';
 
--- Admin / supervisor tier helpers
+-- Admin / supervisor tier helpers (base: 20250524000000_rbac_super_admin_portal.sql)
 create or replace function public.auth_user_is_admin_tier()
 returns boolean
 language sql
@@ -58,6 +60,7 @@ as $$
   );
 $$;
 
+-- Base: 20250613100000_fix_auth_profile_load.sql (es, supervisor, accountant, admin, counselor, super_admin)
 create or replace function public.auth_user_has_staff_role()
 returns boolean
 language sql
@@ -68,25 +71,18 @@ as $$
   select coalesce(
     public.get_auth_user_role() in (
       'es',
-      'transition_specialist',
       'supervisor',
       'accountant',
       'admin',
       'counselor',
       'super_admin',
-      'hr',
-      'hospitality_specialist',
-      'operations_specialist',
-      'wrt_admin',
-      'instructor',
-      'gvra_supervisor',
-      'transition_director',
-      'vocational_director'
+      'operations_specialist'
     ),
     false
   );
 $$;
 
+-- Base: 20250524000000 (es, supervisor, admin, super_admin) — do NOT add transition_specialist
 create or replace function public.auth_user_has_es_staff_role()
 returns boolean
 language sql
@@ -97,16 +93,16 @@ as $$
   select coalesce(
     public.get_auth_user_role() in (
       'es',
-      'transition_specialist',
       'supervisor',
       'admin',
-      'operations_specialist',
-      'super_admin'
+      'super_admin',
+      'operations_specialist'
     ),
     false
   );
 $$;
 
+-- Base: 20260612190000_es_time_tracking.sql
 create or replace function public.auth_user_can_access_time_tracking()
 returns boolean
 language sql
@@ -117,17 +113,17 @@ as $$
   select coalesce(
     public.get_auth_user_role() in (
       'es',
-      'transition_specialist',
       'supervisor',
       'accountant',
       'admin',
-      'operations_specialist',
-      'super_admin'
+      'super_admin',
+      'operations_specialist'
     ),
     false
   );
 $$;
 
+-- Base: 20260612190000 — keep self-view as role = 'es' only
 create or replace function public.auth_user_can_view_es_time(target_es_user_id uuid)
 returns boolean
 language sql
@@ -137,7 +133,7 @@ stable
 as $$
   select coalesce(
     (
-      public.get_auth_user_role() in ('es', 'transition_specialist')
+      public.get_auth_user_role() = 'es'
       and auth.uid() = target_es_user_id
     )
     or (
@@ -147,13 +143,14 @@ as $$
     or public.get_auth_user_role() in (
       'accountant',
       'admin',
-      'operations_specialist',
-      'super_admin'
+      'super_admin',
+      'operations_specialist'
     ),
     false
   );
 $$;
 
+-- Base: 20260723180000_staff_time_clock.sql
 create or replace function public.auth_user_can_use_staff_clock()
 returns boolean
 language sql
@@ -164,22 +161,19 @@ as $$
   select coalesce(
     public.get_auth_user_role() in (
       'es',
-      'transition_specialist',
       'supervisor',
       'accountant',
       'admin',
       'super_admin',
       'hr',
       'hospitality_specialist',
-      'operations_specialist',
-      'instructor',
-      'transition_director',
-      'vocational_director'
+      'operations_specialist'
     ),
     false
   );
 $$;
 
+-- Base: 20260624100000_reporting_integration.sql
 create or replace function public.is_report_org_user()
 returns boolean
 language sql
@@ -193,11 +187,10 @@ as $$
     where p.id = auth.uid()
       and p.role::text in (
         'es',
-        'transition_specialist',
         'supervisor',
         'admin',
-        'operations_specialist',
-        'super_admin'
+        'super_admin',
+        'operations_specialist'
       )
   );
 $$;
@@ -222,7 +215,7 @@ as $$
   );
 $$;
 
--- Message thread visibility: prefer admin-tier helper (preserve RLS bypass)
+-- Base: 20260728140000_fix_clients_rls_recursion.sql — admin check via auth_user_is_admin_tier()
 create or replace function public.message_thread_visible_to_auth_user(
   p_client_id uuid,
   p_current_es_user_id uuid
@@ -272,7 +265,7 @@ begin
 end;
 $$;
 
--- Rendezvous staff app: Ops Specialist may enter when open_to_all
+-- Base: 20261120120000_director_roles.sql — only add operations_specialist
 create or replace function rendezvous.can_access_staff_app()
 returns boolean
 language sql
@@ -305,8 +298,9 @@ as $$
     );
 $$;
 
--- Prefer auth_user_is_admin_tier() for hardcoded admin RLS policies
+-- RLS: replace admin/super_admin hardcodes with auth_user_is_admin_tier(); keep other roles unchanged.
 
+-- Base: 20260626120000 — es, supervisor, admin, super_admin, counselor
 drop policy if exists "employment_celebrations_staff_read" on public.client_employment_celebrations;
 create policy "employment_celebrations_staff_read"
   on public.client_employment_celebrations for select to authenticated
@@ -315,7 +309,7 @@ create policy "employment_celebrations_staff_read"
     or exists (
       select 1 from public.profiles p
       where p.id = auth.uid()
-        and p.role::text in ('es', 'transition_specialist', 'supervisor', 'counselor')
+        and p.role::text in ('es', 'supervisor', 'counselor')
     )
     or exists (
       select 1 from public.clients c
@@ -329,6 +323,7 @@ create policy "employment_celebrations_staff_read"
     )
   );
 
+-- Base: 20260612180000_meetings_select_by_client_email.sql
 drop policy if exists "meetings_select_participants" on public.client_meeting_requests;
 create policy "meetings_select_participants"
   on public.client_meeting_requests for select to authenticated
@@ -336,7 +331,17 @@ create policy "meetings_select_participants"
     exists (
       select 1 from public.clients c
       where c.id = client_meeting_requests.client_id
-        and c.user_id = (select auth.uid())
+        and coalesce(c.user_id, c.profile_id) = (select auth.uid())
+    )
+    or exists (
+      select 1 from public.clients c
+      where c.id = client_meeting_requests.client_id
+        and lower(trim(c.contact_email)) = lower(
+          coalesce(
+            (select email from auth.users where id = (select auth.uid())),
+            ''
+          )
+        )
     )
     or es_user_id = (select auth.uid())
     or exists (
@@ -352,6 +357,7 @@ create policy "meetings_select_participants"
     )
   );
 
+-- Base: 20250525000000 — admin, super_admin, supervisor
 drop policy if exists "message_threads_update_es" on public.client_message_threads;
 create policy "message_threads_update_es"
   on public.client_message_threads for update to authenticated
@@ -365,6 +371,7 @@ create policy "message_threads_update_es"
     )
   );
 
+-- Base: 20250525000000 — es, supervisor, admin, super_admin (no transition_specialist)
 drop policy if exists "natural_support_staff_manage" on public.natural_support_contacts;
 create policy "natural_support_staff_manage"
   on public.natural_support_contacts for all to authenticated
@@ -373,7 +380,7 @@ create policy "natural_support_staff_manage"
     or exists (
       select 1 from public.profiles p
       where p.id = (select auth.uid())
-        and p.role::text in ('es', 'transition_specialist', 'supervisor')
+        and p.role::text in ('es', 'supervisor')
     )
   )
   with check (
@@ -381,10 +388,11 @@ create policy "natural_support_staff_manage"
     or exists (
       select 1 from public.profiles p
       where p.id = (select auth.uid())
-        and p.role::text in ('es', 'transition_specialist', 'supervisor')
+        and p.role::text in ('es', 'supervisor')
     )
   );
 
+-- Base: 20250525000000 — supervisor, admin, super_admin
 drop policy if exists "message_sla_dismissals_supervisor" on public.message_sla_dismissals;
 create policy "message_sla_dismissals_supervisor"
   on public.message_sla_dismissals for all to authenticated
@@ -408,17 +416,19 @@ create policy "message_sla_dismissals_supervisor"
     )
   );
 
+-- Base: 20250525000000 — admin, super_admin
 drop policy if exists "message_purge_runs_admin" on public.message_retention_purge_runs;
 create policy "message_purge_runs_admin"
   on public.message_retention_purge_runs for select to authenticated
   using (public.auth_user_is_admin_tier());
 
+-- Base: 20260612120000 — es, supervisor, admin, super_admin (no transition_specialist)
 drop policy if exists "employers_insert_community_partners" on public.employers;
 create policy "employers_insert_community_partners"
   on public.employers for insert to authenticated
   with check (
     public.auth_user_is_admin_tier()
-    or public.get_auth_user_role() in ('es', 'transition_specialist', 'supervisor')
+    or public.get_auth_user_role() in ('es', 'supervisor')
   );
 
 drop policy if exists "employers_update_community_partners" on public.employers;
@@ -426,13 +436,14 @@ create policy "employers_update_community_partners"
   on public.employers for update to authenticated
   using (
     public.auth_user_is_admin_tier()
-    or public.get_auth_user_role() in ('es', 'transition_specialist', 'supervisor')
+    or public.get_auth_user_role() in ('es', 'supervisor')
   )
   with check (
     public.auth_user_is_admin_tier()
-    or public.get_auth_user_role() in ('es', 'transition_specialist', 'supervisor')
+    or public.get_auth_user_role() in ('es', 'supervisor')
   );
 
+-- Base: 20260626120000 — accountant, admin, super_admin, supervisor
 drop policy if exists "org_payroll_settings_read_staff" on public.org_payroll_settings;
 create policy "org_payroll_settings_read_staff"
   on public.org_payroll_settings for select to authenticated

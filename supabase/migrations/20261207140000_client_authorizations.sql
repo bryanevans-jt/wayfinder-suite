@@ -85,11 +85,28 @@ as $$
 declare
   v_client_id uuid;
   v_row public.client_authorizations%rowtype;
+  v_archived_at timestamptz;
+  v_intake_status text;
+  v_is_demo boolean;
 begin
   if tg_op = 'DELETE' then
     v_client_id := old.client_id;
   else
     v_client_id := new.client_id;
+  end if;
+
+  -- Never write denormalized auth fields onto archived / discarded / demo clients
+  -- (must not change list visibility or "reactivate" them).
+  select c.archived_at, c.intake_status, coalesce(c.is_demo, false)
+  into v_archived_at, v_intake_status, v_is_demo
+  from public.clients c
+  where c.id = v_client_id;
+
+  if not found
+     or v_archived_at is not null
+     or lower(coalesce(v_intake_status, '')) = 'discarded'
+     or v_is_demo then
+    return coalesce(new, old);
   end if;
 
   select *
@@ -105,15 +122,21 @@ begin
       authorization_number = nullif(trim(v_row.authorization_number), ''),
       authorized_hours = v_row.authorized_hours,
       authorization_end_date = v_row.end_date
-    where c.id = v_client_id;
+    where c.id = v_client_id
+      and c.archived_at is null
+      and lower(coalesce(c.intake_status, '')) <> 'discarded'
+      and coalesce(c.is_demo, false) = false;
   else
-    -- No history rows left: clear denormalized current-auth fields.
+    -- No history rows left: clear denormalized current-auth fields only.
     update public.clients c
     set
       authorization_number = null,
       authorized_hours = null,
       authorization_end_date = null
-    where c.id = v_client_id;
+    where c.id = v_client_id
+      and c.archived_at is null
+      and lower(coalesce(c.intake_status, '')) <> 'discarded'
+      and coalesce(c.is_demo, false) = false;
   end if;
 
   return coalesce(new, old);
@@ -167,3 +190,5 @@ where coalesce(c.current_service_id, se.service_id) is not null
   and not exists (
     select 1 from public.client_authorizations ca where ca.client_id = c.id
   );
+-- Backfill inserts history only. Sync trigger skips archived/discarded/demo clients, so
+-- those clients are never rewritten as active by this migration.

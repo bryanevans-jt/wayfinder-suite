@@ -9,6 +9,30 @@ import { isMissingSchemaError } from "./schema-fallback";
 import type { ClientAuthorizationPeriod } from "./client-authorization-lock";
 import { pickLatestAuthorizationByStartDate } from "./client-authorization-lock";
 
+/**
+ * Archived / discarded / demo clients must not be treated as active for auth sync,
+ * end notifications, or caseload "Auth ended" badges.
+ */
+export function clientExcludedFromAuthorizationActiveSurfaces(opts: {
+  archivedAt?: string | null;
+  intakeStatus?: string | null;
+  isDemo?: boolean | null;
+}): boolean {
+  if (opts.isDemo === true) return true;
+  if ((opts.archivedAt ?? "").trim()) return true;
+  if ((opts.intakeStatus ?? "").trim().toLowerCase() === "discarded") return true;
+  return false;
+}
+
+/** Sync trigger / app writes may update denormalized clients.* auth fields only when eligible. */
+export function shouldSyncCurrentAuthorizationToClientRow(opts: {
+  archivedAt?: string | null;
+  intakeStatus?: string | null;
+  isDemo?: boolean | null;
+}): boolean {
+  return !clientExcludedFromAuthorizationActiveSurfaces(opts);
+}
+
 export type ClientAuthorizationRow = {
   id: string;
   client_id: string;
@@ -183,6 +207,20 @@ export async function insertClientAuthorization(
   admin: SupabaseClient,
   input: InsertClientAuthorizationInput
 ): Promise<{ ok: true; id: string } | { error: string }> {
+  // Insert history only — never touch archived_at / intake_status / is_demo / list-visibility fields.
+  // DB trigger sync_clients_current_authorization skips archived/discarded/demo rows.
+  const { data: clientRow, error: clientErr } = await admin
+    .from("clients")
+    .select("id, archived_at, intake_status, is_demo")
+    .eq("id", input.clientId)
+    .maybeSingle();
+  if (clientErr) {
+    return { error: clientErr.message };
+  }
+  if (!clientRow) {
+    return { error: "Client not found." };
+  }
+
   const { data, error } = await admin
     .from("client_authorizations")
     .insert({
@@ -206,6 +244,10 @@ export async function insertClientAuthorization(
     }
     return { error: error.message };
   }
+
+  // Intentionally do not update clients.archived_at / intake_status / is_demo / visibility.
+  // Denormalized auth sync is DB-trigger-only and skips archived/discarded/demo clients
+  // (so adding an authorization never unarchives or reactivates a client).
   return { ok: true, id: (data?.id as string) ?? "" };
 }
 
