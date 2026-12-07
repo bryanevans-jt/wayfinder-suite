@@ -374,12 +374,17 @@ function ReportsWorkspace() {
 
       {screen === 'JTSG_VMR_FORM' && (
         <JTSGVMRForm
+          clientName={clientName}
+          esName={esName}
+          wayfinderClientId={wayfinderClientId}
+          adHoc={adHocClient}
           initialData={reportData}
           onReview={(data) => {
             setReportData(data);
             setTypedEsName((data.EmploymentSpecialistName as string) || (data.ESName as string));
             setScreen('JTSG_VMR_REVIEW');
           }}
+          onBack={() => setScreen('CLIENT_PICKER')}
         />
       )}
 
