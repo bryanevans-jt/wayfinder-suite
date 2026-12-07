@@ -48,8 +48,8 @@ export function ReferralTrainingPhasePanel() {
     <section className="max-w-xl space-y-4 rounded-xl border border-neutral-200 bg-white p-5">
       <h2 className="text-lg font-semibold text-brand-black">Referral Training Phase</h2>
       <p className="text-sm text-brand-black/75">
-        When on, HR intake notifications (new referral, SLA reminders) also go to admins. When off,
-        only the HR Director role receives them. Counselor confirmation emails are unchanged.
+        Referral admin notices go to the notify inboxes below. New-referral and SLA in-app alerts go
+        to active Operations Specialists and org Admins. Counselor confirmation emails are unchanged.
       </p>
       <label className="flex items-center gap-2 text-sm font-medium">
         <input
@@ -57,15 +57,15 @@ export function ReferralTrainingPhasePanel() {
           checked={training}
           onChange={(e) => setTraining(e.target.checked)}
         />
-        Training Phase On (Admins Get HR Intake Notifications)
+        Training Phase On (extra training CC from REFERRAL_TRAINING_CC)
       </label>
       <label className="block text-sm">
-        <span className="font-medium">Referral Notify Email (HR Inbox)</span>
+        <span className="font-medium">Referral Notify Emails (Operations inbox)</span>
         <input
           className="mt-1 w-full rounded-lg border border-neutral-200 px-3 py-2"
           value={email}
           onChange={(e) => setEmail(e.target.value)}
-          placeholder="devon.poole@thejoshuatree.org"
+          placeholder="ops@thejoshuatree.org, backup@thejoshuatree.org"
         />
       </label>
       <button

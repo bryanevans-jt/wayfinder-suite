@@ -16,6 +16,7 @@ import {
 export const PRE_ETS_ROLLOUT_ROLES = [
   "super_admin",
   "admin",
+  "operations_specialist",
   "accountant",
   "supervisor",
   "es",

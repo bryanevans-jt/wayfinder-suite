@@ -77,7 +77,7 @@ async function scopedEsUserIds(
   role: string,
   userId: string
 ): Promise<string[] | null> {
-  if (role === "super_admin" || role === "admin") return null;
+  if (role === "super_admin" || role === "admin" || role === "operations_specialist") return null;
   if (role === "supervisor") {
     const { loadSupervisorScope } = await import("@/lib/supervisor-client-scope");
     const scope = await loadSupervisorScope(admin, userId);

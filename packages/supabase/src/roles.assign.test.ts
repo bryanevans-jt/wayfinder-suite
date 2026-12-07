@@ -14,31 +14,48 @@ describe("staff role assignment gates", () => {
     assert.ok(!(ASSIGNABLE_STAFF_ROLES as readonly string[]).includes("hr"));
   });
 
-  it("treats admin and super_admin as Super Admin–only assignable", () => {
+  it("hides hospitality_specialist from assignable staff roles (retired)", () => {
+    assert.equal(isAssignableStaffRole("hospitality_specialist"), false);
+    assert.ok(
+      !(ASSIGNABLE_STAFF_ROLES as readonly string[]).includes("hospitality_specialist")
+    );
+  });
+
+  it("treats admin, super_admin, and operations_specialist as Super Admin–only assignable", () => {
     assert.equal(isSuperAdminOnlyAssignableRole("admin"), true);
     assert.equal(isSuperAdminOnlyAssignableRole("super_admin"), true);
+    assert.equal(isSuperAdminOnlyAssignableRole("operations_specialist"), true);
     assert.equal(isAssignableStaffRole("admin"), false);
+    assert.equal(isAssignableStaffRole("operations_specialist"), false);
   });
 
-  it("allows only Super Admin to grant Admin or Super Admin", () => {
+  it("allows only Super Admin to grant Admin, Super Admin, or Operations Specialist", () => {
     assert.equal(canActorAssignStaffRole("super_admin", "admin"), true);
     assert.equal(canActorAssignStaffRole("super_admin", "super_admin"), true);
+    assert.equal(canActorAssignStaffRole("super_admin", "operations_specialist"), true);
     assert.equal(canActorAssignStaffRole("admin", "admin"), false);
     assert.equal(canActorAssignStaffRole("admin", "super_admin"), false);
+    assert.equal(canActorAssignStaffRole("admin", "operations_specialist"), false);
+    assert.equal(canActorAssignStaffRole("operations_specialist", "operations_specialist"), false);
   });
 
-  it("allows Super Admin (and Admin for non-elevated) to assign field/org roles", () => {
+  it("allows Super Admin and Admin tier (non-elevated) to assign field/org roles", () => {
     assert.equal(canActorAssignStaffRole("super_admin", "es"), true);
     assert.equal(canActorAssignStaffRole("admin", "es"), true);
+    assert.equal(canActorAssignStaffRole("operations_specialist", "es"), true);
+    assert.equal(canActorAssignStaffRole("operations_specialist", "accountant"), true);
     assert.equal(canActorAssignStaffRole("admin", "accountant"), true);
     assert.equal(canActorAssignStaffRole("admin", "transition_director"), true);
     assert.equal(canActorAssignStaffRole("admin", "vocational_director"), true);
+    assert.equal(canActorAssignStaffRole("operations_specialist", "admin"), false);
+    assert.equal(canActorAssignStaffRole("operations_specialist", "super_admin"), false);
     assert.equal(canActorAssignStaffRole("supervisor", "es"), false);
   });
 
-  it("lets Admin tier manage Team Directory (HR Director retired)", () => {
+  it("lets Admin tier manage Team Directory (legacy HR Director retired)", () => {
     assert.equal(canManageTeamDirectory("admin"), true);
     assert.equal(canManageTeamDirectory("super_admin"), true);
+    assert.equal(canManageTeamDirectory("operations_specialist"), true);
     assert.equal(canManageTeamDirectory("hr"), true);
     assert.equal(canManageTeamDirectory("es"), false);
   });

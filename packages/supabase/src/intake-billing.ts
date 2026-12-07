@@ -272,7 +272,7 @@ async function loadIntakeBillingNotifyRecipientIds(admin: SupabaseClient): Promi
   const { data: recipients } = await admin
     .from("profiles")
     .select("id")
-    .in("role", ["accountant", "admin", "super_admin"])
+    .in("role", ["accountant", "admin", "super_admin", "operations_specialist"])
     .eq("is_active", true);
 
   const seen = new Set<string>();
@@ -653,7 +653,7 @@ export async function notifyOverdueIntakeMeetingsWithoutContact(
     const { data: admins } = await admin
       .from("profiles")
       .select("id")
-      .in("role", ["admin", "super_admin"])
+      .in("role", ["admin", "super_admin", "operations_specialist"])
       .eq("is_active", true);
     for (const row of admins ?? []) {
       recipientIds.add(row.id as string);

@@ -87,7 +87,8 @@ export default async function ReferralDetailPage({ params }: PageProps) {
       <section className="mt-8 max-w-3xl">
         <h2 className="text-lg font-semibold text-brand-black">Edit Client Info</h2>
         <p className="mt-1 text-sm text-brand-black/65">
-          HR Director, Admin, and Super Admin can update referral details here. Changes save into the
+          Operations Specialists, Admins, and Super Admins can update referral details here. Changes
+          save into the
           same client record used by the Referral Queue.
         </p>
         <div className="mt-4">

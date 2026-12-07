@@ -48,7 +48,7 @@ export default async function HrDashboardPage({ searchParams }: PageProps) {
 
   return (
     <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
-      <h1 className="text-2xl font-bold text-brand-green">HR Dashboard</h1>
+      <h1 className="text-2xl font-bold text-brand-green">Operations Dashboard</h1>
       <p className="mt-2 max-w-2xl text-sm text-brand-black/75">
         View-only access to the full client roster, timesheets, activity logs, and staff
         assignments.

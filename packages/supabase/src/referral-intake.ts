@@ -35,6 +35,10 @@ import {
   parseAuthorizationEndDate,
   parseAuthorizedHours,
 } from "./referral-authorization-fields";
+import {
+  loadActiveAdminTierUserEmails,
+  parseReferralNotifyEmails,
+} from "./referral-notify-emails";
 
 export { loadDirectReferralAssignEnabled } from "./referral-field-specialists";
 export {
@@ -136,23 +140,37 @@ export async function loadReferralTrainingPhase(admin: SupabaseClient): Promise<
   return data?.referral_training_phase !== false;
 }
 
-export async function loadReferralNotifyEmail(admin: SupabaseClient): Promise<string | null> {
+export async function loadReferralNotifyEmails(admin: SupabaseClient): Promise<string[]> {
   const envEmail = (process.env.REFERRAL_NOTIFY_EMAIL ?? "").trim();
-  if (envEmail) return envEmail;
   const { data } = await admin
     .from("admin_config")
     .select("referral_notify_email")
     .limit(1)
     .maybeSingle();
   const fromDb = (data?.referral_notify_email as string | null)?.trim();
-  return fromDb || "devon.poole@thejoshuatree.org";
+  const raw = envEmail || fromDb || "";
+  const parsed = parseReferralNotifyEmails(raw);
+  if (parsed.length > 0) return parsed;
+
+  console.warn(
+    "referral notify: no valid referral_notify_email configured; using active admin-tier staff inboxes"
+  );
+  return loadActiveAdminTierUserEmails(admin);
 }
 
-/** HR intake notification recipients: hr (+ admin when training on). */
+/** @deprecated Use loadReferralNotifyEmails */
+export async function loadReferralNotifyEmail(admin: SupabaseClient): Promise<string | null> {
+  const emails = await loadReferralNotifyEmails(admin);
+  return emails[0] ?? null;
+}
+
+/** Referral queue intake alerts: active Operations Specialist, Admin, and Super Admin. */
 export async function loadHrIntakeRecipientUserIds(admin: SupabaseClient): Promise<string[]> {
-  const training = await loadReferralTrainingPhase(admin);
-  const roles = training ? ["hr", "admin"] : ["hr"];
-  const { data } = await admin.from("profiles").select("id, role").in("role", roles).eq("is_active", true);
+  const { data } = await admin
+    .from("profiles")
+    .select("id, role")
+    .in("role", ["operations_specialist", "admin", "super_admin", "hr"])
+    .eq("is_active", true);
   return (data ?? []).map((r) => r.id as string);
 }
 
@@ -163,7 +181,13 @@ export async function loadHospitalityIntakeRecipientUserIds(
   const { data } = await admin
     .from("profiles")
     .select("id")
-    .in("role", ["hospitality_specialist", "hr", "admin", "super_admin"])
+    .in("role", [
+      "operations_specialist",
+      "hospitality_specialist",
+      "hr",
+      "admin",
+      "super_admin",
+    ])
     .eq("is_active", true);
   return (data ?? []).map((r) => r.id as string);
 }

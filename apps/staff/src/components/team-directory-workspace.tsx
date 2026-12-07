@@ -108,7 +108,8 @@ export function TeamDirectoryWorkspace() {
 
       {canManage ? (
         <p className="text-sm text-brand-black/65">
-          As HR Director or Super Admin, you can set birthday and work start date (manual — never
+          As Operations Specialist, Admin, or Super Admin, you can set birthday and work start date
+          (manual — never
           auto-filled on hire). Job title is editable for Admin profiles.
         </p>
       ) : null}

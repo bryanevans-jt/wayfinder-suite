@@ -55,10 +55,11 @@ Requires **admin** role (@thejoshuatree.org).
 | **es** | Employment Specialist |
 | **transition_specialist** | Transition Specialist (ES shell + Pre-ETS field delivery) |
 | **supervisor** | Regional Supervisor |
-| **admin** | Org administrator (also owns HR work — PTO settings, HR Dashboard, PTO approvals) |
+| **admin** | Org administrator (also owns people-ops — PTO settings, Operations Dashboard, PTO approvals) |
+| **operations_specialist** | Operations Specialist — people-ops, hospitality intake, and team operations (Super Admin assigns only) |
 | **counselor** | Vocational counselor (limited portal) |
 | **accountant** | Accounts Specialist — intake billing, Individual Job Placement (IJP) billing, Pre-ETS accounts (spreadsheet upload, authorizations, packets), exports |
-| **hospitality_specialist** | Hospitality Specialist |
+| **hospitality_specialist** | *(Retired — not assignable.)* Legacy Hospitality Specialist accounts |
 | **hr** | *(Retired — not assignable.)* Legacy HR Director accounts still work; Admins do HR work going forward. The DB enum value remains. |
 
 **Adding a user:**
@@ -113,15 +114,16 @@ Admins can import or review clients depending on portal tabs enabled. ESs create
 
 ---
 
-## 8b. HR work (Admins)
+## 8b. People operations (Admins & Operations Specialists)
 
-The **HR Director** role is retired for new assignments. **Admins** own:
+The **HR Director** and **Hospitality Specialist** roles are retired for new assignments. **Admins** and **Operations Specialists** (Super Admin–assigned) own:
 
-- **HR Dashboard** (`/dashboard/hr`) — roster, timesheets, activity, assignments
-- **PTO Settings** (Admin Portal → Settings → PTO, or on the HR Dashboard)
+- **Operations Dashboard** (`/dashboard/hr`) — roster, timesheets, activity, assignments
+- **Team Hospitality** (`/dashboard/hospitality`) — intake follow-up, weekly client check-ins, partner outreach
+- **PTO Settings** (Admin Portal → Settings → PTO, or on the Operations Dashboard)
 - **PTO approval queue** (Billable Hours / PTO page)
 
-Legacy `hr` profiles keep access until converted; do not assign `hr` from role pickers. The DB enum value remains.
+Legacy `hr` / `hospitality_specialist` profiles keep access until converted; do not assign them from role pickers. The DB enum values remain.
 
 ---
 
