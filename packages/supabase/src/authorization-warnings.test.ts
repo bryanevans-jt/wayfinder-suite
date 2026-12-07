@@ -9,7 +9,7 @@ import {
   authorizationWarningListLabel,
   evaluateAuthorizationWarnings,
 } from "./authorization-warnings-shared";
-import { sumAuthorizationBilledHoursFromEntries } from "./authorization-warnings";
+import { sumAuthorizationBilledHoursFromEntries } from "./authorization-billed-hours";
 
 describe("authorizationHoursThresholds", () => {
   it("uses authorized-5 early and authorized-2 approaching for all IJP variants", () => {
@@ -45,7 +45,7 @@ describe("authorizationHoursThresholds", () => {
 });
 
 describe("evaluateAuthorizationWarnings", () => {
-  it("shows NO warnings and treats as not applicable when authorized_hours is null (including end date)", () => {
+  it("flags end date when authorized_hours is null but end date is set", () => {
     const result = evaluateAuthorizationWarnings({
       authorizedHours: null,
       authorizationEndDate: "2020-01-01",
@@ -53,15 +53,13 @@ describe("evaluateAuthorizationWarnings", () => {
       serviceName: "Individual Job Placement (GA)",
       todayYmd: "2026-11-13",
     });
-    assert.equal(result.applicable, false);
-    assert.equal(result.hoursLevel, null);
-    assert.equal(result.endDatePassed, false);
-    assert.deepEqual(result.activeKinds, []);
-    assert.equal(result.fingerprint, null);
-    assert.equal(authorizationWarningListLabel(result), null);
+    assert.equal(result.applicable, true);
+    assert.equal(result.endDatePassed, true);
+    assert.ok(result.activeKinds.includes("end_date_passed"));
+    assert.equal(authorizationWarningListLabel(result), "Auth ended – logs paused");
   });
 
-  it("shows NO warnings when authorized_hours is null even with zero billed hours", () => {
+  it("shows no active warnings when authorized_hours is null and end date has not passed", () => {
     const result = evaluateAuthorizationWarnings({
       authorizedHours: null,
       authorizationEndDate: "2026-12-01",
@@ -69,7 +67,8 @@ describe("evaluateAuthorizationWarnings", () => {
       serviceName: "Workplace Readiness Training (GA)",
       todayYmd: "2026-11-13",
     });
-    assert.equal(result.applicable, false);
+    assert.equal(result.applicable, true);
+    assert.equal(result.endDatePassed, false);
     assert.deepEqual(result.activeKinds, []);
   });
 

@@ -24,6 +24,7 @@ type Body = {
   contactNotes?: string;
   internalNotes?: string;
   serviceEpisodeId?: string;
+  contactServiceDate?: string;
   clientPresent?: boolean;
   deliveryMode?: "in_person" | "virtual" | "phone";
   time?: {
@@ -131,6 +132,8 @@ export async function POST(request: Request) {
 
     const result = await saveClientContactLog(admin, session.effectiveUserId, {
       clientId,
+      actorRole: session.effectiveRole,
+      contactServiceDate: body.contactServiceDate,
       contactNotes: body.contactNotes ?? "",
       internalNotes: body.internalNotes ?? "",
       serviceEpisodeId: body.serviceEpisodeId,

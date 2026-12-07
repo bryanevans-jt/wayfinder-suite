@@ -1,8 +1,10 @@
 "use client";
 
 import {
+  isAdminRole,
   isAdminTierRole,
   isCounselorRole,
+  isOperationsSpecialistRole,
   isFieldSpecialistRole,
   isGvraSupervisorRole,
   isHrRole,
@@ -99,15 +101,16 @@ function sectionsForRole(role: string | null): Section[] {
     ];
   }
 
-  if (isAdminTierRole(role)) {
+  if (isAdminRole(role) || isOperationsSpecialistRole(role)) {
+    const opsLabel = isOperationsSpecialistRole(role) && !isAdminRole(role) ? "Operations Specialist" : "Admin";
     return [
       {
         title: "Sidebar Layout",
-        body:
-          "Daily configuration lives in the Admin Portal. Admins also own HR people-ops (the separate HR Director role is retired). Oversight pages show team capacity, compliance gaps, and analytics.",
+        body: `${opsLabel} workspace: Admin Portal for org configuration, Operations Dashboard for people-ops, and Team Hospitality for intake follow-up and check-ins. Oversight pages show team capacity, compliance gaps, and analytics.`,
         steps: [
           "Portal → Admin Portal for clients, offices, services, and team members.",
-          "Portal → HR Dashboard for roster, timesheets, activity, and PTO settings.",
+          "Portal → Operations Dashboard for roster, timesheets, activity, and PTO settings.",
+          "Portal → Team Hospitality for client hospitality logs, weekly check-ins, and partner outreach.",
           "Oversight → Team Operations, Compliance, Explore Analytics.",
           "Tools → Billable Hours / PTO, WRT Preview, Submit Reports, Referral Queue, Intake Calls, Community Partners (Feature Toggle).",
           "Account → My Profile and Our Team (Team Directory).",
@@ -116,7 +119,7 @@ function sectionsForRole(role: string | null): Section[] {
       {
         title: "Admin Portal Settings",
         body:
-          "PTO and WRT curriculum live under Portal → Settings. You cannot assign Admin or Super Admin — only Super Admin can grant those roles.",
+          "PTO and WRT curriculum live under Portal → Settings. Only Super Admin can grant Admin, Super Admin, or Operations Specialist roles.",
         steps: [
           "Settings → PTO Settings for period start and annual PTO days.",
           "Settings → WRT Curriculum (and Open WRT Facilitation Preview) for the admin-only WRT tools.",
@@ -125,12 +128,12 @@ function sectionsForRole(role: string | null): Section[] {
         ],
       },
       {
-        title: "HR work (Admins)",
+        title: "People operations",
         body:
-          "HR Director is no longer assigned. Admins approve PTO, manage PTO settings, and use the HR Dashboard for people ops and intake support.",
+          "Operations Specialists and Admins approve PTO, manage PTO settings, and use the Operations Dashboard for roster, timesheets, and intake support.",
         steps: [
-          "HR Dashboard → client roster, timesheets, activity, and staff assignments (view).",
-          "HR Dashboard or Settings → PTO Settings for period start and annual PTO days (blank = unlimited).",
+          "Operations Dashboard → client roster, timesheets, activity, and staff assignments (view).",
+          "Operations Dashboard or Settings → PTO Settings for period start and annual PTO days (blank = unlimited).",
           "PTO → approve, deny, amend, or void leave for the organization.",
         ],
       },
@@ -381,10 +384,10 @@ function sectionsForRole(role: string | null): Section[] {
       {
         title: "HR Director (legacy)",
         body:
-          "The HR Director role is retired for new assignments. Admins now own HR Dashboard, PTO settings, and PTO approvals. Your existing account keeps the same tools until it is converted.",
+          "The HR Director role is retired for new assignments. Admins and Operations Specialists now own the Operations Dashboard, PTO settings, and PTO approvals. Your existing account keeps the same tools until it is converted.",
         steps: [
-          "Prefer Admin accounts for new HR work.",
-          "HR Dashboard, PTO queue, Referral Queue / Intake Calls, and exports still work for this legacy role.",
+          "Prefer Admin or Operations Specialist accounts for new people-ops work.",
+          "Operations Dashboard, PTO queue, Referral Queue / Intake Calls, and exports still work for this legacy role.",
           "Ask a Super Admin if your account should be moved to Admin.",
         ],
       },

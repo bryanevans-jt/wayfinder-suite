@@ -7,6 +7,7 @@ import {
   canManageReferrals,
   loadDirectReferralAssignEnabled,
 } from "@wayfinder/supabase/referral-intake";
+import { canEditReferralAuthorizationFields } from "@wayfinder/supabase/referral-authorization-fields";
 import { getAppSession } from "@wayfinder/supabase/preview-server";
 import { staffHomePath } from "@wayfinder/supabase/roles";
 import { loadReferralExportRows } from "@/lib/referral-export-data";
@@ -38,6 +39,7 @@ export default async function ReferralDetailPage({ params }: PageProps) {
 
   const showAssignPanel = canAssignReferralFieldSpecialist(session.effectiveRole);
   const directReferralAssignEnabled = await loadDirectReferralAssignEnabled(admin);
+  const canEditAuthFields = canEditReferralAuthorizationFields(session.effectiveRole);
 
   return (
     <main className="px-6 py-10">
@@ -82,16 +84,19 @@ export default async function ReferralDetailPage({ params }: PageProps) {
         directReferralAssignEnabled={directReferralAssignEnabled}
         canAssignFieldSpecialist={showAssignPanel}
         initialAssigneeUserId={(assigneeLink?.es_user_id as string | null) ?? null}
+        canEditAuthorizationFields={canEditAuthFields}
       />
 
       <section className="mt-8 max-w-3xl">
         <h2 className="text-lg font-semibold text-brand-black">Edit Client Info</h2>
         <p className="mt-1 text-sm text-brand-black/65">
-          HR Director, Admin, and Super Admin can update referral details here. Changes save into the
+          Operations Specialists, Admins, and Super Admins can update referral details here. Changes
+          save into the
           same client record used by the Referral Queue.
         </p>
         <div className="mt-4">
           <ReferralInfoEditForm
+            canEditAuthorizationFields={canEditAuthFields}
             initial={{
               id: row.id,
               full_name: row.full_name,

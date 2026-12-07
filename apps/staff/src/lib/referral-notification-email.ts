@@ -2,6 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { logSystemError } from "@wayfinder/supabase/error-log";
 import {
   buildReferralEmailBodies,
+  loadReferralNotifyEmails,
   type PublicReferralPayload,
   type ReferralState,
 } from "@wayfinder/supabase/referral-intake";
@@ -67,19 +68,6 @@ async function logReferralMailFailure(
   ).catch(() => undefined);
 }
 
-async function resolveReferralNotifyEmail(admin: SupabaseClient): Promise<string> {
-  const { data: cfg } = await admin
-    .from("admin_config")
-    .select("referral_notify_email, referral_training_phase")
-    .limit(1)
-    .maybeSingle();
-  return (
-    (process.env.REFERRAL_NOTIFY_EMAIL ?? "").trim() ||
-    (cfg?.referral_notify_email as string | null)?.trim() ||
-    "devon.poole@thejoshuatree.org"
-  );
-}
-
 async function isReferralTrainingPhase(admin: SupabaseClient): Promise<boolean> {
   const { data: cfg } = await admin
     .from("admin_config")
@@ -127,8 +115,9 @@ export async function deliverReferralEmails(opts: DeliverReferralEmailsOpts): Pr
     auth = await getGoogleAuth();
   } catch (err) {
     if (want.has("admin")) {
-      const notifyEmail = await resolveReferralNotifyEmail(opts.admin);
-      await logReferralMailFailure(opts.admin, route, "admin", notifyEmail, err, opts.clientId);
+      const notifyEmails = await loadReferralNotifyEmails(opts.admin);
+      const toLabel = notifyEmails.join(", ") || "(none)";
+      await logReferralMailFailure(opts.admin, route, "admin", toLabel, err, opts.clientId);
     }
     if (want.has("counselor") && opts.payload.counselorEmail?.trim()) {
       await logReferralMailFailure(
@@ -146,17 +135,19 @@ export async function deliverReferralEmails(opts: DeliverReferralEmailsOpts): Pr
   const attachments = attachmentsFromPayload(opts.payload);
 
   if (want.has("admin")) {
-    const notifyEmail = await resolveReferralNotifyEmail(opts.admin);
-    try {
-      await sendEmail(auth, {
-        to: notifyEmail,
-        subject: bodies.adminSubject,
-        text: bodies.adminBody,
-        attachments: attachments.length ? attachments : undefined,
-      });
-      result.admin = true;
-    } catch (err) {
-      await logReferralMailFailure(opts.admin, route, "admin", notifyEmail, err, opts.clientId);
+    const notifyEmails = await loadReferralNotifyEmails(opts.admin);
+    for (const notifyEmail of notifyEmails) {
+      try {
+        await sendEmail(auth, {
+          to: notifyEmail,
+          subject: bodies.adminSubject,
+          text: bodies.adminBody,
+          attachments: attachments.length ? attachments : undefined,
+        });
+        result.admin = true;
+      } catch (err) {
+        await logReferralMailFailure(opts.admin, route, "admin", notifyEmail, err, opts.clientId);
+      }
     }
   }
 

@@ -9,6 +9,7 @@ export const STAFF_ROLES = [
   "super_admin",
   "hr",
   "hospitality_specialist",
+  "operations_specialist",
   "wrt_admin",
   "instructor",
   "transition_director",
@@ -18,9 +19,10 @@ export const STAFF_ROLES = [
 export const CLIENT_ROLES = ["client", "support"] as const;
 
 /**
- * Roles assignable from portal pickers (org Admin or Super Admin).
- * Does not include `admin` / `super_admin` (Super Admin only) or retired `hr`
- * (`hr` remains in STAFF_ROLES / DB enum for legacy accounts).
+ * Roles assignable from portal pickers (org Admin, Ops Specialist, or Super Admin).
+ * Includes `operations_specialist` for picker surfacing, but only Super Admin may grant it
+ * (see SUPER_ADMIN_ONLY_ASSIGNABLE_ROLES). Retired `hr` / `hospitality_specialist` stay
+ * out of this list (enum kept for legacy accounts).
  */
 export const ASSIGNABLE_STAFF_ROLES = [
   "es",
@@ -28,13 +30,20 @@ export const ASSIGNABLE_STAFF_ROLES = [
   "supervisor",
   "accountant",
   "counselor",
-  "hospitality_specialist",
+  "operations_specialist",
   "transition_director",
   "vocational_director",
 ] as const;
 
-/** Only Super Admin may assign these. Org Admin must never grant them. */
-export const SUPER_ADMIN_ONLY_ASSIGNABLE_ROLES = ["admin", "super_admin"] as const;
+/**
+ * Only Super Admin may assign these. Org Admin and Ops Specialist must never grant them.
+ * `operations_specialist` is also listed so portal pickers can surface it for Super Admin.
+ */
+export const SUPER_ADMIN_ONLY_ASSIGNABLE_ROLES = [
+  "admin",
+  "super_admin",
+  "operations_specialist",
+] as const;
 
 export type StaffRole = (typeof STAFF_ROLES)[number];
 export type ClientRole = (typeof CLIENT_ROLES)[number];
@@ -120,6 +129,10 @@ export function isAccountantRole(role: string | null | undefined): boolean {
 
 export function isHospitalitySpecialistRole(role: string | null | undefined): boolean {
   return normalizeRole(role) === "hospitality_specialist";
+}
+
+export function isOperationsSpecialistRole(role: string | null | undefined): boolean {
+  return normalizeRole(role) === "operations_specialist";
 }
 
 export function isInstructorRole(role: string | null | undefined): boolean {
@@ -233,6 +246,7 @@ export function canOverseeFormalReportSubmissions(role: string | null | undefine
 export const TEAM_DIRECTORY_ROLES = [
   "super_admin",
   "admin",
+  "operations_specialist",
   "hr",
   "accountant",
   "supervisor",
@@ -271,7 +285,8 @@ export function isSuperAdminOnlyAssignableRole(
 
 /**
  * Whether `actorRole` may assign `targetRole` on create/update.
- * Only Super Admin may grant Admin or Super Admin.
+ * Only Super Admin may grant Admin, Super Admin, or Operations Specialist.
+ * Ops Specialist may assign regular staff roles like Org Admin.
  */
 export function canActorAssignStaffRole(
   actorRole: string | null | undefined,
@@ -283,19 +298,24 @@ export function canActorAssignStaffRole(
   if (!isAssignableStaffRole(targetRole)) {
     return false;
   }
-  return isSuperAdminRole(actorRole) || isAdminRole(actorRole);
+  return isAdminTierRole(actorRole);
 }
 
-/** Super admin or org admin. */
+/** Super admin, org admin, or Operations Specialist. */
 export function isAdminTierRole(role: string | null | undefined): boolean {
   const r = normalizeRole(role);
-  return r === "super_admin" || r === "admin";
+  return r === "super_admin" || r === "admin" || r === "operations_specialist";
 }
 
 /** Supervisor dashboard and log export scope. */
 export function isSupervisorTierRole(role: string | null | undefined): boolean {
   const r = normalizeRole(role);
-  return r === "super_admin" || r === "admin" || r === "supervisor";
+  return (
+    r === "super_admin" ||
+    r === "admin" ||
+    r === "operations_specialist" ||
+    r === "supervisor"
+  );
 }
 
 export function isKnownRole(role: string | null | undefined): boolean {
@@ -312,7 +332,7 @@ export function staffHomePath(role: string | null | undefined): string {
   if (r === "counselor") return "/dashboard/counselor";
   if (r === "gvra_supervisor") return "/dashboard/gvra-supervisor";
   if (r === "super_admin") return "/dashboard/super-admin";
-  if (r === "admin") return "/dashboard/admin";
+  if (r === "admin" || r === "operations_specialist") return "/dashboard/admin";
   if (r === "supervisor") return "/dashboard/supervisor";
   if (r === "accountant") return "/dashboard/intake-billing";
   if (r === "hr") return "/dashboard/hr";
@@ -346,6 +366,7 @@ export function roleDisplayName(role: string | null | undefined): string {
     accountant: "Accounts Specialist",
     hr: "HR Director",
     hospitality_specialist: "Hospitality Specialist",
+    operations_specialist: "Operations Specialist",
     wrt_admin: "WRT Admin",
     instructor: "Transition Instructor",
     transition_director: "Director of Transition Services",

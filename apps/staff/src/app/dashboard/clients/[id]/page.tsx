@@ -47,14 +47,29 @@ import { clientPresentGuidanceTarget } from "@/lib/client-present-guidance";
 import { EmployerMatchPanel } from "@/components/employer-match-panel";
 import { ClientDisabilityHistoryPanel } from "@/components/client-disability-history-panel";
 import { ClientAuthorizedHoursPanel } from "@/components/client-authorized-hours-panel";
+import {
+  ClientAuthorizationsPanel,
+  type ClientAuthorizationListItem,
+} from "@/components/client-authorizations-panel";
 import { ClientAuthorizationWarningBanner } from "@/components/client-authorization-warning-banner";
 import { ClientStaffNotesPanel } from "@/components/client-staff-notes-panel";
 import { syncClientAuthorizationWarnings } from "@wayfinder/supabase/authorization-warnings";
 import {
-  canEditClientAuthorizedHoursFields,
+  AUTHORIZED_HOURS_SERVICE_NAMES,
+  canAddClientAuthorization,
   canViewClientAuthorizedHoursFields,
   serviceSupportsAuthorizedHoursFields,
 } from "@wayfinder/supabase/referral-authorization-fields";
+import {
+  currentAuthorizationFromRows,
+  loadClientAuthorizations,
+  mapAuthorizationRowsToPeriods,
+} from "@wayfinder/supabase/client-authorizations";
+import {
+  contactLogSaveBlockedForRole,
+  evaluateClientContactLogLock,
+} from "@wayfinder/supabase/client-authorization-lock";
+import { localDateStringInTz, STAFF_CLOCK_TIMEZONE } from "@wayfinder/supabase/staff-time-clock-shared";
 import { HospitalityCheckInPanel } from "@/components/hospitality-check-in-panel";
 import { ClientJobStartDateForm } from "./client-job-start-date-form";
 import { ClientApplicationForm } from "./client-application-form";
@@ -109,13 +124,15 @@ type ClientDetailRow = {
   intake_status?: string | null;
   intake_scheduling_needed?: boolean | null;
   disability_history?: string | null;
+  authorization_number?: string | null;
   authorized_hours?: number | null;
   authorization_end_date?: string | null;
+  created_at?: string | null;
   archived_at?: string | null;
 };
 
 const CLIENT_SELECT_FULL =
-  "id, user_id, profile_id, full_name, contact_email, current_service_id, current_stage_id, office_id, counselor_id, supervisor_user_id, job_start_date, home_address_line1, home_address_line2, home_city, home_state, home_zip, home_latitude, home_longitude, primary_phone, secondary_phone, employment_goal_primary, employment_goal_primary_other, employment_goal_secondary, employment_goal_secondary_other, prior_client_id, intake_status, intake_scheduling_needed, disability_history, authorized_hours, authorization_end_date, archived_at";
+  "id, user_id, profile_id, full_name, contact_email, current_service_id, current_stage_id, office_id, counselor_id, supervisor_user_id, job_start_date, home_address_line1, home_address_line2, home_city, home_state, home_zip, home_latitude, home_longitude, primary_phone, secondary_phone, employment_goal_primary, employment_goal_primary_other, employment_goal_secondary, employment_goal_secondary_other, prior_client_id, intake_status, intake_scheduling_needed, disability_history, authorization_number, authorized_hours, authorization_end_date, created_at, archived_at";
 
 const CLIENT_SELECT_FULL_WITHOUT_AUTH_HOURS = CLIENT_SELECT_FULL.replace(
   ", authorized_hours, authorization_end_date",
@@ -542,8 +559,7 @@ export default async function EsClientDetailPage({ params, searchParams }: PageP
   const showAuthorizedHoursFields =
     canViewClientAuthorizedHoursFields(role) &&
     serviceSupportsAuthorizedHoursFields(service?.name ?? null);
-  const canEditAuthorizedHours =
-    canEditClientAuthorizedHoursFields(role) && canWriteCasework;
+  const canAddAuthorization = canAddClientAuthorization(role) && canWriteCasework;
   const canWriteNotes = canWriteStaffOnlyClientNotes(role) && !session.isPreviewing;
   const showCheckIns = canLogHospitalityCheckIns(role) || showStaffNotes;
   // Assigned specialists keep formal-report history + launch even when archive locks casework.
@@ -557,13 +573,60 @@ export default async function EsClientDetailPage({ params, searchParams }: PageP
     !session.isPreviewing &&
     (hasWriteAccess || canAssignClientEs(role) || canLogHospitalityCheckIns(role));
 
+  const authorizationRows = showAuthorizedHoursFields
+    ? await loadClientAuthorizations(admin, client.id as string)
+    : [];
+  const currentAuthRow = currentAuthorizationFromRows(authorizationRows);
+  const { data: authServiceOptions } = showAuthorizedHoursFields
+    ? await admin.from("services").select("id, name").in("name", [...AUTHORIZED_HOURS_SERVICE_NAMES])
+    : { data: [] };
+  const authorizationList: ClientAuthorizationListItem[] = authorizationRows.map((r) => ({
+    id: r.id,
+    authorizationNumber: r.authorization_number,
+    serviceName: Array.isArray(r.services) ? (r.services[0]?.name ?? null) : (r.services?.name ?? null),
+    startDate: r.start_date,
+    endDate: r.end_date,
+    authorizedHours: r.authorized_hours == null ? null : Number(r.authorized_hours),
+    notes: r.notes,
+  }));
+
+  const todayYmd = localDateStringInTz(new Date(), STAFF_CLOCK_TIMEZONE);
+  const authPeriods =
+    authorizationRows.length > 0
+      ? mapAuthorizationRowsToPeriods(authorizationRows)
+      : client.authorization_end_date
+        ? [
+            {
+              startDate: client.created_at
+                ? localDateStringInTz(new Date(client.created_at), STAFF_CLOCK_TIMEZONE)
+                : todayYmd,
+              endDate: client.authorization_end_date.slice(0, 10),
+            },
+          ]
+        : [];
+  const contactLogLock = evaluateClientContactLogLock({
+    authorizations: authPeriods,
+    serviceName: service?.name ?? null,
+    todayYmd,
+  });
+  const contactLogBlock = contactLogSaveBlockedForRole({
+    role,
+    lock: contactLogLock,
+    serviceDateYmd: todayYmd,
+  });
+
   const authorizationWarning =
     showAuthorizedHoursFields
       ? await syncClientAuthorizationWarnings(admin, {
           clientId: client.id as string,
           authorizedHours:
-            client.authorized_hours == null ? null : Number(client.authorized_hours),
-          authorizationEndDate: client.authorization_end_date ?? null,
+            currentAuthRow?.authorized_hours ?? client.authorized_hours == null
+              ? null
+              : Number(client.authorized_hours),
+          authorizationEndDate:
+            currentAuthRow?.end_date ?? client.authorization_end_date ?? null,
+          authorizationStartDate: currentAuthRow?.start_date ?? null,
+          authorizationId: currentAuthRow?.id ?? null,
           serviceName: service?.name ?? null,
           clientName: displayName,
           notify: !session.isPreviewing && !auditPreview,
@@ -741,15 +804,26 @@ export default async function EsClientDetailPage({ params, searchParams }: PageP
         />
 
         {showAuthorizedHoursFields ? (
-          <ClientAuthorizedHoursPanel
-            clientId={client.id as string}
-            serviceName={service?.name ?? null}
-            initialAuthorizedHours={
-              client.authorized_hours == null ? null : Number(client.authorized_hours)
-            }
-            initialAuthorizationEndDate={client.authorization_end_date ?? null}
-            canWrite={canEditAuthorizedHours}
-          />
+          <>
+            <ClientAuthorizedHoursPanel
+              serviceName={service?.name ?? null}
+              authorizedHours={
+                client.authorized_hours == null ? null : Number(client.authorized_hours)
+              }
+              authorizationEndDate={client.authorization_end_date ?? null}
+              authorizationNumber={(client.authorization_number as string | null) ?? null}
+            />
+            <ClientAuthorizationsPanel
+              clientId={client.id as string}
+              defaultServiceId={(client.current_service_id as string | null) ?? null}
+              serviceOptions={(authServiceOptions ?? []).map((s) => ({
+                id: s.id as string,
+                name: s.name as string,
+              }))}
+              initialAuthorizations={authorizationList}
+              canWrite={canAddAuthorization}
+            />
+          </>
         ) : null}
 
         {showDisabilityHistory ? (
@@ -795,6 +869,10 @@ export default async function EsClientDetailPage({ params, searchParams }: PageP
             canSubmitVpr={!auditPreview}
             activeEpisodes={episodeContext.activeEpisodes}
             readOnly={formReadOnly}
+            contactLogLockedMessage={
+              contactLogBlock.blocked ? contactLogBlock.message : null
+            }
+            contactLogAllowsCatchUpDates={contactLogLock.allowsServiceDate}
           />
         ) : null}
         {canWriteCasework && exportEpisode ? (

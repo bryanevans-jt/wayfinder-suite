@@ -890,6 +890,31 @@ export async function saveIjpAttestation(
     buffer: Buffer.from(pdf),
   });
 
+  const { data: priorAttestation } = await admin
+    .from("ijp_monthly_attestations")
+    .select(
+      "attestation_drive_file_id, attestation_drive_file_name, capture_method, captured_by, captured_at"
+    )
+    .eq("client_id", opts.clientId)
+    .eq("service_month", opts.serviceMonth)
+    .eq("is_test", opts.isTest)
+    .maybeSingle();
+
+  if (priorAttestation?.attestation_drive_file_id) {
+    await admin.from("ijp_attestation_history").insert({
+      client_id: opts.clientId,
+      service_month: opts.serviceMonth,
+      is_test: opts.isTest,
+      attestation_drive_file_id: priorAttestation.attestation_drive_file_id as string,
+      attestation_drive_file_name:
+        (priorAttestation.attestation_drive_file_name as string | null) ?? null,
+      capture_method: priorAttestation.capture_method as "digital" | "upload",
+      captured_by: (priorAttestation.captured_by as string | null) ?? null,
+      captured_at: (priorAttestation.captured_at as string | null) ?? null,
+      superseded_by: opts.capturedBy,
+    });
+  }
+
   await admin.from("ijp_monthly_attestations").upsert(
     {
       client_id: opts.clientId,

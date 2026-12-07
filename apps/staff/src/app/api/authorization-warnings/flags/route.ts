@@ -5,6 +5,7 @@ import {
   authorizationWarningTone,
   syncAuthorizationWarningsForClients,
 } from "@wayfinder/supabase/authorization-warnings";
+import { clientExcludedFromAuthorizationActiveSurfaces } from "@wayfinder/supabase/client-authorizations";
 import {
   USER_FACING_AUTH_REQUIRED,
   USER_FACING_FORBIDDEN,
@@ -58,26 +59,61 @@ export async function POST(request: Request) {
   }
 
   const admin = createServiceRoleClient();
-  let clientsQuery = await admin
+  type FlagClientRow = {
+    id: string;
+    full_name: string | null;
+    authorized_hours: number | null;
+    authorization_end_date: string | null;
+    current_service_id: string | null;
+    archived_at?: string | null;
+    intake_status?: string | null;
+    is_demo?: boolean | null;
+  };
+
+  const firstClients = await admin
     .from("clients")
     .select(
-      "id, full_name, authorized_hours, authorization_end_date, current_service_id"
+      "id, full_name, authorized_hours, authorization_end_date, current_service_id, archived_at, intake_status, is_demo"
     )
     .in("id", clientIds);
 
   if (
-    clientsQuery.error &&
-    /authorized_hours|authorization_end_date/i.test(clientsQuery.error.message)
+    firstClients.error &&
+    /authorized_hours|authorization_end_date/i.test(firstClients.error.message)
   ) {
     return NextResponse.json({ flags: {} });
   }
-  if (clientsQuery.error) {
-    return NextResponse.json({ error: clientsQuery.error.message }, { status: 500 });
+
+  let clientRows: FlagClientRow[] = [];
+  if (firstClients.error?.message.includes("is_demo")) {
+    const fallback = await admin
+      .from("clients")
+      .select(
+        "id, full_name, authorized_hours, authorization_end_date, current_service_id, archived_at, intake_status"
+      )
+      .in("id", clientIds);
+    if (fallback.error) {
+      return NextResponse.json({ error: fallback.error.message }, { status: 500 });
+    }
+    clientRows = (fallback.data ?? []) as FlagClientRow[];
+  } else if (firstClients.error) {
+    return NextResponse.json({ error: firstClients.error.message }, { status: 500 });
+  } else {
+    clientRows = (firstClients.data ?? []) as FlagClientRow[];
   }
+
+  const eligibleRows = clientRows.filter(
+    (row) =>
+      !clientExcludedFromAuthorizationActiveSurfaces({
+        archivedAt: row.archived_at ?? null,
+        intakeStatus: row.intake_status ?? null,
+        isDemo: row.is_demo ?? null,
+      })
+  );
 
   const serviceIds = [
     ...new Set(
-      (clientsQuery.data ?? [])
+      eligibleRows
         .map((r) => r.current_service_id as string | null)
         .filter((id): id is string => Boolean(id))
     ),
@@ -92,7 +128,7 @@ export async function POST(request: Request) {
 
   const evaluations = await syncAuthorizationWarningsForClients(
     admin,
-    (clientsQuery.data ?? []).map((row) => ({
+    eligibleRows.map((row) => ({
       id: row.id as string,
       authorized_hours:
         row.authorized_hours == null ? null : Number(row.authorized_hours),

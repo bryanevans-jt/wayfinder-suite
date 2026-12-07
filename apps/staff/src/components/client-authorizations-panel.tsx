@@ -1,0 +1,209 @@
+"use client";
+
+import { displayServiceCatalogName } from "@wayfinder/branding";
+import { friendlyClientError, USER_FACING_SYSTEM_ERROR } from "@wayfinder/supabase/error-log";
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+
+export type ClientAuthorizationListItem = {
+  id: string;
+  authorizationNumber: string | null;
+  serviceName: string | null;
+  startDate: string;
+  endDate: string | null;
+  authorizedHours: number | null;
+  notes: string | null;
+};
+
+type ServiceOption = { id: string; name: string };
+
+type Props = {
+  clientId: string;
+  defaultServiceId: string | null;
+  serviceOptions: ServiceOption[];
+  initialAuthorizations: ClientAuthorizationListItem[];
+  canWrite: boolean;
+};
+
+export function ClientAuthorizationsPanel({
+  clientId,
+  defaultServiceId,
+  serviceOptions,
+  initialAuthorizations,
+  canWrite,
+}: Props) {
+  const router = useRouter();
+  const [authorizations] = useState(initialAuthorizations);
+  const [authorizationNumber, setAuthorizationNumber] = useState("");
+  const [serviceId, setServiceId] = useState(defaultServiceId ?? serviceOptions[0]?.id ?? "");
+  const [startDate, setStartDate] = useState("");
+  const [endDate, setEndDate] = useState("");
+  const [authorizedHours, setAuthorizedHours] = useState("");
+  const [notes, setNotes] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!canWrite) return;
+    setBusy(true);
+    setError(null);
+    setSaved(false);
+    try {
+      const res = await fetch(`/api/clients/${encodeURIComponent(clientId)}/authorizations`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          authorizationNumber,
+          serviceId,
+          startDate,
+          endDate,
+          authorizedHours,
+          notes,
+        }),
+      });
+      const data = (await res.json()) as { error?: string };
+      if (!res.ok) {
+        throw new Error(data.error ?? USER_FACING_SYSTEM_ERROR);
+      }
+      setSaved(true);
+      setAuthorizationNumber("");
+      setEndDate("");
+      setAuthorizedHours("");
+      setNotes("");
+      router.refresh();
+    } catch (err) {
+      setError(friendlyClientError(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="space-y-4 rounded-xl border border-neutral-200 bg-white p-4">
+      <div>
+        <h3 className="text-sm font-semibold text-brand-black">Authorization history</h3>
+        <p className="mt-1 text-xs text-brand-black/60">
+          Each authorization period is stored separately. The latest start date syncs to the
+          client profile fields team members see elsewhere.
+        </p>
+      </div>
+
+      {authorizations.length > 0 ? (
+        <ul className="divide-y divide-neutral-100 rounded-lg border border-neutral-100">
+          {authorizations.map((a) => (
+            <li key={a.id} className="px-3 py-2 text-sm">
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <span className="font-medium text-brand-black">
+                  {a.authorizationNumber?.trim() || "No auth #"}
+                </span>
+                <span className="text-xs text-brand-black/55">
+                  {a.startDate.slice(0, 10)} – {(a.endDate ?? "open").toString().slice(0, 10)}
+                </span>
+              </div>
+              <p className="text-xs text-brand-black/65">
+                {displayServiceCatalogName(a.serviceName) || "Service"}
+                {a.authorizedHours != null ? ` · ${a.authorizedHours} hrs authorized` : ""}
+              </p>
+              {a.notes?.trim() ? (
+                <p className="mt-1 text-xs text-brand-black/50">{a.notes}</p>
+              ) : null}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="text-sm text-brand-black/60">No authorization periods recorded yet.</p>
+      )}
+
+      {canWrite ? (
+        <form onSubmit={(e) => void submit(e)} className="space-y-3 border-t border-neutral-100 pt-4">
+          <h4 className="text-sm font-semibold text-brand-black">Add authorization</h4>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className="block text-sm sm:col-span-2">
+              <span className="font-medium text-brand-black/80">Authorization number</span>
+              <input
+                type="text"
+                value={authorizationNumber}
+                onChange={(e) => setAuthorizationNumber(e.target.value)}
+                disabled={busy}
+                className="mt-1 w-full rounded-lg border border-neutral-200 px-3 py-2 text-sm"
+              />
+            </label>
+            <label className="block text-sm sm:col-span-2">
+              <span className="font-medium text-brand-black/80">Service</span>
+              <select
+                value={serviceId}
+                onChange={(e) => setServiceId(e.target.value)}
+                disabled={busy}
+                className="mt-1 w-full rounded-lg border border-neutral-200 px-3 py-2 text-sm"
+              >
+                {serviceOptions.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {displayServiceCatalogName(s.name)}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="block text-sm">
+              <span className="font-medium text-brand-black/80">Start date</span>
+              <input
+                type="date"
+                required
+                value={startDate}
+                onChange={(e) => setStartDate(e.target.value)}
+                disabled={busy}
+                className="mt-1 w-full rounded-lg border border-neutral-200 px-3 py-2 text-sm"
+              />
+            </label>
+            <label className="block text-sm">
+              <span className="font-medium text-brand-black/80">End date</span>
+              <input
+                type="date"
+                value={endDate}
+                onChange={(e) => setEndDate(e.target.value)}
+                disabled={busy}
+                className="mt-1 w-full rounded-lg border border-neutral-200 px-3 py-2 text-sm"
+              />
+            </label>
+            <label className="block text-sm">
+              <span className="font-medium text-brand-black/80">Authorized hours</span>
+              <input
+                type="number"
+                min={0}
+                step="any"
+                value={authorizedHours}
+                onChange={(e) => setAuthorizedHours(e.target.value)}
+                disabled={busy}
+                className="mt-1 w-full rounded-lg border border-neutral-200 px-3 py-2 text-sm"
+              />
+            </label>
+            <label className="block text-sm sm:col-span-2">
+              <span className="font-medium text-brand-black/80">Notes</span>
+              <textarea
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+                rows={2}
+                disabled={busy}
+                className="mt-1 w-full rounded-lg border border-neutral-200 px-3 py-2 text-sm"
+              />
+            </label>
+          </div>
+          {error ? (
+            <p className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-900">
+              {error}
+            </p>
+          ) : null}
+          {saved ? <p className="text-sm font-medium text-brand-green">Authorization added.</p> : null}
+          <button
+            type="submit"
+            disabled={busy}
+            className="rounded-lg bg-brand-green px-4 py-2 text-sm font-semibold text-white hover:bg-brand-green/90 disabled:opacity-50"
+          >
+            {busy ? "Saving…" : "Add authorization"}
+          </button>
+        </form>
+      ) : null}
+    </section>
+  );
+}

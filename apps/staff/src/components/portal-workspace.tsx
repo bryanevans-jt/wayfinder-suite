@@ -2729,8 +2729,9 @@ export function PortalWorkspace({
           <div>
             <h2 className="text-lg font-semibold text-brand-black">Administrators &amp; Org Roles</h2>
             <p className="mt-1 text-sm text-brand-black/70">
-              Admin, Super Admin, Accounts Specialist, and Hospitality Specialist. Admins handle HR
-              work (PTO settings, HR Dashboard). Protected accounts cannot be edited or removed.
+              Admin, Super Admin, Operations Specialist, Accounts Specialist, and legacy Hospitality
+              / HR roles. Admins and Operations Specialists handle people-ops (PTO settings,
+              Operations Dashboard). Protected accounts cannot be edited or removed.
               Soft-removed accounts stay in the database and are hidden unless you show them below.
             </p>
           </div>
@@ -2774,7 +2775,8 @@ export function PortalWorkspace({
                           a.role === "admin" ||
                           a.role === "accountant" ||
                           a.role === "hr" ||
-                          a.role === "hospitality_specialist")
+                          a.role === "hospitality_specialist" ||
+                          a.role === "operations_specialist")
                       }
                       canRemove={
                         canAssignAdmins &&
@@ -2837,7 +2839,7 @@ export function PortalWorkspace({
               <h2 className="text-lg font-semibold text-brand-black">Assign Staff Role by Email</h2>
               <p className="text-sm text-brand-black/70">
                 Invites the user if they do not exist yet, then sets their Wayfinder Pro role. Only
-                Super Admin can assign Admin (Org Admin cannot grant Admin or Super Admin).
+                Super Admin can assign Admin, Super Admin, or Operations Specialist.
               </p>
               <div className="flex flex-wrap gap-2">
                 <input
@@ -2863,7 +2865,7 @@ export function PortalWorkspace({
                   </option>
                   <option value="counselor">Counselor</option>
                   <option value="accountant">Accounts Specialist</option>
-                  <option value="hospitality_specialist">Hospitality Specialist</option>
+                  <option value="operations_specialist">Operations Specialist</option>
                 </select>
                 <button
                   type="submit"
@@ -3098,7 +3100,9 @@ function AdminUserListItem({
             ? "HR Director"
             : admin.role === "hospitality_specialist"
               ? "Hospitality Specialist"
-              : admin.role;
+              : admin.role === "operations_specialist"
+                ? "Operations Specialist"
+                : admin.role;
 
   if (editing && canEdit) {
     return (

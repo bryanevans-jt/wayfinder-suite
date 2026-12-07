@@ -1,0 +1,270 @@
+/**
+ * Client authorization history — read helpers and billed hours for a period.
+ */
+
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { sumAuthorizationBilledHoursFromEntries } from "./authorization-billed-hours";
+import type { ClientBillableEntry } from "./client-billable";
+import { isMissingSchemaError } from "./schema-fallback";
+import type { ClientAuthorizationPeriod } from "./client-authorization-lock";
+import { pickLatestAuthorizationByStartDate } from "./client-authorization-lock";
+
+/**
+ * Archived / discarded / demo clients must not be treated as active for auth sync,
+ * end notifications, or caseload "Auth ended" badges.
+ */
+export function clientExcludedFromAuthorizationActiveSurfaces(opts: {
+  archivedAt?: string | null;
+  intakeStatus?: string | null;
+  isDemo?: boolean | null;
+}): boolean {
+  if (opts.isDemo === true) return true;
+  if ((opts.archivedAt ?? "").trim()) return true;
+  if ((opts.intakeStatus ?? "").trim().toLowerCase() === "discarded") return true;
+  return false;
+}
+
+/** Sync trigger / app writes may update denormalized clients.* auth fields only when eligible. */
+export function shouldSyncCurrentAuthorizationToClientRow(opts: {
+  archivedAt?: string | null;
+  intakeStatus?: string | null;
+  isDemo?: boolean | null;
+}): boolean {
+  return !clientExcludedFromAuthorizationActiveSurfaces(opts);
+}
+
+export type ClientAuthorizationRow = {
+  id: string;
+  client_id: string;
+  authorization_number: string | null;
+  service_id: string;
+  start_date: string;
+  end_date: string | null;
+  authorized_hours: number | null;
+  notes: string | null;
+  created_at: string;
+  services?: { name?: string | null } | { name?: string | null }[] | null;
+};
+
+export function mapAuthorizationRowsToPeriods(
+  rows: ClientAuthorizationRow[]
+): ClientAuthorizationPeriod[] {
+  return rows.map((r) => ({
+    startDate: r.start_date.slice(0, 10),
+    endDate: r.end_date ? r.end_date.slice(0, 10) : null,
+  }));
+}
+
+export function currentAuthorizationFromRows(
+  rows: ClientAuthorizationRow[]
+): ClientAuthorizationRow | null {
+  if (rows.length === 0) return null;
+  const sorted = [...rows].sort((a, b) => {
+    const c = b.start_date.localeCompare(a.start_date);
+    if (c !== 0) return c;
+    return b.created_at.localeCompare(a.created_at);
+  });
+  return sorted[0] ?? null;
+}
+
+export async function loadClientAuthorizations(
+  admin: SupabaseClient,
+  clientId: string
+): Promise<ClientAuthorizationRow[]> {
+  const { data, error } = await admin
+    .from("client_authorizations")
+    .select(
+      "id, client_id, authorization_number, service_id, start_date, end_date, authorized_hours, notes, created_at, services ( name )"
+    )
+    .eq("client_id", clientId)
+    .order("start_date", { ascending: false })
+    .order("created_at", { ascending: false });
+
+  if (error) {
+    if (isMissingSchemaError(error.message)) return [];
+    throw new Error(error.message);
+  }
+  return (data ?? []) as ClientAuthorizationRow[];
+}
+
+type TimeEntryRow = ClientBillableEntry & {
+  service_date?: string | null;
+  status?: string | null;
+  service_activity_types?:
+    | { code?: string | null; counts_toward_client_billable?: boolean | null }
+    | { code?: string | null; counts_toward_client_billable?: boolean | null }[]
+    | null;
+};
+
+export async function loadAuthorizationBilledHoursForPeriod(
+  admin: SupabaseClient,
+  opts: {
+    clientId: string;
+    startDate: string;
+    endDate?: string | null;
+  }
+): Promise<{ billedHours: number; includedGvraReportAllowance: boolean }> {
+  const start = opts.startDate.slice(0, 10);
+  const end = (opts.endDate ?? "9999-12-31").slice(0, 10);
+
+  const { data, error } = await admin
+    .from("es_time_entries")
+    .select(
+      `service_date, duration_minutes, flags, client_present, delivery_mode, status,
+       service_activity_types ( code, counts_toward_client_billable )`
+    )
+    .eq("client_id", opts.clientId)
+    .gte("service_date", start)
+    .lte("service_date", end)
+    .neq("status", "rejected");
+
+  if (error) {
+    console.error("loadAuthorizationBilledHoursForPeriod:", error.message);
+    return { billedHours: 0, includedGvraReportAllowance: false };
+  }
+
+  let includedGvraReportAllowance = false;
+  for (const row of data ?? []) {
+    const flags = (row.flags as Record<string, boolean> | null) ?? null;
+    if (flags?.gvra_monthly_admin_allowance) {
+      includedGvraReportAllowance = true;
+      break;
+    }
+  }
+
+  const fromEntries = sumAuthorizationBilledHoursFromEntries((data ?? []) as TimeEntryRow[]);
+
+  if (!includedGvraReportAllowance) {
+    const { data: grants, error: grantErr } = await admin
+      .from("gvra_monthly_allowance_grants")
+      .select("service_month")
+      .eq("client_id", opts.clientId)
+      .gte("service_month", `${start.slice(0, 7)}-01`)
+      .lte("service_month", `${end.slice(0, 7)}-31`);
+    if (grantErr && !isMissingSchemaError(grantErr.message)) {
+      console.error("loadAuthorizationBilledHoursForPeriod grants:", grantErr.message);
+    } else if ((grants ?? []).length > 0) {
+      includedGvraReportAllowance = true;
+    }
+  }
+
+  return { billedHours: fromEntries, includedGvraReportAllowance };
+}
+
+export function currentAuthorizationPeriod(
+  rows: ClientAuthorizationRow[]
+): ClientAuthorizationPeriod | null {
+  const current = currentAuthorizationFromRows(rows);
+  if (!current) return null;
+  return {
+    startDate: current.start_date.slice(0, 10),
+    endDate: current.end_date ? current.end_date.slice(0, 10) : null,
+  };
+}
+
+export function authorizationFingerprintForRow(row: ClientAuthorizationRow): string {
+  const hours = row.authorized_hours == null ? "" : String(row.authorized_hours);
+  const end = row.end_date ? row.end_date.slice(0, 10) : "";
+  return `${row.id}|${hours}|${end}`;
+}
+
+export type AuthorizationEndedNotificationState = {
+  authorization_id: string;
+  notified_field_specialist: boolean;
+  notified_accountants: boolean;
+};
+
+export async function loadAuthorizationEndedNotificationState(
+  admin: SupabaseClient,
+  authorizationId: string
+): Promise<AuthorizationEndedNotificationState | null> {
+  const { data, error } = await admin
+    .from("client_authorization_ended_notifications")
+    .select("authorization_id, notified_field_specialist, notified_accountants")
+    .eq("authorization_id", authorizationId)
+    .maybeSingle();
+  if (error) {
+    if (isMissingSchemaError(error.message)) return null;
+    console.error("loadAuthorizationEndedNotificationState:", error.message);
+    return null;
+  }
+  if (!data) return null;
+  return data as AuthorizationEndedNotificationState;
+}
+
+export type InsertClientAuthorizationInput = {
+  clientId: string;
+  authorizationNumber?: string | null;
+  serviceId: string;
+  startDate: string;
+  endDate?: string | null;
+  authorizedHours?: number | null;
+  notes?: string | null;
+  createdBy?: string | null;
+};
+
+export async function insertClientAuthorization(
+  admin: SupabaseClient,
+  input: InsertClientAuthorizationInput
+): Promise<{ ok: true; id: string } | { error: string }> {
+  // Insert history only — never touch archived_at / intake_status / is_demo / list-visibility fields.
+  // DB trigger sync_clients_current_authorization skips archived/discarded/demo rows.
+  const { data: clientRow, error: clientErr } = await admin
+    .from("clients")
+    .select("id, archived_at, intake_status, is_demo")
+    .eq("id", input.clientId)
+    .maybeSingle();
+  if (clientErr) {
+    return { error: clientErr.message };
+  }
+  if (!clientRow) {
+    return { error: "Client not found." };
+  }
+
+  const { data, error } = await admin
+    .from("client_authorizations")
+    .insert({
+      client_id: input.clientId,
+      authorization_number: (input.authorizationNumber ?? "").trim() || null,
+      service_id: input.serviceId,
+      start_date: input.startDate.slice(0, 10),
+      end_date: input.endDate ? input.endDate.slice(0, 10) : null,
+      authorized_hours: input.authorizedHours ?? null,
+      notes: input.notes ?? null,
+      created_by: input.createdBy ?? null,
+    })
+    .select("id")
+    .maybeSingle();
+  if (error) {
+    if (isMissingSchemaError(error.message)) {
+      return {
+        error:
+          "Client authorizations require migration 20261207140000_client_authorizations.sql.",
+      };
+    }
+    return { error: error.message };
+  }
+
+  // Intentionally do not update clients.archived_at / intake_status / is_demo / visibility.
+  // Denormalized auth sync is DB-trigger-only and skips archived/discarded/demo clients
+  // (so adding an authorization never unarchives or reactivates a client).
+  return { ok: true, id: (data?.id as string) ?? "" };
+}
+
+export async function upsertAuthorizationEndedNotificationState(
+  admin: SupabaseClient,
+  row: AuthorizationEndedNotificationState
+): Promise<void> {
+  const { error } = await admin.from("client_authorization_ended_notifications").upsert(
+    {
+      ...row,
+      updated_at: new Date().toISOString(),
+    },
+    { onConflict: "authorization_id" }
+  );
+  if (error && !isMissingSchemaError(error.message)) {
+    console.error("upsertAuthorizationEndedNotificationState:", error.message);
+  }
+}
+
+export { pickLatestAuthorizationByStartDate };

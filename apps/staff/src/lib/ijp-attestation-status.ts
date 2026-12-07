@@ -18,6 +18,7 @@ import {
 import { preferAttestationServiceMonth } from "@wayfinder/supabase/ijp-billing-month-ledger";
 import { resolveGaIjpServiceIds } from "@wayfinder/supabase/ijp-billing-settings";
 import { localDateStringInTz, STAFF_CLOCK_TIMEZONE } from "@wayfinder/supabase/staff-time-clock-shared";
+import { loadStaffNameById } from "@/lib/staff-names";
 
 export type IjpSignatureUiStatus = {
   serviceMonth: string;
@@ -31,6 +32,8 @@ export type IjpSignatureUiStatus = {
   isTest: false;
   /** Months whose capture window is open (Accounts may pick among these). */
   availableMonths?: Array<{ serviceMonth: string; serviceMonthLabel: string }>;
+  attestationCapturedAt?: string | null;
+  attestationCapturedByName?: string | null;
 };
 
 export type IjpSignatureClientSnapshot = {
@@ -171,7 +174,7 @@ async function loadForMonth(
   const hasBillable = await clientHasBillableTimeInMonth(admin, clientId, monthStart);
   const { data: att } = await admin
     .from("ijp_monthly_attestations")
-    .select("id")
+    .select("id, captured_at, captured_by, facilitator_name")
     .eq("client_id", clientId)
     .eq("service_month", monthStart)
     .eq("is_test", false)
@@ -179,6 +182,19 @@ async function loadForMonth(
     .maybeSingle();
 
   const hasAttestation = Boolean(att?.id);
+  let attestationCapturedAt: string | null = null;
+  let attestationCapturedByName: string | null = null;
+  if (hasAttestation && att) {
+    attestationCapturedAt = (att.captured_at as string | null) ?? null;
+    const capturedBy = att.captured_by as string | null;
+    if (capturedBy) {
+      const names = await loadStaffNameById(admin, [capturedBy], "Staff");
+      attestationCapturedByName = names.get(capturedBy) ?? null;
+    }
+    if (!attestationCapturedByName) {
+      attestationCapturedByName = (att.facilitator_name as string | null) ?? null;
+    }
+  }
   const signatureNeeded = hasBillable && !hasAttestation;
   const showListFlag = signatureNeeded && isOnOrAfter25thForMonth(monthStart, now);
 
@@ -193,6 +209,8 @@ async function loadForMonth(
     showCollectSignature: captureOpen,
     captureOpen,
     isTest: false,
+    attestationCapturedAt,
+    attestationCapturedByName,
   };
 }
 

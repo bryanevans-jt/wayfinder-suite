@@ -858,7 +858,9 @@ export async function loadSupervisedEsOptions(
 function roleSuffixLabel(role: string | null | undefined): string {
   if (role === "supervisor") return " (Supervisor)";
   if (role === "transition_specialist") return " (TS)";
-  if (role === "admin" || role === "super_admin") return " (Admin)";
+  if (role === "admin" || role === "super_admin" || role === "operations_specialist") {
+    return role === "operations_specialist" ? " (Operations)" : " (Admin)";
+  }
   return "";
 }
 
@@ -886,7 +888,7 @@ export async function loadOrgBillableHoursStaffPicker(
       .from("profiles")
       .select("id, is_active, role")
       .in("id", assignedStaffIds)
-      .in("role", ["admin", "super_admin"])
+      .in("role", ["admin", "super_admin", "operations_specialist"])
       .neq("is_active", false);
     adminAssignees = data ?? [];
   }

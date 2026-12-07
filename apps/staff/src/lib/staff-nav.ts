@@ -1,6 +1,7 @@
 import {
   canAccessFormalReporting,
   canEditOwnStaffProfile,
+  isAdminRole,
   isAdminTierRole,
   isCounselorRole,
   isDirectorRole,
@@ -10,6 +11,7 @@ import {
   isHospitalitySpecialistRole,
   isHrRole,
   isInstructorRole,
+  isOperationsSpecialistRole,
   isSuperAdminRole,
   isSupervisorRole,
   isSupervisorTierRole,
@@ -458,7 +460,7 @@ export function staffNavSectionsForRole(
     );
   }
 
-  if (staffRole === "admin") {
+  if (isAdminRole(staffRole) || isOperationsSpecialistRole(staffRole)) {
     return withHelpAndProfile(
       [
         {
@@ -471,8 +473,13 @@ export function staffNavSectionsForRole(
             },
             {
               href: "/dashboard/hr",
-              label: "HR Dashboard",
+              label: "Operations Dashboard",
               match: (p) => p.startsWith("/dashboard/hr"),
+            },
+            {
+              href: "/dashboard/hospitality",
+              label: "Team Hospitality",
+              match: (p) => p.startsWith("/dashboard/hospitality"),
             },
           ],
         },
@@ -828,7 +835,7 @@ export function isPreEtsInstructorBlockedStaffPath(pathname: string): boolean {
 
 export function portalPathForRole(role: string | null | undefined): string | null {
   if (isSuperAdminRole(role)) return "/dashboard/super-admin";
-  if (role === "admin") return "/dashboard/admin";
+  if (isAdminRole(role) || isOperationsSpecialistRole(role)) return "/dashboard/admin";
   if (role === "supervisor") return "/dashboard/supervisor";
   return null;
 }
@@ -865,7 +872,8 @@ export function showStaffNotifications(role: string | null | undefined): boolean
     r === "counselor" ||
     r === "accountant" ||
     r === "hr" ||
-    r === "hospitality_specialist"
+    r === "hospitality_specialist" ||
+    isOperationsSpecialistRole(r)
   );
 }
 

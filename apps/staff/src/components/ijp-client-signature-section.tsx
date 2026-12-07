@@ -14,7 +14,30 @@ type Status = {
   showListFlag: boolean;
   captureOpen: boolean;
   availableMonths?: Array<{ serviceMonth: string; serviceMonthLabel: string }>;
+  attestationCapturedAt?: string | null;
+  attestationCapturedByName?: string | null;
 };
+
+function formatAttestationCaptured(iso: string | null | undefined): string {
+  if (!iso) return "";
+  try {
+    return new Date(iso).toLocaleString("en-US", {
+      month: "short",
+      day: "numeric",
+      year: "numeric",
+      hour: "numeric",
+      minute: "2-digit",
+    });
+  } catch {
+    return iso.slice(0, 10);
+  }
+}
+
+function confirmReplacesAttestation(monthLabel: string): boolean {
+  return window.confirm(
+    `This replaces the signature on file for ${monthLabel}. Continue?`
+  );
+}
 
 type Props = {
   clientId: string;
@@ -70,6 +93,9 @@ export function IjpClientSignatureSection({ clientId }: Props) {
       setError("Ask the client to sign before submitting.");
       return;
     }
+    if (status.hasAttestation && !confirmReplacesAttestation(activeLabel)) {
+      return;
+    }
     setBusy(true);
     setError(null);
     const res = await fetch(`/api/clients/${clientId}/ijp-attestation`, {
@@ -93,6 +119,9 @@ export function IjpClientSignatureSection({ clientId }: Props) {
 
   async function submitUpload(file: File) {
     if (!status || !activeMonth) return;
+    if (status.hasAttestation && !confirmReplacesAttestation(activeLabel)) {
+      return;
+    }
     if (file.size > 10 * 1024 * 1024) {
       setError("File must be 10 MB or smaller.");
       return;
@@ -151,7 +180,21 @@ export function IjpClientSignatureSection({ clientId }: Props) {
     );
   }
 
-  const canCollectSignature = status.captureOpen && !status.hasAttestation;
+  const canCollectSignature = status.captureOpen;
+  const onFileSummary =
+    status.hasAttestation && (status.attestationCapturedByName || status.attestationCapturedAt)
+      ? `Signed on file for ${activeLabel}${
+          status.attestationCapturedByName
+            ? ` — recorded by ${status.attestationCapturedByName}`
+            : ""
+        }${
+          status.attestationCapturedAt
+            ? ` on ${formatAttestationCaptured(status.attestationCapturedAt)}`
+            : ""
+        }.`
+      : status.hasAttestation
+        ? `Attestation on file for ${activeLabel}.`
+        : null;
 
   return (
     <section className="rounded-xl border border-neutral-200 bg-neutral-50/80 p-4">
@@ -195,7 +238,8 @@ export function IjpClientSignatureSection({ clientId }: Props) {
           </select>
           <span className="mt-1 block text-xs text-brand-black/55">
             During the prior month&apos;s grace window, signatures default to that prior month.
-            Accounts Specialists and Admins can choose the month.
+            Assigned field staff and Accounts Specialists can choose the month when multiple
+            capture windows are open.
           </span>
         </label>
       ) : (
@@ -207,8 +251,17 @@ export function IjpClientSignatureSection({ clientId }: Props) {
         </p>
       )}
 
+      {onFileSummary ? (
+        <p className="mt-2 text-sm text-brand-black/70">{onFileSummary}</p>
+      ) : null}
+
       {canCollectSignature ? (
         <div className="mt-4 space-y-4">
+          {status.hasAttestation ? (
+            <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950">
+              Collecting a new signature replaces the signature on file for {activeLabel}.
+            </p>
+          ) : null}
           <p className="text-sm leading-relaxed text-brand-black/85">{IJP_ATTESTATION_TEXT}</p>
           {!status.signatureNeeded ? (
             <p className="text-sm text-brand-black/65">
@@ -253,10 +306,6 @@ export function IjpClientSignatureSection({ clientId }: Props) {
             </label>
           </div>
         </div>
-      ) : status.hasAttestation ? (
-        <p className="mt-2 text-sm text-brand-black/70">
-          Attestation on file for {activeLabel}.
-        </p>
       ) : status.signatureNeeded ? (
         <p className="mt-2 text-sm text-brand-black/70">
           Capture window closed for {activeLabel}. Signature is still needed for billing.

@@ -129,7 +129,7 @@ export function ptoStatusLabel(status: string): string {
     case "pending_supervisor":
       return "Awaiting supervisor";
     case "pending":
-      return "Awaiting HR";
+      return "Awaiting Operations";
     case "approved":
       return "Approved";
     case "denied":

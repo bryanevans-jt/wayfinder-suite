@@ -91,7 +91,7 @@ export const EMAIL_TEMPLATE_CATALOG: EmailTemplateDefinition[] = [
   },
   {
     key: "referral_admin_notice",
-    name: "New referral notice (HR / admin)",
+    name: "New referral notice (Operations / admin)",
     category: "Referrals",
     kind: "referral_sectional",
     description:

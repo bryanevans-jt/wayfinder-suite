@@ -364,7 +364,7 @@ export function StaffPtoPanel() {
                         }
                         placeholder={
                           showSupervisorActions
-                            ? "Optional on send to HR; required on deny"
+                            ? "Optional on send to Operations; required on deny"
                             : "Optional on approve; required on deny"
                         }
                       />
@@ -383,11 +383,11 @@ export function StaffPtoPanel() {
                                 action: "supervisor_approve",
                                 decision_notes: decisionNotes[row.id] ?? "",
                               },
-                              "Sent to HR."
+                              "Sent to Operations."
                             )
                           }
                         >
-                          OK — send to HR
+                          OK — send to Operations
                         </button>
                         <button
                           type="button"

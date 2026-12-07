@@ -1,5 +1,4 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { localDateStringInTz, STAFF_CLOCK_TIMEZONE } from "./staff-time-clock-shared";
 import { loadActivityTypeByCode } from "./es-time-tracking";
 import { isStaffRole } from "./roles";
 import { isMissingSchemaError } from "./schema-fallback";
@@ -13,6 +12,11 @@ import {
   lastAssigneeInCalendarMonth,
   type AssignmentEventRow,
 } from "./es-client-assignment-events";
+import {
+  clientAuthorizationEndedForAllowanceGrant,
+  type ClientAuthorizationPeriod,
+} from "./client-authorization-lock";
+import { localDateStringInTz, STAFF_CLOCK_TIMEZONE } from "./staff-time-clock-shared";
 
 const GVRA_ALLOWANCE_ACTIVITY_CODE = "JT-CSE-051";
 const ALLOWANCE_MINUTES = 120;
@@ -129,6 +133,34 @@ export type GvraSkippedNoAssigneeClient = {
   reason: "no_assignee";
 };
 
+async function loadAuthorizationPeriodsForClient(
+  admin: SupabaseClient,
+  clientId: string,
+  fallbackEndDate: string | null,
+  fallbackStartDate: string | null
+): Promise<ClientAuthorizationPeriod[]> {
+  const { data, error } = await admin
+    .from("client_authorizations")
+    .select("start_date, end_date")
+    .eq("client_id", clientId);
+  if (error) {
+    if (isMissingSchemaError(error.message)) {
+      if (!fallbackEndDate) return [];
+      return [{ startDate: fallbackStartDate ?? "2000-01-01", endDate: fallbackEndDate }];
+    }
+    console.error("gvra allowance auth periods:", error.message);
+    return [];
+  }
+  if (!data?.length) {
+    if (!fallbackEndDate) return [];
+    return [{ startDate: fallbackStartDate ?? "2000-01-01", endDate: fallbackEndDate }];
+  }
+  return data.map((row) => ({
+    startDate: (row.start_date as string).slice(0, 10),
+    endDate: row.end_date ? (row.end_date as string).slice(0, 10) : null,
+  }));
+}
+
 async function loadCurrentAssigneeUserId(
   admin: SupabaseClient,
   clientId: string
@@ -236,9 +268,15 @@ async function loadEligibleClients(
     return { eligible: [], skippedNonStaff: [], skippedNoAssignee: [] };
   }
 
+  const serviceNameById = new Map(
+    (services ?? []).map((s) => [s.id as string, s.name as string])
+  );
+
   const { data: clients, error } = await admin
     .from("clients")
-    .select("id, current_service_id, archived_at, intake_status, is_demo")
+    .select(
+      "id, current_service_id, archived_at, intake_status, is_demo, authorization_end_date, created_at"
+    )
     .in("current_service_id", serviceIds)
     .neq("intake_status", "discarded");
 
@@ -280,6 +318,26 @@ async function loadEligibleClients(
       grantTime: opts.grantTime,
     });
     if (!qualifies) continue;
+
+    const todayYmd = localDateStringInTz(opts.grantTime, STAFF_CLOCK_TIMEZONE);
+    const serviceName = serviceNameById.get(row.current_service_id as string) ?? null;
+    const authPeriods = await loadAuthorizationPeriodsForClient(
+      admin,
+      clientId,
+      (row.authorization_end_date as string | null) ?? null,
+      row.created_at
+        ? localDateStringInTz(new Date(row.created_at as string), STAFF_CLOCK_TIMEZONE)
+        : null
+    );
+    if (
+      clientAuthorizationEndedForAllowanceGrant({
+        authorizations: authPeriods,
+        serviceName,
+        todayYmd,
+      })
+    ) {
+      continue;
+    }
 
     const currentAssigneeUserId = await loadCurrentAssigneeUserId(admin, clientId);
     let assignmentEvents: AssignmentEventRow[] = [];

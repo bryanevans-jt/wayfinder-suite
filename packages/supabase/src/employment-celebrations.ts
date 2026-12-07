@@ -248,7 +248,7 @@ async function notifyHospitalitySpecialistsOfHire(
   const { data: hospitalityUsers } = await admin
     .from("profiles")
     .select("id")
-    .eq("role", "hospitality_specialist")
+    .in("role", ["operations_specialist", "admin", "super_admin", "hospitality_specialist"])
     .eq("is_active", true);
 
   if (!hospitalityUsers?.length) {

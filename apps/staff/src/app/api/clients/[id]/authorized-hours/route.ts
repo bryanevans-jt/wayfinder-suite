@@ -2,13 +2,16 @@ import {
   assertClientProfileAccess,
   jsonClientProfileError,
 } from "@/lib/client-profile-auth";
+import { insertClientAuthorization } from "@wayfinder/supabase/client-authorizations";
 import {
-  canEditClientAuthorizedHoursFields,
+  canAddClientAuthorization,
   canViewClientAuthorizedHoursFields,
   parseAuthorizationEndDate,
+  parseAuthorizationStartDate,
   parseAuthorizedHours,
   serviceSupportsAuthorizedHoursFields,
 } from "@wayfinder/supabase/referral-authorization-fields";
+import { localDateStringInTz, STAFF_CLOCK_TIMEZONE } from "@wayfinder/supabase/staff-time-clock-shared";
 import {
   respondWithLoggedError,
   USER_FACING_FORBIDDEN,
@@ -96,7 +99,7 @@ export async function GET(_request: NextRequest, context: RouteContext) {
       authorizationEndDate: loaded.authorizationEndDate,
       serviceSupports: serviceSupportsAuthorizedHoursFields(loaded.serviceName),
       serviceName: loaded.serviceName,
-      readOnly: auth.readOnly || !canEditClientAuthorizedHoursFields(auth.role),
+      readOnly: auth.readOnly || !canAddClientAuthorization(auth.role),
     });
   } catch (error) {
     return await jsonClientProfileError(error, "api/clients/authorized-hours");
@@ -107,7 +110,7 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
   try {
     const { id } = await context.params;
     const auth = await assertClientProfileAccess(id, true);
-    if (!canEditClientAuthorizedHoursFields(auth.role)) {
+    if (!canAddClientAuthorization(auth.role)) {
       return NextResponse.json({ error: USER_FACING_FORBIDDEN }, { status: 403 });
     }
 
@@ -151,32 +154,44 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
       return NextResponse.json({ error: endDate.error }, { status: 400 });
     }
 
-    const { error } = await auth.admin
-      .from("clients")
-      .update({
-        authorized_hours: hours.value,
-        authorization_end_date: endDate.value,
-        last_activity_at: new Date().toISOString(),
-      })
-      .eq("id", id);
-
-    if (error) {
-      if (MISSING_COLUMN.test(error.message)) {
-        return NextResponse.json(
-          {
-            error:
-              "Authorized hours fields require a database update. Ask an admin to run migration 20261113120000_client_authorized_hours.",
-          },
-          { status: 503 }
-        );
-      }
-      return respondWithLoggedError("staff", "api/clients/authorized-hours", error, {
-        userId: auth.session.actorUserId,
-        userRole: auth.role,
-      });
+    const serviceId = loaded.serviceName
+      ? (
+          await auth.admin
+            .from("services")
+            .select("id")
+            .eq("name", loaded.serviceName)
+            .maybeSingle()
+        ).data?.id
+      : null;
+    if (!serviceId) {
+      return NextResponse.json({ error: USER_FACING_NOT_FOUND }, { status: 404 });
     }
 
-    return NextResponse.json({ ok: true });
+    const parsedStart = parseAuthorizationStartDate(body.startDate);
+    const startDate =
+      parsedStart.ok === true
+        ? parsedStart.value
+        : localDateStringInTz(new Date(), STAFF_CLOCK_TIMEZONE);
+
+    const inserted = await insertClientAuthorization(auth.admin, {
+      clientId: id,
+      serviceId: serviceId as string,
+      authorizationNumber: (body.authorizationNumber as string | undefined) ?? null,
+      startDate,
+      endDate: endDate.value,
+      authorizedHours: hours.value,
+      createdBy: auth.session.actorUserId,
+    });
+    if ("error" in inserted) {
+      return NextResponse.json({ error: inserted.error }, { status: 400 });
+    }
+
+    await auth.admin
+      .from("clients")
+      .update({ last_activity_at: new Date().toISOString() })
+      .eq("id", id);
+
+    return NextResponse.json({ ok: true, authorizationId: inserted.id });
   } catch (error) {
     return await jsonClientProfileError(error, "api/clients/authorized-hours");
   }

@@ -170,7 +170,8 @@ export type PortalBootstrap = {
       | "super_admin"
       | "accountant"
       | "hr"
-      | "hospitality_specialist";
+      | "hospitality_specialist"
+      | "operations_specialist";
     is_active: boolean;
     is_protected: boolean;
     is_removed: boolean;
@@ -1087,7 +1088,14 @@ export async function loadPortalBootstrap(
       ),
     admins: (profiles ?? [])
       .filter((p) =>
-        ["admin", "super_admin", "accountant", "hr", "hospitality_specialist"].includes(
+        [
+          "admin",
+          "super_admin",
+          "operations_specialist",
+          "accountant",
+          "hr",
+          "hospitality_specialist",
+        ].includes(
           String(p.role ?? "")
         )
       )
@@ -1102,6 +1110,7 @@ export async function loadPortalBootstrap(
           role: p.role as
             | "admin"
             | "super_admin"
+            | "operations_specialist"
             | "accountant"
             | "hr"
             | "hospitality_specialist",

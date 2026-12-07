@@ -140,6 +140,7 @@ export async function upsertPreEtsClassSetupEntry(
     "gvra_supervisor",
     "admin",
     "super_admin",
+    "operations_specialist",
   ]);
   const ts = await resolveStaffUserId(
     admin,

@@ -195,7 +195,7 @@ export async function loadSupervisorNotifyUserIds(admin: SupabaseClient): Promis
   const { data } = await admin
     .from("profiles")
     .select("id")
-    .in("role", ["super_admin", "supervisor", "admin"]);
+    .in("role", ["super_admin", "supervisor", "admin", "operations_specialist"]);
   return (data ?? []).map((r) => r.id as string);
 }
 

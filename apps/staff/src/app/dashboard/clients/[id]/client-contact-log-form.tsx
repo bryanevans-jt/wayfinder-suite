@@ -8,9 +8,12 @@ import {
   activityCountsTowardClientBillable,
   isNoteOnlyActivityCode,
 } from "@wayfinder/supabase/client-billable";
-import { DEFAULT_ACTIVITY_CODES } from "@wayfinder/supabase/es-time-tracking";
-import type { ServiceActivityType } from "@wayfinder/supabase/es-time-tracking";
-import { defaultActivityMinutes } from "@wayfinder/supabase/es-time-tracking";
+import {
+  DEFAULT_ACTIVITY_CODES,
+  defaultActivityMinutes,
+  todayLocalDate,
+  type ServiceActivityType,
+} from "@wayfinder/supabase/es-time-tracking";
 import type { ActionResult } from "@wayfinder/supabase/error-log";
 import type { ServiceEpisodeRow } from "@wayfinder/supabase/service-episodes";
 import { suggestContactLogFollowUps } from "@wayfinder/supabase/contact-log-suggestions";
@@ -29,6 +32,8 @@ type Props = {
   canSubmitVpr?: boolean;
   activeEpisodes?: ServiceEpisodeRow[];
   readOnly?: boolean;
+  contactLogLockedMessage?: string | null;
+  contactLogAllowsCatchUpDates?: (dateYmd: string) => boolean;
 };
 
 export function ClientContactLogForm({
@@ -40,6 +45,8 @@ export function ClientContactLogForm({
   canSubmitVpr = true,
   activeEpisodes = [],
   readOnly = false,
+  contactLogLockedMessage = null,
+  contactLogAllowsCatchUpDates,
 }: Props) {
   const router = useRouter();
   const defaults = useTimeActivityDefaults(activities, DEFAULT_ACTIVITY_CODES.contact);
@@ -52,6 +59,7 @@ export function ClientContactLogForm({
   const [clientPresent, setClientPresent] = useState(true);
   const [deliveryMode, setDeliveryMode] = useState<"in_person" | "virtual" | "phone">("in_person");
   const [serviceEpisodeId, setServiceEpisodeId] = useState(activeEpisodes[0]?.id ?? "");
+  const [serviceDate, setServiceDate] = useState(todayLocalDate());
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
@@ -89,9 +97,23 @@ export function ClientContactLogForm({
     [selectedActivity?.name, contactNotes]
   );
 
+  const catchUpOnly =
+    Boolean(contactLogLockedMessage) &&
+    typeof contactLogAllowsCatchUpDates === "function";
+
   function save() {
     setError(null);
     setNotice(null);
+    if (contactLogLockedMessage && !catchUpOnly) {
+      setError(contactLogLockedMessage);
+      return;
+    }
+    if (catchUpOnly && !contactLogAllowsCatchUpDates!(serviceDate)) {
+      setError(
+        "Pick a service date within an authorization period, or ask operations to add a new authorization."
+      );
+      return;
+    }
     if (
       !noteOnlyActivity &&
       activityTypeId &&
@@ -116,6 +138,7 @@ export function ClientContactLogForm({
             contactNotes,
             internalNotes,
             serviceEpisodeId: serviceEpisodeId || undefined,
+            contactServiceDate: catchUpOnly ? serviceDate : undefined,
             clientPresent,
             deliveryMode,
             time:
@@ -123,6 +146,7 @@ export function ClientContactLogForm({
                 ? {
                     activityTypeId,
                     durationMinutes,
+                    serviceDate,
                     ...(startTime ? { startTime } : {}),
                     ...(endTime ? { endTime } : {}),
                   }
@@ -165,6 +189,14 @@ export function ClientContactLogForm({
       </h2>
       {readOnly ? (
         <p className="mt-1 text-xs text-amber-900/80">Preview only — saving is disabled.</p>
+      ) : null}
+      {contactLogLockedMessage ? (
+        <p className="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950">
+          {contactLogLockedMessage}
+          {catchUpOnly
+            ? " You can still log contact for a service date inside a past authorization period below."
+            : null}
+        </p>
       ) : null}
       <p className="mt-1 text-xs text-brand-black/60">
         Choose an activity type and describe what happened in {CONTACT_LOG_NOTES_LABEL.toLowerCase()}.
@@ -233,6 +265,18 @@ export function ClientContactLogForm({
             </select>
           </label>
         </div>
+        {catchUpOnly || !contactLogLockedMessage ? (
+          <label className="block text-sm font-medium text-brand-black">
+            Service date
+            <input
+              type="date"
+              value={serviceDate}
+              onChange={(e) => setServiceDate(e.target.value)}
+              disabled={pending || readOnly}
+              className="mt-1 w-full max-w-xs rounded-lg border border-neutral-300 px-3 py-2 text-sm"
+            />
+          </label>
+        ) : null}
         <TimeActivityFields
           activities={activities}
           defaultCode={DEFAULT_ACTIVITY_CODES.contact}
@@ -244,8 +288,9 @@ export function ClientContactLogForm({
           endTime={endTime}
           onStartTimeChange={setStartTime}
           onEndTimeChange={setEndTime}
+          serviceDate={serviceDate}
           activityTypeLabel="Activity type"
-          disabled={pending || readOnly}
+          disabled={pending || readOnly || Boolean(contactLogLockedMessage && !catchUpOnly)}
           hideTimeFields={noteOnlyActivity}
           selectedCountsTowardClientBillable={
             selectedActivity ? activityCountsTowardClientBillable(selectedActivity) : true
@@ -264,7 +309,7 @@ export function ClientContactLogForm({
             ))}
           </div>
         ) : null}
-        {!readOnly ? (
+        {!readOnly && (!contactLogLockedMessage || catchUpOnly) ? (
           <button
             type="button"
             onClick={save}

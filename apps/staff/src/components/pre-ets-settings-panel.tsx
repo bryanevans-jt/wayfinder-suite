@@ -35,6 +35,7 @@ const ROLLOUT_ROLE_LABELS: Record<string, string> = {
   transition_specialist: "Transition Specialist",
   instructor: "Instructor (legacy)",
   hr: "HR Director",
+  operations_specialist: "Operations Specialist",
 };
 
 function emptyServiceCode(): PreEtsServiceCodeRow {

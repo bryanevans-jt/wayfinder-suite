@@ -13,6 +13,8 @@ import {
   isAccountantRole,
   isHrRole,
   isHospitalitySpecialistRole,
+  isOperationsSpecialistRole,
+  isSuperAdminOnlyAssignableRole,
   isSuperAdminRole,
   roleDisplayName,
 } from "@wayfinder/supabase/roles";
@@ -25,7 +27,8 @@ function isManagedDirectoryRole(role: string | null | undefined): boolean {
     isSuperAdminRole(r) ||
     isAccountantRole(r) ||
     isHrRole(r) ||
-    isHospitalitySpecialistRole(r)
+    isHospitalitySpecialistRole(r) ||
+    isOperationsSpecialistRole(r)
   );
 }
 
@@ -51,11 +54,9 @@ export async function POST(request: NextRequest) {
     if (!canActorAssignStaffRole(actorRole, role)) {
       return Response.json(
         {
-          error: isSuperAdminRole(role)
-            ? "Only Super Admin can assign Super Admin."
-            : isAdminRole(role)
-              ? "Only Super Admin can assign Admin."
-              : "Choose a valid staff role to assign.",
+          error: isSuperAdminOnlyAssignableRole(role)
+            ? `Only Super Admin can assign ${roleDisplayName(role)}.`
+            : "Choose a valid staff role to assign.",
         },
         { status: 400 }
       );
@@ -194,7 +195,7 @@ export async function DELETE(request: NextRequest) {
       return Response.json(
         {
           error:
-            "Only Admin, Accounts Specialist, HR Director, or Hospitality Specialist can be removed here.",
+            "Only Admin, Operations Specialist, Accounts Specialist, or legacy HR / Hospitality accounts can be removed here.",
         },
         { status: 400 }
       );
