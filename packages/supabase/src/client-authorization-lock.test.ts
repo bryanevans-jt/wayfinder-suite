@@ -2,9 +2,12 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   authorizationPeriodCoversDate,
+  buildContactLogLockClientProps,
   contactLogSaveBlockedForRole,
   evaluateClientContactLogLock,
   pickLatestAuthorizationByStartDate,
+  serviceDateAllowedByAuthorizationPeriods,
+  toAuthorizationDateRanges,
 } from "./client-authorization-lock";
 
 describe("evaluateClientContactLogLock", () => {
@@ -122,5 +125,55 @@ describe("authorizationPeriodCoversDate", () => {
     assert.equal(authorizationPeriodCoversDate(p, "2026-01-01"), true);
     assert.equal(authorizationPeriodCoversDate(p, "2026-01-31"), true);
     assert.equal(authorizationPeriodCoversDate(p, "2026-02-01"), false);
+  });
+});
+
+describe("serializable contact-log lock client props", () => {
+  const authorizations = [{ startDate: "2026-01-01", endDate: "2026-06-30" }];
+  const endedLock = evaluateClientContactLogLock({
+    authorizations,
+    serviceName: "Individual Job Placement",
+    todayYmd: "2026-12-01",
+  });
+
+  it("builds JSON-serializable props for field specialists (no functions)", () => {
+    const props = buildContactLogLockClientProps({
+      role: "es",
+      lock: endedLock,
+      authorizations,
+    });
+    assert.ok(props);
+    assert.equal(props!.locked, true);
+    assert.ok(props!.message);
+    assert.deepEqual(props!.periods, [{ start: "2026-01-01", end: "2026-06-30" }]);
+    const roundTrip = JSON.parse(JSON.stringify(props)) as typeof props;
+    assert.deepEqual(roundTrip, props);
+    assert.equal(typeof (props as { allowsServiceDate?: unknown }).allowsServiceDate, "undefined");
+  });
+
+  it("returns null for supervisors / admin tier (no lock UI props needed)", () => {
+    assert.equal(
+      buildContactLogLockClientProps({
+        role: "supervisor",
+        lock: endedLock,
+        authorizations,
+      }),
+      null
+    );
+    assert.equal(
+      buildContactLogLockClientProps({
+        role: "operations_specialist",
+        lock: endedLock,
+        authorizations,
+      }),
+      null
+    );
+  });
+
+  it("checks catch-up dates from serializable ranges", () => {
+    const periods = toAuthorizationDateRanges(authorizations);
+    assert.equal(serviceDateAllowedByAuthorizationPeriods(periods, "2026-04-15"), true);
+    assert.equal(serviceDateAllowedByAuthorizationPeriods(periods, "2026-07-01"), false);
+    assert.equal(serviceDateAllowedByAuthorizationPeriods([], "2026-04-15"), false);
   });
 });

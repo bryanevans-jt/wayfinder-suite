@@ -48,6 +48,62 @@ export function authorizationPeriodCoversDate(
   return true;
 }
 
+/** Serializable authorization window for RSC → client props (ISO YYYY-MM-DD). */
+export type AuthorizationDateRange = {
+  start: string;
+  end: string | null;
+};
+
+/** Serializable lock state safe to pass from Server Components into client components. */
+export type ContactLogLockClientProps = {
+  locked: boolean;
+  message: string | null;
+  periods: AuthorizationDateRange[];
+};
+
+export function toAuthorizationDateRanges(
+  authorizations: ClientAuthorizationPeriod[]
+): AuthorizationDateRange[] {
+  return authorizations
+    .map((p) => {
+      const start = normalizeAuthYmd(p.startDate);
+      if (!start) return null;
+      return {
+        start,
+        end: normalizeAuthYmd(p.endDate),
+      };
+    })
+    .filter((p): p is AuthorizationDateRange => p != null);
+}
+
+export function serviceDateAllowedByAuthorizationPeriods(
+  periods: AuthorizationDateRange[] | null | undefined,
+  dateYmd: string
+): boolean {
+  if (!periods?.length) return false;
+  return periods.some((p) =>
+    authorizationPeriodCoversDate(
+      { startDate: p.start, endDate: p.end },
+      dateYmd
+    )
+  );
+}
+
+export function buildContactLogLockClientProps(opts: {
+  role: string | null | undefined;
+  lock: ClientContactLogLockEvaluation;
+  authorizations: ClientAuthorizationPeriod[];
+}): ContactLogLockClientProps | null {
+  if (!fieldSpecialistContactLogLocked(opts.role, opts.lock)) {
+    return null;
+  }
+  return {
+    locked: true,
+    message: opts.lock.reason,
+    periods: toAuthorizationDateRanges(opts.authorizations),
+  };
+}
+
 export function hasOpenEndedAuthorization(authorizations: ClientAuthorizationPeriod[]): boolean {
   return authorizations.some((a) => !normalizeAuthYmd(a.endDate));
 }

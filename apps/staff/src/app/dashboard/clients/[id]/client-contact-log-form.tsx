@@ -9,6 +9,10 @@ import {
   isNoteOnlyActivityCode,
 } from "@wayfinder/supabase/client-billable";
 import {
+  serviceDateAllowedByAuthorizationPeriods,
+  type ContactLogLockClientProps,
+} from "@wayfinder/supabase/client-authorization-lock";
+import {
   DEFAULT_ACTIVITY_CODES,
   defaultActivityMinutes,
   todayLocalDate,
@@ -32,8 +36,8 @@ type Props = {
   canSubmitVpr?: boolean;
   activeEpisodes?: ServiceEpisodeRow[];
   readOnly?: boolean;
-  contactLogLockedMessage?: string | null;
-  contactLogAllowsCatchUpDates?: (dateYmd: string) => boolean;
+  /** Serializable lock/catch-up state from the server (no functions). */
+  contactLogLock?: ContactLogLockClientProps | null;
 };
 
 export function ClientContactLogForm({
@@ -45,8 +49,7 @@ export function ClientContactLogForm({
   canSubmitVpr = true,
   activeEpisodes = [],
   readOnly = false,
-  contactLogLockedMessage = null,
-  contactLogAllowsCatchUpDates,
+  contactLogLock = null,
 }: Props) {
   const router = useRouter();
   const defaults = useTimeActivityDefaults(activities, DEFAULT_ACTIVITY_CODES.contact);
@@ -97,9 +100,10 @@ export function ClientContactLogForm({
     [selectedActivity?.name, contactNotes]
   );
 
-  const catchUpOnly =
-    Boolean(contactLogLockedMessage) &&
-    typeof contactLogAllowsCatchUpDates === "function";
+  const contactLogLockedMessage = contactLogLock?.locked
+    ? contactLogLock.message
+    : null;
+  const catchUpOnly = Boolean(contactLogLock?.locked && contactLogLock.periods.length > 0);
 
   function save() {
     setError(null);
@@ -108,7 +112,10 @@ export function ClientContactLogForm({
       setError(contactLogLockedMessage);
       return;
     }
-    if (catchUpOnly && !contactLogAllowsCatchUpDates!(serviceDate)) {
+    if (
+      catchUpOnly &&
+      !serviceDateAllowedByAuthorizationPeriods(contactLogLock?.periods, serviceDate)
+    ) {
       setError(
         "Pick a service date within an authorization period, or ask operations to add a new authorization."
       );

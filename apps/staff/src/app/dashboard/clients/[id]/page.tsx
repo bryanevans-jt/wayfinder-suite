@@ -66,7 +66,7 @@ import {
   mapAuthorizationRowsToPeriods,
 } from "@wayfinder/supabase/client-authorizations";
 import {
-  contactLogSaveBlockedForRole,
+  buildContactLogLockClientProps,
   evaluateClientContactLogLock,
 } from "@wayfinder/supabase/client-authorization-lock";
 import { localDateStringInTz, STAFF_CLOCK_TIMEZONE } from "@wayfinder/supabase/staff-time-clock-shared";
@@ -609,10 +609,10 @@ export default async function EsClientDetailPage({ params, searchParams }: PageP
     serviceName: service?.name ?? null,
     todayYmd,
   });
-  const contactLogBlock = contactLogSaveBlockedForRole({
+  const contactLogLockClient = buildContactLogLockClientProps({
     role,
     lock: contactLogLock,
-    serviceDateYmd: todayYmd,
+    authorizations: authPeriods,
   });
 
   const authorizationWarning =
@@ -869,10 +869,7 @@ export default async function EsClientDetailPage({ params, searchParams }: PageP
             canSubmitVpr={!auditPreview}
             activeEpisodes={episodeContext.activeEpisodes}
             readOnly={formReadOnly}
-            contactLogLockedMessage={
-              contactLogBlock.blocked ? contactLogBlock.message : null
-            }
-            contactLogAllowsCatchUpDates={contactLogLock.allowsServiceDate}
+            contactLogLock={contactLogLockClient}
           />
         ) : null}
         {canWriteCasework && exportEpisode ? (
