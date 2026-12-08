@@ -66,7 +66,15 @@ export function PreEtsWorkspace() {
       tabParam === "pipeline" ||
       tabParam === "authorizations" ||
       tabParam === "schedule" ||
-      tabParam === "sessions"
+      tabParam === "sessions" ||
+      tabParam === "search" ||
+      tabParam === "compliance" ||
+      tabParam === "my-compliance" ||
+      tabParam === "invoices" ||
+      tabParam === "assignments" ||
+      tabParam === "setup" ||
+      tabParam === "serving" ||
+      tabParam === "hr"
     ) {
       setTab(tabParam);
     }

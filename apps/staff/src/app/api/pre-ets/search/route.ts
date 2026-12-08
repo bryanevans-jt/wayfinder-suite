@@ -1,12 +1,31 @@
 import { createServiceRoleClient } from "@wayfinder/supabase/admin-server";
 import { respondWithLoggedError } from "@wayfinder/supabase/error-log";
+import { loadBlockedPreEtsServiceMonths } from "@wayfinder/supabase/pre-ets-field-release";
+import { loadPreEtsAssignedSchoolIds } from "@wayfinder/supabase/pre-ets-staff-assignments";
+import {
+  filterAuthorizationsForFieldGate,
+  isPreEtsAuthorizationVisibleToRole,
+  preEtsReleasedAuthorizationGateApplies,
+} from "@/lib/pre-ets-field-gate";
 import { isPreEtsApiError, requirePreEtsApi } from "@/lib/pre-ets-api-auth";
-import { buildPreEtsSearchIlikeOrFilter } from "@/lib/pre-ets-search-query";
+import {
+  buildPreEtsSearchIlikeOrFilter,
+  buildPreEtsStudentSearchOrFilter,
+  filterRosterAuthsByAssignedSchools,
+  pickMostRecentPreEtsRosterAuth,
+  PRE_ETS_STUDENT_SEARCH_LIMIT,
+  type PreEtsStudentRosterAuthRef,
+} from "@/lib/pre-ets-search-query";
 import {
   isPreEtsServiceMonthFilterOmitted,
   parsePreEtsServiceMonthFilter,
 } from "@/lib/pre-ets-service-month";
 import { NextResponse } from "next/server";
+
+function relationOne<T>(value: T | T[] | null | undefined): T | null {
+  if (!value) return null;
+  return Array.isArray(value) ? value[0] ?? null : value;
+}
 
 export async function GET(request: Request) {
   const route = "api/pre-ets/search";
@@ -34,51 +53,213 @@ export async function GET(request: Request) {
   try {
     const admin = createServiceRoleClient();
     const results: Record<string, unknown>[] = [];
+    const assignedSchoolIds = await loadPreEtsAssignedSchoolIds(
+      admin,
+      auth.userId,
+      auth.role
+    );
+    const blockedMonths = await loadBlockedPreEtsServiceMonths(admin);
+    const gate = preEtsReleasedAuthorizationGateApplies(auth.role, auth.settings);
 
     if ((type === "all" || type === "student") && q) {
-      const { data } = await admin
-        .from("pre_ets_students")
-        .select("id, participant_id, full_name, school_year")
-        .or(buildPreEtsSearchIlikeOrFilter(["full_name", "participant_id"], q))
-        .limit(25);
-      for (const row of data ?? []) {
-        results.push({ kind: "student", ...row });
+      if (assignedSchoolIds && assignedSchoolIds.length === 0) {
+        // Instructor/TS with explicit empty assignment set — no schools in scope.
+      } else {
+        const { data: students } = await admin
+          .from("pre_ets_students")
+          .select("id, participant_id, full_name, school_year, primary_school_id")
+          .or(buildPreEtsStudentSearchOrFilter(q))
+          .limit(80);
+
+        const matched = students ?? [];
+        if (matched.length > 0) {
+          const studentIds = matched.map((s) => s.id as string);
+          const { data: entries } = await admin
+            .from("pre_ets_roster_entries")
+            .select(
+              "student_id, authorization_id, pre_ets_authorizations(id, auth_number, auth_type, field_released_at, service_month, school_id, pre_ets_schools(name), pre_ets_program_groups(group_name, instructor_name))"
+            )
+            .in("student_id", studentIds)
+            .is("removed_at", null);
+
+          const rosterByStudent = new Map<string, PreEtsStudentRosterAuthRef[]>();
+          for (const entry of entries ?? []) {
+            const studentId = entry.student_id as string;
+            const authRaw = relationOne(
+              entry.pre_ets_authorizations as
+                | Record<string, unknown>
+                | Record<string, unknown>[]
+                | null
+            );
+            if (!authRaw) continue;
+            if (
+              !isPreEtsAuthorizationVisibleToRole(
+                {
+                  auth_number: (authRaw.auth_number as string | null) ?? null,
+                  auth_type: (authRaw.auth_type as string) ?? "group",
+                  field_released_at:
+                    (authRaw.field_released_at as string | null | undefined) ?? null,
+                  service_month: (authRaw.service_month as string | null) ?? null,
+                },
+                auth.role,
+                auth.settings,
+                blockedMonths
+              )
+            ) {
+              continue;
+            }
+            const school = relationOne(
+              authRaw.pre_ets_schools as
+                | { name: string }
+                | { name: string }[]
+                | null
+            );
+            const group = relationOne(
+              authRaw.pre_ets_program_groups as
+                | { group_name: string; instructor_name: string | null }
+                | { group_name: string; instructor_name: string | null }[]
+                | null
+            );
+            const instructorName = (group?.instructor_name ?? "").trim();
+            const ref: PreEtsStudentRosterAuthRef = {
+              authorizationId: authRaw.id as string,
+              serviceMonth: (authRaw.service_month as string | null) ?? null,
+              schoolId: (authRaw.school_id as string | null) ?? null,
+              schoolName: school?.name ?? null,
+              groupName: group?.group_name ?? null,
+              instructorNames: instructorName ? [instructorName] : [],
+              fieldReleasedAt:
+                (authRaw.field_released_at as string | null | undefined) ?? null,
+              authNumber: (authRaw.auth_number as string | null) ?? null,
+              authType: (authRaw.auth_type as string | null) ?? null,
+            };
+            const list = rosterByStudent.get(studentId) ?? [];
+            list.push(ref);
+            rosterByStudent.set(studentId, list);
+          }
+
+          for (const student of matched) {
+            const scoped = filterRosterAuthsByAssignedSchools(
+              rosterByStudent.get(student.id as string) ?? [],
+              assignedSchoolIds
+            );
+            if (scoped.length === 0) continue;
+            const recent = pickMostRecentPreEtsRosterAuth(scoped);
+            if (!recent) continue;
+
+            const schools = Array.from(
+              new Set(scoped.map((r) => r.schoolName).filter(Boolean) as string[])
+            );
+            const groups = Array.from(
+              new Set(scoped.map((r) => r.groupName).filter(Boolean) as string[])
+            );
+            const instructors = Array.from(
+              new Set(scoped.flatMap((r) => r.instructorNames).filter(Boolean))
+            );
+
+            results.push({
+              kind: "student",
+              id: student.id,
+              participant_id: student.participant_id,
+              full_name: student.full_name,
+              school_year: student.school_year,
+              school_name: recent.schoolName ?? schools[0] ?? null,
+              group_name: recent.groupName ?? groups[0] ?? null,
+              instructor_names: instructors.length
+                ? instructors
+                : recent.instructorNames,
+              schools,
+              groups,
+              most_recent_authorization_id: recent.authorizationId,
+              most_recent_service_month: recent.serviceMonth,
+            });
+            if (results.filter((r) => r.kind === "student").length >= PRE_ETS_STUDENT_SEARCH_LIMIT) {
+              break;
+            }
+          }
+        }
       }
     }
 
     if ((type === "all" || type === "school") && q) {
-      const { data } = await admin
+      let schoolQuery = admin
         .from("pre_ets_schools")
         .select("id, name, district_id, pre_ets_districts(gvra_district_number, school_year)")
         .ilike("name", `%${q}%`)
         .limit(25);
+      if (assignedSchoolIds) {
+        if (assignedSchoolIds.length === 0) {
+          schoolQuery = schoolQuery.in("id", ["00000000-0000-0000-0000-000000000000"]);
+        } else {
+          schoolQuery = schoolQuery.in("id", assignedSchoolIds);
+        }
+      }
+      const { data } = await schoolQuery;
       for (const row of data ?? []) {
         results.push({ kind: "school", ...row });
       }
     }
 
     if ((type === "all" || type === "authorization") && q) {
-      const { data } = await admin
+      let authQuery = admin
         .from("pre_ets_authorizations")
         .select(
-          "id, auth_number, auth_type, service_code, service_month, school_id, pre_ets_schools(name)"
+          "id, auth_number, auth_type, field_released_at, service_code, service_month, school_id, pre_ets_schools(name)"
         )
         .ilike("auth_number", `%${q}%`)
-        .limit(25);
-      for (const row of data ?? []) {
+        .limit(40);
+      if (assignedSchoolIds) {
+        if (assignedSchoolIds.length === 0) {
+          authQuery = authQuery.in("school_id", ["00000000-0000-0000-0000-000000000000"]);
+        } else {
+          authQuery = authQuery.in("school_id", assignedSchoolIds);
+        }
+      }
+      const { data } = await authQuery;
+      const visible = filterAuthorizationsForFieldGate(
+        (data ?? []).map((row) => ({
+          ...row,
+          auth_number: row.auth_number as string | null,
+          auth_type: row.auth_type as string,
+          field_released_at: row.field_released_at as string | null,
+          service_month: row.service_month as string | null,
+        })),
+        gate,
+        blockedMonths
+      ).slice(0, 25);
+      for (const row of visible) {
         results.push({ kind: "authorization", ...row });
       }
     }
 
     if (type === "month" && serviceMonthFilter) {
-      const { data } = await admin
+      let monthQuery = admin
         .from("pre_ets_authorizations")
         .select(
-          "id, auth_number, auth_type, service_code, service_month, pre_ets_schools(name)"
+          "id, auth_number, auth_type, field_released_at, service_code, service_month, school_id, pre_ets_schools(name)"
         )
         .eq("service_month", serviceMonthFilter)
         .limit(100);
-      for (const row of data ?? []) {
+      if (assignedSchoolIds) {
+        if (assignedSchoolIds.length === 0) {
+          monthQuery = monthQuery.in("school_id", ["00000000-0000-0000-0000-000000000000"]);
+        } else {
+          monthQuery = monthQuery.in("school_id", assignedSchoolIds);
+        }
+      }
+      const { data } = await monthQuery;
+      const visible = filterAuthorizationsForFieldGate(
+        (data ?? []).map((row) => ({
+          ...row,
+          auth_number: row.auth_number as string | null,
+          auth_type: row.auth_type as string,
+          field_released_at: row.field_released_at as string | null,
+          service_month: row.service_month as string | null,
+        })),
+        gate,
+        blockedMonths
+      );
+      for (const row of visible) {
         results.push({ kind: "month_auth", ...row });
       }
     }

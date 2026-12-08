@@ -2461,7 +2461,7 @@ export function PortalWorkspace({
           </div>
         </section>
       ) : isActivityLogsNav(nav) ? (
-        <section className="mt-6 max-w-6xl space-y-4">
+        <section className="mt-6 w-full max-w-none space-y-4">
           <div className="flex flex-wrap gap-3">
             <select
               value={filterOffice}
@@ -2523,8 +2523,10 @@ export function PortalWorkspace({
                   <th className="px-3 py-2">Client</th>
                   <th className="px-3 py-2">Office</th>
                   <th className="px-3 py-2">Summary</th>
-                  <th className="px-3 py-2 min-w-[14rem]">Details</th>
-                  <th className="px-3 py-2">Actions</th>
+                  <th className="min-w-[14rem] max-w-sm px-3 py-2">Details</th>
+                  <th className="sticky right-0 z-20 border-l border-neutral-200 bg-neutral-50 px-3 py-2 shadow-[-4px_0_8px_-4px_rgba(0,0,0,0.12)]">
+                    Actions
+                  </th>
                 </tr>
               </thead>
               <tbody>
@@ -2559,7 +2561,7 @@ export function PortalWorkspace({
                       </td>
                       <td className="px-3 py-2">{officeName(row.office_id)}</td>
                       <td className="px-3 py-2">{row.summary}</td>
-                      <td className="max-w-md px-3 py-2 text-brand-black/80">
+                      <td className="max-w-sm px-3 py-2 text-brand-black/80">
                         {(() => {
                           const detail = activityLogDetailText(row);
                           return detail ? (
@@ -2571,7 +2573,7 @@ export function PortalWorkspace({
                           );
                         })()}
                       </td>
-                      <td className="px-3 py-2">
+                      <td className="sticky right-0 z-10 border-l border-neutral-200 bg-white px-3 py-2 shadow-[-4px_0_8px_-4px_rgba(0,0,0,0.12)]">
                         {row.kind === "contact" && (canEditLogs || canDeleteContactLogs) ? (
                           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                             {canEditLogs ? (
@@ -2664,7 +2666,8 @@ export function PortalWorkspace({
           <p className="text-xs text-brand-black/60">
             Closed or Dismissed stage events can be restored here
             {mode === "supervisor" ? " when View archived is on" : ""}. Super admins can correct
-            linked service time on contact logs. Admins and supervisors can delete contact logs.
+            linked service time on contact logs. Super Admin, admins, and supervisors can delete
+            contact logs.
           </p>
         </section>
       ) : nav.primary === "reports" && nav.reports === "messages" && canManageOrg ? (

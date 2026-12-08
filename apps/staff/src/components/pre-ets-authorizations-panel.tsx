@@ -75,10 +75,13 @@ export function PreEtsAuthorizationsPanel() {
   const [recentEvents, setRecentEvents] = useState<AuthEvent[]>([]);
   const [showRecentChangeLog, setShowRecentChangeLog] = useState(false);
 
+  const [pendingAuthorizationId, setPendingAuthorizationId] = useState<string | null>(null);
+
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const authType = params.get("authType");
     const monthParam = params.get("month");
+    const authorizationId = params.get("authorizationId");
     if (authType === "pending" || authType === "group" || authType === "individual") {
       setTab(authType);
     }
@@ -93,6 +96,9 @@ export function PreEtsAuthorizationsPanel() {
         setMonthFilter("");
         setMonthError(parsed.error);
       }
+    }
+    if (authorizationId) {
+      setPendingAuthorizationId(authorizationId);
     }
   }, []);
 
@@ -138,6 +144,19 @@ export function PreEtsAuthorizationsPanel() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  useEffect(() => {
+    if (!pendingAuthorizationId || authorizations.length === 0) return;
+    const match = authorizations.find((a) => a.id === pendingAuthorizationId);
+    if (!match) return;
+    setPendingAuthorizationId(null);
+    void (async () => {
+      setExpandedId(match.id);
+      const res = await fetch(`/api/pre-ets/authorizations/${match.id}/roster`);
+      const data = (await res.json()) as { roster?: RosterRow[] };
+      if (res.ok) setRoster(data.roster ?? []);
+    })();
+  }, [pendingAuthorizationId, authorizations]);
 
   function onMonthInputChange(value: string) {
     setMonthInput(value);
