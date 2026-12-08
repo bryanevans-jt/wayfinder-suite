@@ -1,12 +1,12 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { isSuperAdminRole } from "@wayfinder/supabase/roles";
 import { requireRendezvousAccess } from "@/lib/session";
 import { createUserDb } from "@/lib/supabase/admin";
 import { buildPublicBookingUrl } from "@/lib/env";
 import { CopyLinkButton } from "@/components/CopyLinkButton";
 import { AppShell } from "@/components/AppShell";
 import { SignOutButton } from "@wayfinder/auth-ui";
+import { rendezvousScheduleNavLabel } from "@/lib/schedule-permissions";
 
 export default async function HomePage() {
   const gate = await requireRendezvousAccess();
@@ -21,8 +21,7 @@ export default async function HomePage() {
     );
   }
 
-  const isSuperAdmin = isSuperAdminRole(gate.session.role);
-  const scheduleNavLabel = isSuperAdmin ? "Admin Setup" : "My Schedule";
+  const scheduleNavLabel = rendezvousScheduleNavLabel(gate.session.role);
 
   const { db } = await createUserDb();
   const { data: mySchedule } = await db

@@ -12,7 +12,7 @@ type Props = {
   showStaffNav?: boolean;
   /** Hide schedule setup nav (rare). Default true when staff nav is on. */
   showAdminSetup?: boolean;
-  /** Nav label for /admin — "Admin Setup" or "My Schedule". */
+  /** Nav label for /admin — "Admin Setup" or "My Schedule & Booking Links". */
   scheduleNavLabel?: string;
   signOutSlot?: React.ReactNode;
 };
@@ -21,7 +21,7 @@ export function AppShell({
   children,
   showStaffNav = false,
   showAdminSetup = true,
-  scheduleNavLabel = "My Schedule",
+  scheduleNavLabel = "My Schedule & Booking Links",
   signOutSlot,
 }: Props) {
   return (

@@ -17,7 +17,7 @@ export function TeamBookingLinks({ links, scopeLabel }: Props) {
   return (
     <section className="rv-rise mt-12">
       <p className="rv-kicker">Team</p>
-      <h2 className="rv-display mt-2 text-2xl sm:text-3xl">Booking Links</h2>
+      <h2 className="rv-display mt-2 text-2xl sm:text-3xl">Team Booking Links</h2>
       <p className="mt-2 max-w-2xl text-brand-black/70">
         Open booking pages for {scopeLabel}. Closed schedules are hidden.
       </p>

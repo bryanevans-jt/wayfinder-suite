@@ -1,10 +1,16 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { isSuperAdminRole } from "@wayfinder/supabase/roles";
 import { requireRendezvousAccess } from "@/lib/session";
 import { TeamCalendar } from "@/components/TeamCalendar";
+import { TeamBookingLinks } from "@/components/TeamBookingLinks";
 import { AppShell } from "@/components/AppShell";
 import { SignOutButton } from "@wayfinder/auth-ui";
+import { createAdminClient } from "@/lib/supabase/admin";
+import {
+  canViewTeamBookingLinks,
+  rendezvousScheduleNavLabel,
+} from "@/lib/schedule-permissions";
+import { loadTeamBookingLinks } from "@/lib/team-booking-links";
 
 export default async function CalendarPage() {
   const gate = await requireRendezvousAccess();
@@ -19,9 +25,14 @@ export default async function CalendarPage() {
     );
   }
 
-  const scheduleNavLabel = isSuperAdminRole(gate.session.role)
-    ? "Admin Setup"
-    : "My Schedule";
+  const scheduleNavLabel = rendezvousScheduleNavLabel(gate.session.role);
+  const showTeamLinks = canViewTeamBookingLinks(gate.session.role);
+  const teamLinks = showTeamLinks
+    ? await loadTeamBookingLinks(createAdminClient(), {
+        userId: gate.session.userId,
+        role: gate.session.role,
+      })
+    : null;
 
   return (
     <AppShell
@@ -45,6 +56,9 @@ export default async function CalendarPage() {
         <div className="rv-rise rv-rise-delay-3 mt-10">
           <TeamCalendar />
         </div>
+        {teamLinks ? (
+          <TeamBookingLinks links={teamLinks.links} scopeLabel={teamLinks.scopeLabel} />
+        ) : null}
       </main>
     </AppShell>
   );

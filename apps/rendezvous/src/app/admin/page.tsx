@@ -20,6 +20,7 @@ import { listActiveStaffSchedules } from "@/lib/scheduling/open-schedules";
 import {
   canRemoveRendezvousSchedule,
   canViewTeamBookingLinks,
+  rendezvousScheduleNavLabel,
 } from "@/lib/schedule-permissions";
 import { loadTeamBookingLinks } from "@/lib/team-booking-links";
 
@@ -89,16 +90,16 @@ export default async function AdminPage() {
       })
     : null;
 
-  const pageTitle = isSuperAdmin ? "Admin Setup" : "My Schedule";
+  const pageTitle = rendezvousScheduleNavLabel(gate.session.role);
   const pageBlurb = isSuperAdmin
     ? "Manage every team booking page. Super Admin can edit any schedule and remove members from Rendezvous. Past bookings stay preserved on remove."
-    : "Edit your hours, Open/Closed status, and booking link. You can only change your own schedule.";
+    : "Edit your hours, Open/Closed status, and booking link. You can only change your own schedule. Team booking links also appear on Team Calendar when you can view them.";
 
   return (
     <AppShell
       showStaffNav
       showAdminSetup
-      scheduleNavLabel={isSuperAdmin ? "Admin Setup" : "My Schedule"}
+      scheduleNavLabel={pageTitle}
       signOutSlot={<SignOutButton />}
     >
       <main className="rv-shell">

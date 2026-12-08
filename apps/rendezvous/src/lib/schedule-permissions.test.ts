@@ -5,6 +5,7 @@ import {
   canRemoveRendezvousSchedule,
   canViewAllRendezvousCalendars,
   canViewTeamBookingLinks,
+  rendezvousScheduleNavLabel,
 } from "./schedule-permissions";
 
 describe("canEditRendezvousStaffSchedule", () => {
@@ -76,5 +77,17 @@ describe("calendar / booking-link view scopes", () => {
     assert.equal(canRemoveRendezvousSchedule("super_admin"), true);
     assert.equal(canRemoveRendezvousSchedule("admin"), false);
     assert.equal(canRemoveRendezvousSchedule("operations_specialist"), false);
+  });
+});
+
+describe("rendezvousScheduleNavLabel", () => {
+  it("keeps Admin Setup for Super Admin and renames My Schedule for everyone else", () => {
+    assert.equal(rendezvousScheduleNavLabel("super_admin"), "Admin Setup");
+    assert.equal(
+      rendezvousScheduleNavLabel("operations_specialist"),
+      "My Schedule & Booking Links"
+    );
+    assert.equal(rendezvousScheduleNavLabel("supervisor"), "My Schedule & Booking Links");
+    assert.equal(rendezvousScheduleNavLabel("es"), "My Schedule & Booking Links");
   });
 });

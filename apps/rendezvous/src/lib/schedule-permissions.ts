@@ -45,3 +45,10 @@ export function canRemoveRendezvousSchedule(
 ): boolean {
   return isSuperAdminRole(role);
 }
+
+/** Nav / page label for /admin — Super Admin keeps Admin Setup. */
+export function rendezvousScheduleNavLabel(
+  role: string | null | undefined
+): string {
+  return isSuperAdminRole(role) ? "Admin Setup" : "My Schedule & Booking Links";
+}
