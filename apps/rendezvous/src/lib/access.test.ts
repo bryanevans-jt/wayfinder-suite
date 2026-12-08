@@ -1,10 +1,25 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { canAccessRendezvousStaffApp, isPublicBookingAllowed } from "./access";
+import {
+  canAccessRendezvousStaffApp,
+  isPublicBookingAllowed,
+  isRendezvousEligibleStaffRole,
+  RENDEZVOUS_ELIGIBLE_STAFF_ROLES,
+} from "./access";
 
 describe("rendezvous access gating", () => {
   it("keeps staff app dark when feature flag is off for every role", () => {
-    for (const role of ["super_admin", "admin", "supervisor", "es", "transition_specialist", null]) {
+    for (const role of [
+      "super_admin",
+      "admin",
+      "operations_specialist",
+      "accountant",
+      "instructor",
+      "supervisor",
+      "es",
+      "transition_specialist",
+      null,
+    ]) {
       assert.equal(
         canAccessRendezvousStaffApp({ featureEnabled: false, openToAll: true, role }),
         false,
@@ -20,6 +35,14 @@ describe("rendezvous access gating", () => {
     );
     assert.equal(
       canAccessRendezvousStaffApp({ featureEnabled: true, openToAll: false, role: "admin" }),
+      false
+    );
+    assert.equal(
+      canAccessRendezvousStaffApp({
+        featureEnabled: true,
+        openToAll: false,
+        role: "operations_specialist",
+      }),
       false
     );
     assert.equal(
@@ -40,26 +63,21 @@ describe("rendezvous access gating", () => {
     );
   });
 
-  it("allows ES/TS/supervisor/admin/directors when openToAll is on", () => {
-    for (const role of [
-      "super_admin",
-      "admin",
-      "supervisor",
-      "es",
-      "transition_specialist",
-      "transition_director",
-      "vocational_director",
-    ]) {
+  it("allows all eligible staff roles when openToAll is on", () => {
+    for (const role of RENDEZVOUS_ELIGIBLE_STAFF_ROLES) {
       assert.equal(
         canAccessRendezvousStaffApp({ featureEnabled: true, openToAll: true, role }),
         true,
         `expected access for ${role}`
       );
+      assert.equal(isRendezvousEligibleStaffRole(role), true, `eligible ${role}`);
     }
     assert.equal(
       canAccessRendezvousStaffApp({ featureEnabled: true, openToAll: true, role: "counselor" }),
       false
     );
+    assert.equal(isRendezvousEligibleStaffRole("counselor"), false);
+    assert.equal(isRendezvousEligibleStaffRole("hr"), false);
   });
 
   it("requires both org flag and schedule.enabled for public booking", () => {
@@ -74,6 +92,14 @@ describe("rendezvous access gating", () => {
     assert.equal(
       isPublicBookingAllowed({ featureEnabled: true, scheduleEnabled: true }),
       true
+    );
+    assert.equal(
+      isPublicBookingAllowed({
+        featureEnabled: true,
+        scheduleEnabled: true,
+        removedAt: "2026-12-08T00:00:00Z",
+      }),
+      false
     );
   });
 });

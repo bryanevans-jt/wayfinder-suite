@@ -1,4 +1,4 @@
-import { isReadOnlyStaffRole } from "@wayfinder/supabase/roles";
+import { isSuperAdminRole } from "@wayfinder/supabase/roles";
 import { requireRendezvousAccess } from "@/lib/session";
 import { createAdminClient, createUserDb } from "@/lib/supabase/admin";
 import { isValidSlug } from "@/lib/scheduling/slug";
@@ -12,17 +12,12 @@ import {
   isRendezvousTeamMemberRole,
   slugFromPersonName,
 } from "@/lib/scheduling/schedule-defaults";
+import { softRemoveStaffSchedule } from "@/lib/scheduling/open-schedules";
+import {
+  canEditRendezvousStaffSchedule,
+  canRemoveRendezvousSchedule,
+} from "@/lib/schedule-permissions";
 import { NextResponse } from "next/server";
-
-function rejectReadOnly(gate: Awaited<ReturnType<typeof requireRendezvousAccess>>) {
-  if (!gate.ok) {
-    return NextResponse.json({ error: "Not found" }, { status: gate.status });
-  }
-  if (isReadOnlyStaffRole(gate.session.role)) {
-    return NextResponse.json({ error: "Forbidden — view-only role" }, { status: 403 });
-  }
-  return null;
-}
 
 export async function GET() {
   const gate = await requireRendezvousAccess();
@@ -31,27 +26,35 @@ export async function GET() {
   }
 
   const { db } = await createUserDb();
-  const { data: schedules, error } = await db
-    .from("staff_schedules")
-    .select("*")
-    .order("slug");
+  let query = db.from("staff_schedules").select("*").order("slug");
+  if (!isSuperAdminRole(gate.session.role)) {
+    query = query.eq("staff_user_id", gate.session.userId);
+  }
+
+  const { data: schedules, error } = await query;
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
-  const ids = (schedules ?? []).map((s) => s.id as string);
+  const active = (schedules ?? []).filter((s) => {
+    const removed = (s as { removed_at?: string | null }).removed_at;
+    return removed == null;
+  });
+
+  const ids = active.map((s) => s.id as string);
   const { data: hours } = ids.length
     ? await db.from("weekly_hours").select("*").in("schedule_id", ids)
     : { data: [] };
 
   return NextResponse.json({
-    schedules: schedules ?? [],
+    schedules: active,
     weeklyHours: hours ?? [],
   });
 }
 
 export async function POST(request: Request) {
   const gate = await requireRendezvousAccess();
-  const denied = rejectReadOnly(gate);
-  if (denied) return denied;
+  if (!gate.ok) {
+    return NextResponse.json({ error: "Not found" }, { status: gate.status });
+  }
 
   const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
   if (!body) return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
@@ -59,6 +62,19 @@ export async function POST(request: Request) {
   const staffUserId = typeof body.staffUserId === "string" ? body.staffUserId : "";
   if (!staffUserId) {
     return NextResponse.json({ error: "staffUserId is required" }, { status: 400 });
+  }
+
+  if (
+    !canEditRendezvousStaffSchedule({
+      actorRole: gate.session.role,
+      actorUserId: gate.session.userId,
+      targetStaffUserId: staffUserId,
+    })
+  ) {
+    return NextResponse.json(
+      { error: "Forbidden — you can only edit your own schedule" },
+      { status: 403 }
+    );
   }
 
   const admin = createAdminClient();
@@ -102,7 +118,7 @@ export async function POST(request: Request) {
     ? body.weeklyHours
     : DEFAULT_WEEKLY_HOURS;
 
-  const row = {
+  const row: Record<string, unknown> = {
     staff_user_id: staffUserId,
     slug,
     display_name:
@@ -132,51 +148,84 @@ export async function POST(request: Request) {
         : "America/New_York",
   };
 
+  // Super Admin re-adding a soft-removed member clears the archive flag when present.
+  if (isSuperAdminRole(gate.session.role)) {
+    row.removed_at = null;
+  }
+
   const { data: schedule, error } = await db
     .from("staff_schedules")
     .upsert(row, { onConflict: "staff_user_id" })
     .select("*")
     .single();
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-
-  await db.from("weekly_hours").delete().eq("schedule_id", schedule.id);
-
-  const inserts = weeklyHours
-    .map((wh) => {
-      const rec = wh as Record<string, unknown>;
-      return {
-        schedule_id: schedule.id as string,
-        day_of_week: Number(rec.dayOfWeek),
-        start_time: String(rec.startTime),
-        end_time: String(rec.endTime),
-      };
-    })
-    .filter(
-      (wh) =>
-        Number.isFinite(wh.day_of_week) &&
-        wh.day_of_week >= 0 &&
-        wh.day_of_week <= 6 &&
-        wh.start_time &&
-        wh.end_time
-    );
-  if (inserts.length) {
-    const { error: hoursErr } = await db.from("weekly_hours").insert(inserts);
-    if (hoursErr) {
-      return NextResponse.json({ error: hoursErr.message }, { status: 500 });
+  if (error) {
+    // Soft-degrade when removed_at column is not migrated yet.
+    if (/removed_at/i.test(error.message) && "removed_at" in row) {
+      delete row.removed_at;
+      const retry = await db
+        .from("staff_schedules")
+        .upsert(row, { onConflict: "staff_user_id" })
+        .select("*")
+        .single();
+      if (retry.error) {
+        return NextResponse.json({ error: retry.error.message }, { status: 500 });
+      }
+      try {
+        await replaceWeeklyHours(db, retry.data.id as string, weeklyHours);
+      } catch (err) {
+        const message = err instanceof Error ? err.message : "Weekly hours save failed";
+        return NextResponse.json({ error: message }, { status: 500 });
+      }
+      return NextResponse.json({ ok: true, schedule: retry.data });
     }
+    return NextResponse.json({ error: error.message }, { status: 500 });
   }
 
+  try {
+    await replaceWeeklyHours(db, schedule.id as string, weeklyHours);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Weekly hours save failed";
+    return NextResponse.json({ error: message }, { status: 500 });
+  }
   return NextResponse.json({ ok: true, schedule });
 }
 
 export async function PATCH(request: Request) {
   const gate = await requireRendezvousAccess();
-  const denied = rejectReadOnly(gate);
-  if (denied) return denied;
+  if (!gate.ok) {
+    return NextResponse.json({ error: "Not found" }, { status: gate.status });
+  }
 
   const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
   const id = typeof body?.id === "string" ? body.id : "";
   if (!id) return NextResponse.json({ error: "id is required" }, { status: 400 });
+
+  const { db } = await createUserDb();
+  const { data: existing, error: existingErr } = await db
+    .from("staff_schedules")
+    .select("id, staff_user_id, removed_at")
+    .eq("id", id)
+    .maybeSingle();
+  if (existingErr) {
+    return NextResponse.json({ error: existingErr.message }, { status: 500 });
+  }
+  if (!existing) {
+    return NextResponse.json({ error: "Schedule not found" }, { status: 404 });
+  }
+
+  const targetStaffUserId = existing.staff_user_id as string;
+  if (
+    !canEditRendezvousStaffSchedule({
+      actorRole: gate.session.role,
+      actorUserId: gate.session.userId,
+      targetStaffUserId,
+    })
+  ) {
+    return NextResponse.json(
+      { error: "Forbidden — you can only edit your own schedule" },
+      { status: 403 }
+    );
+  }
 
   const patch: Record<string, unknown> = {};
   if (typeof body?.enabled === "boolean") patch.enabled = body.enabled;
@@ -201,7 +250,6 @@ export async function PATCH(request: Request) {
   }
   if (typeof body?.timezone === "string") patch.timezone = body.timezone.trim();
 
-  const { db } = await createUserDb();
   const { data, error } = await db
     .from("staff_schedules")
     .update(patch)
@@ -211,25 +259,94 @@ export async function PATCH(request: Request) {
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
   if (Array.isArray(body?.weeklyHours)) {
-    await db.from("weekly_hours").delete().eq("schedule_id", id);
-    const inserts = body.weeklyHours
-      .map((wh) => {
-        const rec = wh as Record<string, unknown>;
-        return {
-          schedule_id: id,
-          day_of_week: Number(rec.dayOfWeek),
-          start_time: String(rec.startTime),
-          end_time: String(rec.endTime),
-        };
-      })
-      .filter((wh) => Number.isFinite(wh.day_of_week));
-    if (inserts.length) {
-      const { error: hoursErr } = await db.from("weekly_hours").insert(inserts);
-      if (hoursErr) {
-        return NextResponse.json({ error: hoursErr.message }, { status: 500 });
-      }
+    try {
+      await replaceWeeklyHours(db, id, body.weeklyHours);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Weekly hours save failed";
+      return NextResponse.json({ error: message }, { status: 500 });
     }
   }
 
   return NextResponse.json({ ok: true, schedule: data });
+}
+
+/**
+ * Super Admin soft-remove: archive via removed_at when migrated, else close
+ * the booking page (enabled=false) so past bookings stay intact.
+ */
+export async function DELETE(request: Request) {
+  const gate = await requireRendezvousAccess();
+  if (!gate.ok) {
+    return NextResponse.json({ error: "Not found" }, { status: gate.status });
+  }
+
+  if (!canRemoveRendezvousSchedule(gate.session.role)) {
+    return NextResponse.json(
+      { error: "Forbidden — only Super Admin can remove schedules" },
+      { status: 403 }
+    );
+  }
+
+  const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
+  const id = typeof body?.id === "string" ? body.id : "";
+  if (!id) return NextResponse.json({ error: "id is required" }, { status: 400 });
+
+  const admin = createAdminClient();
+  const { data: existing, error: existingErr } = await admin
+    .schema("rendezvous")
+    .from("staff_schedules")
+    .select("id, staff_user_id")
+    .eq("id", id)
+    .maybeSingle();
+  if (existingErr) {
+    return NextResponse.json({ error: existingErr.message }, { status: 500 });
+  }
+  if (!existing) {
+    return NextResponse.json({ error: "Schedule not found" }, { status: 404 });
+  }
+
+  try {
+    const result = await softRemoveStaffSchedule(admin, id);
+    return NextResponse.json({
+      ok: true,
+      mode: result.mode,
+      scheduleId: id,
+      staffUserId: existing.staff_user_id,
+    });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Remove failed";
+    return NextResponse.json({ error: message }, { status: 500 });
+  }
+}
+
+async function replaceWeeklyHours(
+  db: Awaited<ReturnType<typeof createUserDb>>["db"],
+  scheduleId: string,
+  weeklyHours: unknown[]
+) {
+  await db.from("weekly_hours").delete().eq("schedule_id", scheduleId);
+  const inserts = weeklyHours
+    .map((wh) => {
+      const rec = wh as Record<string, unknown>;
+      return {
+        schedule_id: scheduleId,
+        day_of_week: Number(rec.dayOfWeek),
+        start_time: String(rec.startTime),
+        end_time: String(rec.endTime),
+      };
+    })
+    .filter(
+      (wh) =>
+        Number.isFinite(wh.day_of_week) &&
+        wh.day_of_week >= 0 &&
+        wh.day_of_week <= 6 &&
+        wh.start_time &&
+        wh.end_time
+    );
+  if (inserts.length) {
+    const { error: hoursErr } = await db.from("weekly_hours").insert(inserts);
+    if (hoursErr) {
+      throw new Error(hoursErr.message);
+    }
+  }
 }

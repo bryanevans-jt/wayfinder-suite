@@ -22,6 +22,8 @@ export type StaffScheduleRow = {
   default_location: string | null;
   timezone: string;
   google_calendar_id: string;
+  /** Present after soft-remove migration; treat as closed when set. */
+  removed_at?: string | null;
 };
 
 export type BookingRow = {

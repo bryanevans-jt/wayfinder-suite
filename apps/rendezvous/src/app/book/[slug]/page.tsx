@@ -17,7 +17,11 @@ export default async function PublicBookPage({ params }: { params: Params }) {
 
   if (
     !schedule ||
-    !isPublicBookingAllowed({ featureEnabled, scheduleEnabled: schedule.enabled })
+    !isPublicBookingAllowed({
+      featureEnabled,
+      scheduleEnabled: schedule.enabled,
+      removedAt: schedule.removed_at,
+    })
   ) {
     return (
       <AppShell>

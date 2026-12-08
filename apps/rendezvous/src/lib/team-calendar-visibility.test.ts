@@ -8,9 +8,11 @@ import {
 } from "./team-calendar-visibility";
 
 describe("resolveTeamCalendarVisibilityMode", () => {
-  it("gives admins (including super_admin) the full ES/TS/supervisor team set", () => {
+  it("gives admin-tier and accountant the admin_team (all Open schedules) mode", () => {
     assert.equal(resolveTeamCalendarVisibilityMode("admin"), "admin_team");
     assert.equal(resolveTeamCalendarVisibilityMode("super_admin"), "admin_team");
+    assert.equal(resolveTeamCalendarVisibilityMode("operations_specialist"), "admin_team");
+    assert.equal(resolveTeamCalendarVisibilityMode("accountant"), "admin_team");
   });
 
   it("gives supervisors the reports mode (direct reports only)", () => {
@@ -22,7 +24,7 @@ describe("resolveTeamCalendarVisibilityMode", () => {
     assert.equal(resolveTeamCalendarVisibilityMode("vocational_director"), "director_scope");
   });
 
-  it("keeps ES/TS and other roles on self-only", () => {
+  it("keeps ES/TS/instructor and other roles on self-only", () => {
     assert.equal(resolveTeamCalendarVisibilityMode("es"), "self");
     assert.equal(resolveTeamCalendarVisibilityMode("transition_specialist"), "self");
     assert.equal(resolveTeamCalendarVisibilityMode("instructor"), "self");
@@ -32,23 +34,17 @@ describe("resolveTeamCalendarVisibilityMode", () => {
 });
 
 describe("isTeamCalendarAdminVisibleRole", () => {
-  it("includes ES, Transition Specialist, and Supervisor only", () => {
+  it("documents historical ES/TS/supervisor filter (Open schedules supersede)", () => {
     for (const role of TEAM_CALENDAR_ADMIN_VISIBLE_ROLES) {
       assert.equal(isTeamCalendarAdminVisibleRole(role), true);
     }
     assert.equal(isTeamCalendarAdminVisibleRole("admin"), false);
-    assert.equal(isTeamCalendarAdminVisibleRole("super_admin"), false);
     assert.equal(isTeamCalendarAdminVisibleRole("instructor"), false);
-    assert.equal(isTeamCalendarAdminVisibleRole("hr"), false);
   });
 });
 
 describe("supervisor calendar scope source (documented contract)", () => {
   it("uses supervisor_es_assignments direct reports only (not loadSupervisorScope)", () => {
-    // Contract: listTeamCalendarVisibleStaffUserIds for supervisors calls
-    // loadSupervisorTeamCalendarStaffUserIds → public.supervisor_es_assignments
-    // only (es_user_id rows for the supervisor). Office-shared TS/instructors
-    // from loadSupervisorScope are intentionally excluded from Team Calendar.
     assert.equal(
       "supervisor_es_assignments",
       "supervisor_es_assignments",
@@ -58,11 +54,11 @@ describe("supervisor calendar scope source (documented contract)", () => {
 });
 
 describe("isTeamCalendarExcludedRole", () => {
-  it("excludes admin and super_admin calendars for every viewer", () => {
-    assert.equal(isTeamCalendarExcludedRole("admin"), true);
-    assert.equal(isTeamCalendarExcludedRole("super_admin"), true);
+  it("no longer strips admin-tier calendars (Open Ops/Admin schedules are visible)", () => {
+    assert.equal(isTeamCalendarExcludedRole("admin"), false);
+    assert.equal(isTeamCalendarExcludedRole("super_admin"), false);
+    assert.equal(isTeamCalendarExcludedRole("operations_specialist"), false);
     assert.equal(isTeamCalendarExcludedRole("supervisor"), false);
     assert.equal(isTeamCalendarExcludedRole("es"), false);
-    assert.equal(isTeamCalendarExcludedRole("transition_specialist"), false);
   });
 });

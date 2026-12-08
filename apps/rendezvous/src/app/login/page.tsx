@@ -3,7 +3,7 @@ import { AppShell } from "@/components/AppShell";
 import { JOSHUA_TREE_ORG_EMAIL_DOMAIN } from "@wayfinder/branding";
 import { createClient } from "@/lib/supabase/server";
 import { redirect } from "next/navigation";
-import { isSuperAdminRole } from "@wayfinder/supabase/roles";
+import { isRendezvousEligibleStaffRole } from "@/lib/eligible-roles";
 
 type SearchParams = Promise<{ error?: string; next?: string; reason?: string }>;
 
@@ -24,7 +24,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Search
     const { data: rpcRows } = await supabase.rpc("get_auth_user_profile");
     const row = (Array.isArray(rpcRows) ? rpcRows[0] : rpcRows) as { role?: string } | undefined;
     const role = row?.role ? String(row.role).toLowerCase() : "";
-    if (isSuperAdminRole(role)) {
+    if (isRendezvousEligibleStaffRole(role)) {
       redirect(redirectAfterSignIn);
     }
   }

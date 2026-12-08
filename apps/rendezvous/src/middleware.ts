@@ -9,7 +9,7 @@ import {
   MiddlewareAuthTimeoutError,
   withMiddlewareAuthTimeout,
 } from "@wayfinder/supabase/middleware-auth-timeout";
-import { isSuperAdminRole } from "@wayfinder/supabase/roles";
+import { isRendezvousEligibleStaffRole } from "@/lib/eligible-roles";
 import { rendezvousServerAuthOptions } from "@/lib/supabase/auth-options";
 import { NextResponse, type NextRequest } from "next/server";
 
@@ -35,9 +35,10 @@ async function loadRole(
 }
 
 /**
- * Authenticated staff surfaces stay dark unless the caller is a super admin.
- * Feature flag is enforced in page/API handlers (needs DB). Public booking
- * routes stay reachable so counselors can book enabled schedules.
+ * Authenticated staff surfaces stay dark unless the caller has an eligible
+ * Rendezvous staff role. Feature flags (enabled / open_to_all) are enforced in
+ * page/API handlers (needs DB). Public booking routes stay reachable so
+ * counselors can book enabled schedules.
  */
 export async function middleware(request: NextRequest) {
   let response = NextResponse.next({ request });
@@ -142,11 +143,11 @@ export async function middleware(request: NextRequest) {
   }
 
   const role = (await loadRole(supabase)) ?? "";
-  // Stay invisible: non–super-admins hitting staff routes get a bland not-found.
-  // Feature flag is checked in page loaders (DB). Middleware only role-gates discovery.
+  // Stay invisible: ineligible roles hitting staff routes get a bland not-found.
+  // Feature flags are checked in page loaders (DB). Middleware only role-gates discovery.
   if (
     (pathname === "/" || pathname.startsWith("/admin") || pathname.startsWith("/calendar")) &&
-    !isSuperAdminRole(role)
+    !isRendezvousEligibleStaffRole(role)
   ) {
     return new NextResponse("Not Found", {
       status: 404,

@@ -157,7 +157,7 @@ export function AdminScheduleForm({ staffOptions, initial }: Props) {
           className="rv-input"
           value={staffUserId}
           onChange={(e) => selectTeamMember(e.target.value)}
-          disabled={Boolean(initial?.id)}
+          disabled={Boolean(initial?.id) || staffOptions.length === 1}
         >
           <option value="">Select…</option>
           {staffOptions.map((s) => (

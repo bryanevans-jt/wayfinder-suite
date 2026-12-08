@@ -39,7 +39,14 @@ export async function loadPublicSlots(opts: {
 }) {
   const featureEnabled = await loadRendezvousFeatureEnabled(opts.admin);
   const schedule = await getScheduleBySlug(opts.admin, opts.slug);
-  if (!schedule || !isPublicBookingAllowed({ featureEnabled, scheduleEnabled: schedule.enabled })) {
+  if (
+    !schedule ||
+    !isPublicBookingAllowed({
+      featureEnabled,
+      scheduleEnabled: schedule.enabled,
+      removedAt: schedule.removed_at,
+    })
+  ) {
     return { ok: false as const, status: 404 as const, error: "Not found" };
   }
 
@@ -101,7 +108,14 @@ export async function createPublicBooking(opts: {
 }) {
   const featureEnabled = await loadRendezvousFeatureEnabled(opts.admin);
   const schedule = await getScheduleBySlug(opts.admin, opts.slug);
-  if (!schedule || !isPublicBookingAllowed({ featureEnabled, scheduleEnabled: schedule.enabled })) {
+  if (
+    !schedule ||
+    !isPublicBookingAllowed({
+      featureEnabled,
+      scheduleEnabled: schedule.enabled,
+      removedAt: schedule.removed_at,
+    })
+  ) {
     return { ok: false as const, status: 404 as const, error: "Not found" };
   }
 

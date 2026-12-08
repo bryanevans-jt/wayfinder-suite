@@ -1,15 +1,16 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import {
-  isAdminTierRole,
-  isDirectorRole,
-  isFieldSpecialistRole,
-  isSuperAdminRole,
-  isSupervisorRole,
-} from "@wayfinder/supabase/roles";
+import { isSuperAdminRole } from "@wayfinder/supabase/roles";
+import { isRendezvousEligibleStaffRole } from "./eligible-roles";
 import {
   canViewTeamCalendarStaff,
   listTeamCalendarVisibleStaffUserIds,
 } from "./team-calendar-visibility";
+
+export {
+  isRendezvousEligibleStaffRole,
+  RENDEZVOUS_ELIGIBLE_STAFF_ROLES,
+  type RendezvousEligibleStaffRole,
+} from "./eligible-roles";
 
 export type RendezvousAccess = {
   featureEnabled: boolean;
@@ -72,12 +73,7 @@ export function canAccessRendezvousStaffApp(opts: {
   if (!opts.featureEnabled) return false;
   if (isSuperAdminRole(opts.role)) return true;
   if (!opts.openToAll) return false;
-  return (
-    isFieldSpecialistRole(opts.role) ||
-    isSupervisorRole(opts.role) ||
-    isAdminTierRole(opts.role) ||
-    isDirectorRole(opts.role)
-  );
+  return isRendezvousEligibleStaffRole(opts.role);
 }
 
 export async function resolveRendezvousAccess(
@@ -100,9 +96,6 @@ export async function resolveRendezvousAccess(
 
 /**
  * Who may view bookings for a staff member on Team Calendar.
- * Admin / super_admin: ES + Transition Specialist + Supervisor calendars.
- * Supervisor: self + loadSupervisorScope (assignments + office-shared TS/instructors).
- * Everyone else: self only.
  */
 export async function canViewStaffBookings(
   admin: SupabaseClient,
@@ -114,7 +107,7 @@ export async function canViewStaffBookings(
 
 /**
  * Staff user IDs the viewer may include on the team calendar.
- * Always an explicit list (admins get active ES/TS/supervisor IDs, not unbounded "all").
+ * Always an explicit list (no unbounded "all").
  */
 export async function listVisibleStaffUserIds(
   admin: SupabaseClient,
@@ -124,10 +117,15 @@ export async function listVisibleStaffUserIds(
   return visibility.staffUserIds;
 }
 
-/** Public booking pages require the org flag AND an explicitly enabled schedule. */
+/**
+ * Public booking pages require the org flag AND an explicitly enabled schedule.
+ * Soft-removed schedules (removed_at set) stay dark even if enabled were true.
+ */
 export function isPublicBookingAllowed(opts: {
   featureEnabled: boolean;
   scheduleEnabled: boolean;
+  removedAt?: string | null;
 }): boolean {
+  if (opts.removedAt) return false;
   return opts.featureEnabled && opts.scheduleEnabled;
 }

@@ -9,23 +9,33 @@
  * - vocational_director → es, supervisor
  *
  * Rules:
- * - Admin / super_admin: every active ES, Transition Specialist, and Supervisor
- *   (admins' own calendars are never included for any viewer)
- * - Director: staff matching directorVisibleStaffRoles (never admin calendars)
- * - Supervisor: self + direct reports from supervisor_es_assignments
- * - Everyone else (ES/TS, …): self only
+ * - Admin / Ops / Accounts Specialist / Super Admin: every Open schedule
+ *   (any eligible role), plus the viewer's own calendar even if Closed
+ * - Director: self + Open schedules in directorVisibleStaffRoles
+ * - Supervisor: self + Open schedules for direct reports
+ * - Everyone else: self only
+ *
+ * Closed schedules (enabled=false) are hidden from team views for everyone
+ * except the viewer's own calendar.
  */
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { directorVisibleStaffRoles } from "@wayfinder/supabase/director-scope";
 import {
-  isAdminTierRole,
   isDirectorRole,
   isSupervisorRole,
   normalizeRole,
 } from "@wayfinder/supabase/roles";
+import { canViewAllRendezvousCalendars } from "./schedule-permissions";
+import {
+  listOpenScheduleStaffUserIds,
+  retainSelfOrOpenScheduleIds,
+} from "./scheduling/open-schedules";
 
-/** Roles whose calendars admins may browse on Team Calendar. */
+/**
+ * @deprecated Prefer Open-schedule discovery. Kept for tests documenting the
+ * historical ES/TS/supervisor admin filter.
+ */
 export const TEAM_CALENDAR_ADMIN_VISIBLE_ROLES = [
   "es",
   "transition_specialist",
@@ -45,7 +55,7 @@ export type TeamCalendarVisibilityMode =
 
 export type TeamCalendarVisibility = {
   mode: TeamCalendarVisibilityMode;
-  /** Explicit staff user IDs allowed on the calendar (admins/super_admins never included). */
+  /** Explicit staff user IDs allowed on the calendar. */
   staffUserIds: string[];
 };
 
@@ -53,20 +63,27 @@ export type TeamCalendarVisibility = {
 export function resolveTeamCalendarVisibilityMode(
   role: string | null | undefined
 ): TeamCalendarVisibilityMode {
-  if (isAdminTierRole(role)) return "admin_team";
+  if (canViewAllRendezvousCalendars(role)) return "admin_team";
   if (isDirectorRole(role)) return "director_scope";
   if (isSupervisorRole(role)) return "supervisor_reports";
   return "self";
 }
 
+/** @deprecated Historical ES/TS/supervisor filter — Open schedules are preferred. */
 export function isTeamCalendarAdminVisibleRole(role: string | null | undefined): boolean {
   const r = normalizeRole(role);
   return (TEAM_CALENDAR_ADMIN_VISIBLE_ROLES as readonly string[]).includes(r);
 }
 
-/** Admin / super_admin calendars are never shown on Team Calendar. */
-export function isTeamCalendarExcludedRole(role: string | null | undefined): boolean {
-  return isAdminTierRole(role);
+/**
+ * @deprecated Admin-tier calendars with Open schedules are now visible.
+ * Returns false always so legacy callers stop stripping Ops/Admin rows.
+ */
+export function isTeamCalendarExcludedRole(
+  role: string | null | undefined
+): boolean {
+  void role;
+  return false;
 }
 
 /**
@@ -124,67 +141,30 @@ export async function loadDirectorTeamCalendarStaffUserIds(
 }
 
 /**
- * Active ES / Transition Specialist / Supervisor profile IDs for admin Team Calendar.
+ * Staff with Open (enabled, not soft-removed) schedules — any role.
+ * Used for admin-tier / accountant Team Calendar browse.
  */
 export async function loadAdminTeamCalendarStaffUserIds(
   admin: SupabaseClient
 ): Promise<string[]> {
-  const full = await admin
-    .from("profiles")
-    .select("id, role, is_active")
-    .in("role", [...TEAM_CALENDAR_ADMIN_VISIBLE_ROLES]);
-  const result =
-    full.error?.message.includes("is_active")
-      ? await admin
-          .from("profiles")
-          .select("id, role")
-          .in("role", [...TEAM_CALENDAR_ADMIN_VISIBLE_ROLES])
-      : full;
-  if (result.error) {
-    throw new Error(`profiles read failed: ${result.error.message}`);
-  }
-  return Array.from(
-    new Set(
-      (result.data ?? [])
-        .filter((row) => {
-          const active = (row as { is_active?: boolean | null }).is_active;
-          if (active === false) return false;
-          return isTeamCalendarAdminVisibleRole(row.role as string);
-        })
-        .map((row) => row.id as string)
-        .filter(Boolean)
-    )
-  );
+  return listOpenScheduleStaffUserIds(admin);
 }
 
 /**
- * Drop any admin / super_admin IDs so those calendars never leave the server.
+ * Identity filter retained for callers; no longer strips admin-tier calendars.
  */
 export async function excludeAdminTierCalendars(
   admin: SupabaseClient,
   staffUserIds: string[]
 ): Promise<string[]> {
-  const unique = Array.from(new Set(staffUserIds.filter(Boolean)));
-  if (unique.length === 0) return [];
-  const { data, error } = await admin
-    .from("profiles")
-    .select("id, role")
-    .in("id", unique);
-  if (error) {
-    throw new Error(`profiles role filter failed: ${error.message}`);
-  }
-  const allowed = new Set(
-    (data ?? [])
-      .filter((row) => !isTeamCalendarExcludedRole(row.role as string))
-      .map((row) => row.id as string)
-  );
-  return unique.filter((id) => allowed.has(id));
+  void admin;
+  return Array.from(new Set(staffUserIds.filter(Boolean)));
 }
 
 /**
  * Server-side Team Calendar visibility for the signed-in viewer.
  * Always returns an explicit ID list (no unbounded "all").
- * Admin / super_admin calendars are never included — including the viewer's own.
+ * Closed schedules are omitted except the viewer's own.
  */
 export async function listTeamCalendarVisibleStaffUserIds(
   admin: SupabaseClient,
@@ -203,7 +183,14 @@ export async function listTeamCalendarVisibleStaffUserIds(
     candidateIds = [viewer.userId];
   }
 
-  const staffUserIds = await excludeAdminTierCalendars(admin, candidateIds);
+  const staffUserIds =
+    mode === "self"
+      ? Array.from(new Set(candidateIds.filter(Boolean)))
+      : await retainSelfOrOpenScheduleIds(admin, {
+          viewerUserId: viewer.userId,
+          candidateIds,
+        });
+
   return { mode, staffUserIds };
 }
 

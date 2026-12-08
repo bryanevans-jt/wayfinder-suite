@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { isDirectorRole } from "@wayfinder/supabase/roles";
+import { isSuperAdminRole } from "@wayfinder/supabase/roles";
 import { requireRendezvousAccess } from "@/lib/session";
 import { createUserDb } from "@/lib/supabase/admin";
 import { buildPublicBookingUrl } from "@/lib/env";
@@ -21,7 +21,8 @@ export default async function HomePage() {
     );
   }
 
-  const showAdminSetup = !isDirectorRole(gate.session.role);
+  const isSuperAdmin = isSuperAdminRole(gate.session.role);
+  const scheduleNavLabel = isSuperAdmin ? "Admin Setup" : "My Schedule";
 
   const { db } = await createUserDb();
   const { data: mySchedule } = await db
@@ -37,7 +38,8 @@ export default async function HomePage() {
   return (
     <AppShell
       showStaffNav
-      showAdminSetup={showAdminSetup}
+      showAdminSetup
+      scheduleNavLabel={scheduleNavLabel}
       signOutSlot={<SignOutButton />}
     >
       <section className="rv-hero-plane">
@@ -50,11 +52,9 @@ export default async function HomePage() {
             <Link href="/calendar" className="rv-btn-primary">
               Open Team Calendar
             </Link>
-            {showAdminSetup ? (
-              <Link href="/admin" className="rv-btn-secondary">
-                Admin Setup
-              </Link>
-            ) : null}
+            <Link href="/admin" className="rv-btn-secondary">
+              {scheduleNavLabel}
+            </Link>
           </div>
         </div>
       </section>
@@ -83,7 +83,8 @@ export default async function HomePage() {
             </div>
           ) : (
             <p className="mt-4 max-w-2xl text-brand-black/70">
-              No booking page is set up for your account yet. Use Admin Setup to add one.
+              No booking page is set up for your account yet. Open {scheduleNavLabel} to add
+              one.
             </p>
           )}
         </section>

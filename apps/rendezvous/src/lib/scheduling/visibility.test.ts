@@ -1,69 +1,63 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import {
-  resolveTeamCalendarVisibilityMode,
-  isTeamCalendarAdminVisibleRole,
-} from "../team-calendar-visibility";
+import { resolveTeamCalendarVisibilityMode } from "../team-calendar-visibility";
 
 /**
  * Team Calendar visibility mirrors listTeamCalendarVisibleStaffUserIds.
  * Supervisor reports = direct reports from supervisor_es_assignments only.
+ * Closed schedules are filtered out for team members (self always kept).
  */
 function visibleStaffIds(opts: {
   viewer: { userId: string; role: string };
   /** Direct report IDs from supervisor_es_assignments.es_user_id. */
   supervisorDirectReportIds?: string[];
-  adminTeamIds?: string[];
-  /** Profile IDs whose role is admin/super_admin — always stripped. */
-  excludedAdminIds?: string[];
+  /** Open-schedule staff IDs for admin_team mode. */
+  openScheduleIds?: string[];
+  /** Candidate IDs that have Open schedules (for supervisor/director filter). */
+  openAmongCandidates?: string[];
 }): string[] {
   const mode = resolveTeamCalendarVisibilityMode(opts.viewer.role);
-  // Admin / super_admin calendars are never included (including the viewer).
-  const exclude = new Set(opts.excludedAdminIds ?? []);
   if (mode === "admin_team") {
-    return (opts.adminTeamIds ?? []).filter((id) => !exclude.has(id));
+    const open = opts.openScheduleIds ?? [];
+    return Array.from(new Set([opts.viewer.userId, ...open]));
   }
   if (mode === "supervisor_reports") {
-    return Array.from(
+    const candidates = Array.from(
       new Set([opts.viewer.userId, ...(opts.supervisorDirectReportIds ?? [])])
-    ).filter((id) => !exclude.has(id));
+    );
+    const open = new Set(opts.openAmongCandidates ?? []);
+    return candidates.filter((id) => id === opts.viewer.userId || open.has(id));
   }
-  return exclude.has(opts.viewer.userId) ? [] : [opts.viewer.userId];
+  return [opts.viewer.userId];
 }
 
 describe("team calendar visibility rules", () => {
-  it("admins see ES, Transition Specialist, and Supervisor calendars (not themselves or counselors)", () => {
+  it("admins see every Open schedule (any role), plus self", () => {
     const ids = visibleStaffIds({
       viewer: { userId: "admin-1", role: "admin" },
-      adminTeamIds: ["es-1", "ts-1", "sup-2"],
-      excludedAdminIds: ["admin-1"],
+      openScheduleIds: ["es-1", "ops-1", "acct-1", "instructor-1"],
     });
-    assert.deepEqual(ids.sort(), ["es-1", "sup-2", "ts-1"].sort());
-    assert.equal(isTeamCalendarAdminVisibleRole("es"), true);
-    assert.equal(isTeamCalendarAdminVisibleRole("counselor"), false);
+    assert.deepEqual(
+      ids.sort(),
+      ["admin-1", "acct-1", "es-1", "instructor-1", "ops-1"].sort()
+    );
   });
 
-  it("never surfaces another admin calendar even if present in a candidate list", () => {
-    assert.deepEqual(
-      visibleStaffIds({
-        viewer: { userId: "sup-1", role: "supervisor" },
-        supervisorDirectReportIds: ["es-1", "admin-2"],
-        excludedAdminIds: ["admin-2"],
-      }).sort(),
-      ["sup-1", "es-1"].sort()
-    );
+  it("operations_specialist and accountant use admin_team Open-schedule browse", () => {
+    assert.equal(resolveTeamCalendarVisibilityMode("operations_specialist"), "admin_team");
+    assert.equal(resolveTeamCalendarVisibilityMode("accountant"), "admin_team");
   });
 
   it("super_admins use the same admin team visibility", () => {
     assert.equal(resolveTeamCalendarVisibilityMode("super_admin"), "admin_team");
   });
 
-  it("supervisors see self + direct reports only (no office-shared staff)", () => {
+  it("supervisors see self + Open direct reports only", () => {
     assert.deepEqual(
       visibleStaffIds({
         viewer: { userId: "sup-1", role: "supervisor" },
-        // Only assignment-table IDs — office-shared TS/instructors omitted
-        supervisorDirectReportIds: ["es-1", "ts-assigned"],
+        supervisorDirectReportIds: ["es-1", "es-closed", "ts-assigned"],
+        openAmongCandidates: ["es-1", "ts-assigned"],
       }).sort(),
       ["sup-1", "es-1", "ts-assigned"].sort()
     );
@@ -74,6 +68,7 @@ describe("team calendar visibility rules", () => {
       visibleStaffIds({
         viewer: { userId: "sup-1", role: "supervisor" },
         supervisorDirectReportIds: ["es-1"],
+        openAmongCandidates: ["es-1"],
       }).sort(),
       ["sup-1", "es-1"].sort()
     );

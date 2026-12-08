@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { isDirectorRole } from "@wayfinder/supabase/roles";
+import { isSuperAdminRole } from "@wayfinder/supabase/roles";
 import { requireRendezvousAccess } from "@/lib/session";
 import { TeamCalendar } from "@/components/TeamCalendar";
 import { AppShell } from "@/components/AppShell";
@@ -19,12 +19,15 @@ export default async function CalendarPage() {
     );
   }
 
-  const showAdminSetup = !isDirectorRole(gate.session.role);
+  const scheduleNavLabel = isSuperAdminRole(gate.session.role)
+    ? "Admin Setup"
+    : "My Schedule";
 
   return (
     <AppShell
       showStaffNav
-      showAdminSetup={showAdminSetup}
+      showAdminSetup
+      scheduleNavLabel={scheduleNavLabel}
       signOutSlot={<SignOutButton />}
     >
       <main className="rv-shell max-w-6xl">

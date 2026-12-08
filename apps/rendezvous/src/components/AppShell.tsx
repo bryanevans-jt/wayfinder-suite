@@ -10,8 +10,10 @@ type Props = {
   children: React.ReactNode;
   /** Compact top bar for authenticated staff pages. */
   showStaffNav?: boolean;
-  /** Hide schedule Admin Setup (e.g. view-only directors). Default true when staff nav is on. */
+  /** Hide schedule setup nav (rare). Default true when staff nav is on. */
   showAdminSetup?: boolean;
+  /** Nav label for /admin — "Admin Setup" or "My Schedule". */
+  scheduleNavLabel?: string;
   signOutSlot?: React.ReactNode;
 };
 
@@ -19,6 +21,7 @@ export function AppShell({
   children,
   showStaffNav = false,
   showAdminSetup = true,
+  scheduleNavLabel = "My Schedule",
   signOutSlot,
 }: Props) {
   return (
@@ -43,7 +46,7 @@ export function AppShell({
               </Link>
               {showAdminSetup ? (
                 <Link href="/admin" className="rv-nav-link">
-                  Admin Setup
+                  {scheduleNavLabel}
                 </Link>
               ) : null}
               {signOutSlot}
