@@ -3,10 +3,12 @@ import { describe, it } from "node:test";
 import {
   ASSIGNABLE_STAFF_ROLES,
   canActorAssignStaffRole,
+  canCreateOrActivateClients,
   canManageTeamDirectory,
   isAssignableStaffRole,
   isSuperAdminOnlyAssignableRole,
 } from "./roles";
+import { canManageReferrals } from "./referral-intake";
 
 describe("staff role assignment gates", () => {
   it("hides hr from assignable staff roles (enum role remains elsewhere)", () => {
@@ -59,5 +61,35 @@ describe("staff role assignment gates", () => {
     assert.equal(canManageTeamDirectory("operations_specialist"), true);
     assert.equal(canManageTeamDirectory("hr"), true);
     assert.equal(canManageTeamDirectory("es"), false);
+  });
+});
+
+describe("canCreateOrActivateClients", () => {
+  it("allows only super_admin, admin, and operations_specialist", () => {
+    assert.equal(canCreateOrActivateClients("super_admin"), true);
+    assert.equal(canCreateOrActivateClients("admin"), true);
+    assert.equal(canCreateOrActivateClients("operations_specialist"), true);
+  });
+
+  it("denies HR even though HR can still view the referral queue", () => {
+    assert.equal(canManageReferrals("hr"), true);
+    assert.equal(canCreateOrActivateClients("hr"), false);
+  });
+
+  it("denies Accounts, hospitality, field, supervisors, and directors", () => {
+    for (const role of [
+      "accountant",
+      "hospitality_specialist",
+      "es",
+      "transition_specialist",
+      "supervisor",
+      "transition_director",
+      "vocational_director",
+      "counselor",
+      null,
+      "",
+    ]) {
+      assert.equal(canCreateOrActivateClients(role), false, `expected deny for ${role}`);
+    }
   });
 });

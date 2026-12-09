@@ -5,6 +5,7 @@ import {
   addAuthorizationToExistingClientFromReferral,
   canAccessHospitalityIntake,
   canAssignReferralFieldSpecialist,
+  canCreateOrActivateClients,
   canManageReferrals,
   loadDirectReferralAssignEnabled,
   createPublicReferral,
@@ -376,13 +377,14 @@ export async function GET(request: Request) {
     directReferralAssignEnabled,
     canAssignFieldSpecialist,
     canAddAuthorizationToExisting: canAddClientAuthorization(session.effectiveRole),
+    canCreateOrActivateClients: canCreateOrActivateClients(session.effectiveRole),
   });
 }
 
-/** Manual staff referral — same workflow as website, no counselor/HR emails. */
+/** Manual staff referral / Begin New Service — creates a clients row (admin tier only). */
 export async function POST(request: Request) {
   const session = await getAppSession();
-  if (!session || !canManageReferrals(session.effectiveRole)) {
+  if (!session || !canCreateOrActivateClients(session.effectiveRole)) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
@@ -480,6 +482,7 @@ export async function PATCH(request: Request) {
   }
 
   const canQueue = canManageReferrals(session.effectiveRole);
+  const canCreateActivate = canCreateOrActivateClients(session.effectiveRole);
   const canIntakeEdit =
     canQueue || (body.action === "update_info" && canAccessHospitalityIntake(session.effectiveRole));
   if (!canIntakeEdit) {
@@ -509,7 +512,7 @@ export async function PATCH(request: Request) {
   }
 
   if (body.action === "link_prior") {
-    if (!canQueue) {
+    if (!canCreateActivate) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
     const result = await linkReferralPriorEnrollment(admin, {
@@ -537,6 +540,9 @@ export async function PATCH(request: Request) {
   }
 
   if (body.action === "pending_authorization") {
+    if (!canCreateActivate) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
     const result = await setReferralPendingAuthorization(admin, {
       clientId: body.clientId,
       actorUserId: actor,
@@ -548,6 +554,9 @@ export async function PATCH(request: Request) {
   }
 
   if (body.action === "activate") {
+    if (!canCreateActivate) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
     const result = await activateReferralToFirstStage(admin, {
       clientId: body.clientId,
       actorUserId: actor,
@@ -645,7 +654,7 @@ export async function PATCH(request: Request) {
   }
 
   if (body.action === "restore") {
-    if (!canQueue) {
+    if (!canCreateActivate) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
     const result = await restoreReferralFromDiscarded(admin, {

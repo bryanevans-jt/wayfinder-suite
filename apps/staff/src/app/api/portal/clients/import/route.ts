@@ -6,6 +6,7 @@ import {
   loadClientImportLookups,
   type ClientImportInputRow,
 } from "@wayfinder/supabase";
+import { canCreateOrActivateClients } from "@wayfinder/supabase/roles";
 import { NextRequest } from "next/server";
 
 const MAX_ROWS_PER_BATCH = 25;
@@ -30,7 +31,10 @@ type ImportBody = {
 
 export async function POST(request: NextRequest) {
   try {
-    const { admin } = await assertPortalMutation("admin");
+    const { admin, role } = await assertPortalMutation("admin");
+    if (!canCreateOrActivateClients(role)) {
+      return Response.json({ error: "Forbidden" }, { status: 403 });
+    }
     const body = (await request.json()) as ImportBody;
     const rows = body.rows ?? [];
 

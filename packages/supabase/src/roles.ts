@@ -313,6 +313,15 @@ export function isAdminTierRole(role: string | null | undefined): boolean {
   return r === "super_admin" || r === "admin" || r === "operations_specialist";
 }
 
+/**
+ * Staff who may create a `clients` row or activate / convert a referral into active service.
+ * Same set as admin tier — not HR, Accounts, hospitality, field, or directors.
+ * Public inbound referral forms are separate (no staff role); accepting those still needs this.
+ */
+export function canCreateOrActivateClients(role: string | null | undefined): boolean {
+  return isAdminTierRole(role);
+}
+
 /** Supervisor dashboard and log export scope. */
 export function isSupervisorTierRole(role: string | null | undefined): boolean {
   const r = normalizeRole(role);

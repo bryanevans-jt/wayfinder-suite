@@ -14,7 +14,7 @@ import {
   resolveAuthUserIdByEmail,
   updateClientRecord,
 } from "@wayfinder/supabase";
-import { isAdminTierRole } from "@wayfinder/supabase/roles";
+import { canCreateOrActivateClients, isAdminTierRole } from "@wayfinder/supabase/roles";
 import { recordEsClientAssignmentEvent } from "@wayfinder/supabase/es-client-assignment-events";
 import {
   caseloadAssigneeBypassesSupervisorTeamLink,
@@ -156,7 +156,10 @@ async function resolveEsUserId(
 
 export async function POST(request: NextRequest) {
   try {
-    const { admin } = await assertPortalMutation("admin");
+    const { admin, role } = await assertPortalMutation("admin");
+    if (!canCreateOrActivateClients(role)) {
+      return Response.json({ error: "Forbidden" }, { status: 403 });
+    }
     const body = (await request.json()) as CreateBody;
 
     const officeId = body.officeId?.trim() ?? "";

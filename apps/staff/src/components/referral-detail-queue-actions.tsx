@@ -18,6 +18,7 @@ type Props = {
   canAssignFieldSpecialist: boolean;
   initialAssigneeUserId: string | null;
   canEditAuthorizationFields?: boolean;
+  canCreateOrActivateClients?: boolean;
 };
 
 export function ReferralDetailQueueActions({
@@ -32,6 +33,7 @@ export function ReferralDetailQueueActions({
   canAssignFieldSpecialist,
   initialAssigneeUserId,
   canEditAuthorizationFields = true,
+  canCreateOrActivateClients = false,
 }: Props) {
   const router = useRouter();
   const [authNumber, setAuthNumber] = useState(authorizationNumber ?? "");
@@ -199,30 +201,32 @@ export function ReferralDetailQueueActions({
         </div>
       ) : null}
 
-      <div className="flex flex-wrap gap-2">
-        <button
-          type="button"
-          disabled={busy}
-          onClick={() => void patch({ action: "pending_authorization" })}
-          className="rounded-lg border border-neutral-200 bg-white px-3 py-1.5 text-sm font-medium hover:bg-neutral-50 disabled:opacity-50"
-        >
-          Pending Authorization
-        </button>
-        <button
-          type="button"
-          disabled={busy || !authReady || !assigneeReady}
-          onClick={() =>
-            void patch({
-              action: "activate",
-              authorizationNumber: authNumber,
-              overrideReason: overrideReason,
-            })
-          }
-          className="rounded-lg bg-brand-green px-3 py-1.5 text-sm font-semibold text-white hover:bg-brand-green/90 disabled:opacity-50"
-        >
-          Activate First Stage
-        </button>
-      </div>
+      {canCreateOrActivateClients ? (
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void patch({ action: "pending_authorization" })}
+            className="rounded-lg border border-neutral-200 bg-white px-3 py-1.5 text-sm font-medium hover:bg-neutral-50 disabled:opacity-50"
+          >
+            Pending Authorization
+          </button>
+          <button
+            type="button"
+            disabled={busy || !authReady || !assigneeReady}
+            onClick={() =>
+              void patch({
+                action: "activate",
+                authorizationNumber: authNumber,
+                overrideReason: overrideReason,
+              })
+            }
+            className="rounded-lg bg-brand-green px-3 py-1.5 text-sm font-semibold text-white hover:bg-brand-green/90 disabled:opacity-50"
+          >
+            Activate First Stage
+          </button>
+        </div>
+      ) : null}
 
       <div className="mt-6 border-t border-neutral-200 pt-4">
         <p className="mb-2 text-xs text-brand-black/55">

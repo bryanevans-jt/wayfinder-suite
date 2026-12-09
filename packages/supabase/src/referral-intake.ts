@@ -204,6 +204,12 @@ export function canManageReferrals(role: string | null | undefined): boolean {
   return isHrRole(role) || isAdminRole(role) || isSuperAdminRole(role) || isAdminTierRole(role);
 }
 
+/**
+ * Create referral client rows, Begin New Service, activate, pending-auth, link_prior, restore.
+ * Admin tier only — queue view / discard / update_info may still use canManageReferrals (includes HR).
+ */
+export { canCreateOrActivateClients } from "./roles";
+
 /** Admin / Super Admin assign ES or TS on Referral Queue when direct assign is enabled. */
 export function canAssignReferralFieldSpecialist(role: string | null | undefined): boolean {
   return isAdminRole(role) || isSuperAdminRole(role) || isAdminTierRole(role);

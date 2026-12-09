@@ -4,6 +4,7 @@ import { displayServiceCatalogName } from "@wayfinder/branding";
 import { createServiceRoleClient } from "@wayfinder/supabase/admin-server";
 import {
   canAssignReferralFieldSpecialist,
+  canCreateOrActivateClients,
   canManageReferrals,
   loadDirectReferralAssignEnabled,
 } from "@wayfinder/supabase/referral-intake";
@@ -38,6 +39,7 @@ export default async function ReferralDetailPage({ params }: PageProps) {
     .maybeSingle();
 
   const showAssignPanel = canAssignReferralFieldSpecialist(session.effectiveRole);
+  const canCreateActivate = canCreateOrActivateClients(session.effectiveRole);
   const directReferralAssignEnabled = await loadDirectReferralAssignEnabled(admin);
   const canEditAuthFields = canEditReferralAuthorizationFields(session.effectiveRole);
 
@@ -61,7 +63,7 @@ export default async function ReferralDetailPage({ params }: PageProps) {
         <ReferralDetailActions clientId={row.id} />
       </div>
 
-      {row.intake_status === "discarded" ? (
+      {row.intake_status === "discarded" && canCreateActivate ? (
         <ReferralDiscardedRestorePanel clientId={row.id} />
       ) : null}
 
@@ -85,6 +87,7 @@ export default async function ReferralDetailPage({ params }: PageProps) {
         canAssignFieldSpecialist={showAssignPanel}
         initialAssigneeUserId={(assigneeLink?.es_user_id as string | null) ?? null}
         canEditAuthorizationFields={canEditAuthFields}
+        canCreateOrActivateClients={canCreateActivate}
       />
 
       <section className="mt-8 max-w-3xl">

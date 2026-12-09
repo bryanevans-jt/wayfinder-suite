@@ -204,6 +204,7 @@ export function ReferralQueueWorkspace() {
   const [assigneeById, setAssigneeById] = useState<Record<string, string>>({});
   const [beginNewServicePriorId, setBeginNewServicePriorId] = useState<string | null>(null);
   const [canAddAuthorizationToExisting, setCanAddAuthorizationToExisting] = useState(false);
+  const [canCreateOrActivate, setCanCreateOrActivate] = useState(false);
   const [addAuthTarget, setAddAuthTarget] = useState<{
     referralId: string;
     existingClientId: string;
@@ -250,6 +251,7 @@ export function ReferralQueueWorkspace() {
         directReferralAssignEnabled?: boolean;
         canAssignFieldSpecialist?: boolean;
         canAddAuthorizationToExisting?: boolean;
+        canCreateOrActivateClients?: boolean;
       };
       if (!res.ok) throw new Error(data.error || "Failed to load");
       const list = data.clients ?? [];
@@ -257,6 +259,7 @@ export function ReferralQueueWorkspace() {
       setDirectReferralAssignEnabled(data.directReferralAssignEnabled === true);
       setCanAssignFieldSpecialist(data.canAssignFieldSpecialist === true);
       setCanAddAuthorizationToExisting(data.canAddAuthorizationToExisting === true);
+      setCanCreateOrActivate(data.canCreateOrActivateClients === true);
       setAssigneeById((prev) => {
         const next = { ...prev };
         for (const c of list) {
@@ -590,33 +593,39 @@ export function ReferralQueueWorkspace() {
               Export List PDF
             </a>
           ) : null}
-          <button
-            type="button"
-            onClick={() => setCreateOpen(true)}
-            className="rounded-lg bg-brand-green px-3 py-1.5 font-semibold text-white hover:bg-brand-green/90"
-          >
-            Create Referral
-          </button>
+          {canCreateOrActivate ? (
+            <button
+              type="button"
+              onClick={() => setCreateOpen(true)}
+              className="rounded-lg bg-brand-green px-3 py-1.5 font-semibold text-white hover:bg-brand-green/90"
+            >
+              Create Referral
+            </button>
+          ) : null}
         </div>
       </div>
 
-      <ManualReferralModal
-        open={createOpen}
-        onClose={() => setCreateOpen(false)}
-        onCreated={() => {
-          void load();
-        }}
-      />
+      {canCreateOrActivate ? (
+        <ManualReferralModal
+          open={createOpen}
+          onClose={() => setCreateOpen(false)}
+          onCreated={() => {
+            void load();
+          }}
+        />
+      ) : null}
 
-      <ReferralReturningClientPanel
-        onOpenBeginNewService={(priorClientId) => setBeginNewServicePriorId(priorClientId)}
-      />
+      {canCreateOrActivate ? (
+        <ReferralReturningClientPanel
+          onOpenBeginNewService={(priorClientId) => setBeginNewServicePriorId(priorClientId)}
+        />
+      ) : null}
 
-      {searchForApi.length >= 2 && priorSearching ? (
+      {canCreateOrActivate && searchForApi.length >= 2 && priorSearching ? (
         <p className="text-sm text-brand-black/60">Searching prior enrollments…</p>
       ) : null}
 
-      {searchForApi.length >= 2 && !priorSearching && priorMatches.length > 0 ? (
+      {canCreateOrActivate && searchForApi.length >= 2 && !priorSearching && priorMatches.length > 0 ? (
         <div className="rounded-xl border border-amber-200 bg-amber-50/80 p-4 text-sm text-brand-black">
           <p className="font-semibold">Prior enrollments (not in this queue)</p>
           <p className="mt-1 text-brand-black/70">
@@ -643,11 +652,13 @@ export function ReferralQueueWorkspace() {
         </div>
       ) : null}
 
-      <BeginNewServiceModal
-        priorClientId={beginNewServicePriorId}
-        onClose={() => setBeginNewServicePriorId(null)}
-        onCreated={() => void load()}
-      />
+      {canCreateOrActivate ? (
+        <BeginNewServiceModal
+          priorClientId={beginNewServicePriorId}
+          onClose={() => setBeginNewServicePriorId(null)}
+          onCreated={() => void load()}
+        />
+      ) : null}
 
       {addAuthTarget ? (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
@@ -922,32 +933,36 @@ export function ReferralQueueWorkspace() {
                             {linked ? " — linked as previous enrollment" : ""}
                           </span>
                           {closed ? (
-                            <>
-                              <button
-                                type="button"
-                                className="rounded border border-brand-green/40 bg-white px-2 py-0.5 text-xs font-medium text-brand-green hover:bg-brand-green/10"
-                                onClick={() => setBeginNewServicePriorId(d.id)}
-                              >
-                                Begin New Service
-                              </button>
-                              <button
-                                type="button"
-                                disabled={busyId === c.id}
-                                title={
-                                  linked
-                                    ? "Clear the earlier enrollment link"
-                                    : "Keep this referral as its own record and point prior_client_id at the archived enrollment (does not reactivate or merge)"
-                                }
-                                className="rounded border border-amber-300 bg-white px-2 py-0.5 text-xs font-medium hover:bg-amber-100 disabled:opacity-50"
-                                onClick={() =>
-                                  void runAction(c.id, "link_prior", {
-                                    priorClientId: linked ? null : d.id,
-                                  })
-                                }
-                              >
-                                {linked ? "Clear earlier enrollment link" : "Link to earlier enrollment"}
-                              </button>
-                            </>
+                            canCreateOrActivate ? (
+                              <>
+                                <button
+                                  type="button"
+                                  className="rounded border border-brand-green/40 bg-white px-2 py-0.5 text-xs font-medium text-brand-green hover:bg-brand-green/10"
+                                  onClick={() => setBeginNewServicePriorId(d.id)}
+                                >
+                                  Begin New Service
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={busyId === c.id}
+                                  title={
+                                    linked
+                                      ? "Clear the earlier enrollment link"
+                                      : "Keep this referral as its own record and point prior_client_id at the archived enrollment (does not reactivate or merge)"
+                                  }
+                                  className="rounded border border-amber-300 bg-white px-2 py-0.5 text-xs font-medium hover:bg-amber-100 disabled:opacity-50"
+                                  onClick={() =>
+                                    void runAction(c.id, "link_prior", {
+                                      priorClientId: linked ? null : d.id,
+                                    })
+                                  }
+                                >
+                                  {linked
+                                    ? "Clear earlier enrollment link"
+                                    : "Link to earlier enrollment"}
+                                </button>
+                              </>
+                            ) : null
                           ) : canAddAuthorizationToExisting ? (
                             <button
                               type="button"
@@ -1065,35 +1080,37 @@ export function ReferralQueueWorkspace() {
                 </div>
               ) : null}
 
-              <div className="mt-3 flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  disabled={busyId === c.id}
-                  onClick={() => void runAction(c.id, "pending_authorization")}
-                  className="rounded-lg border border-neutral-200 px-3 py-1.5 text-sm font-medium hover:bg-neutral-50 disabled:opacity-50"
-                >
-                  Pending Authorization
-                </button>
-                <button
-                  type="button"
-                  disabled={
-                    busyId === c.id ||
-                    (directReferralAssignEnabled &&
-                      (!authReady(c.id, c) || !assigneeReady(c.id, c)))
-                  }
-                  title={
-                    directReferralAssignEnabled && !authReady(c.id, c)
-                      ? "Enter authorization # or an override reason"
-                      : directReferralAssignEnabled && !assigneeReady(c.id, c)
-                        ? "Assign an ES or TS first"
-                        : undefined
-                  }
-                  onClick={() => void runAction(c.id, "activate")}
-                  className="rounded-lg bg-brand-green px-3 py-1.5 text-sm font-semibold text-white hover:bg-brand-green/90 disabled:opacity-50"
-                >
-                  Activate First Stage
-                </button>
-              </div>
+              {canCreateOrActivate ? (
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    disabled={busyId === c.id}
+                    onClick={() => void runAction(c.id, "pending_authorization")}
+                    className="rounded-lg border border-neutral-200 px-3 py-1.5 text-sm font-medium hover:bg-neutral-50 disabled:opacity-50"
+                  >
+                    Pending Authorization
+                  </button>
+                  <button
+                    type="button"
+                    disabled={
+                      busyId === c.id ||
+                      (directReferralAssignEnabled &&
+                        (!authReady(c.id, c) || !assigneeReady(c.id, c)))
+                    }
+                    title={
+                      directReferralAssignEnabled && !authReady(c.id, c)
+                        ? "Enter authorization # or an override reason"
+                        : directReferralAssignEnabled && !assigneeReady(c.id, c)
+                          ? "Assign an ES or TS first"
+                          : undefined
+                    }
+                    onClick={() => void runAction(c.id, "activate")}
+                    className="rounded-lg bg-brand-green px-3 py-1.5 text-sm font-semibold text-white hover:bg-brand-green/90 disabled:opacity-50"
+                  >
+                    Activate First Stage
+                  </button>
+                </div>
+              ) : null}
 
               <div className="mt-6 border-t border-neutral-200 pt-4">
                 <p className="mb-2 text-xs text-brand-black/55">
