@@ -20,10 +20,10 @@ describe("client create vs renew role matrix", () => {
     assert.equal(canLinkPriorEnrollment("accountant"), true);
   });
 
-  it("legacy hr maps to admin tier for create/activate until reassigned", () => {
-    assert.equal(canManageReferrals("hr"), true);
-    assert.equal(canCreateOrActivateClients("hr"), true);
-    assert.equal(canAddClientAuthorization("hr"), true);
+  it("retired hr cannot create, activate, or renew authorizations", () => {
+    assert.equal(canManageReferrals("hr"), false);
+    assert.equal(canCreateOrActivateClients("hr"), false);
+    assert.equal(canAddClientAuthorization("hr"), false);
   });
 
   it("renewal helpers never imply create permission", () => {

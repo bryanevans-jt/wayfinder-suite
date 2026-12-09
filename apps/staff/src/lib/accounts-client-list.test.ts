@@ -26,16 +26,17 @@ describe("canAccessAccountsClientsList", () => {
     assert.equal(canAccessAccountsClientsList("accountant"), true);
     assert.equal(canAccessAccountsClientsList("admin"), true);
     assert.equal(canAccessAccountsClientsList("super_admin"), true);
-    assert.equal(canAccessAccountsClientsList("hr"), true);
+    assert.equal(canAccessAccountsClientsList("operations_specialist"), true);
     assert.equal(canAccessAccountsClientsList("hospitality_specialist"), true);
     assert.equal(canAccessAccountsClientsList("vocational_director"), true);
     assert.equal(canAccessAccountsClientsList("transition_director"), true);
   });
 
-  it("denies field specialists and unrelated roles", () => {
+  it("denies field specialists, retired hr, and unrelated roles", () => {
     assert.equal(canAccessAccountsClientsList("es"), false);
     assert.equal(canAccessAccountsClientsList("transition_specialist"), false);
     assert.equal(canAccessAccountsClientsList("supervisor"), false);
+    assert.equal(canAccessAccountsClientsList("hr"), false);
     assert.equal(canAccessAccountsClientsList("counselor"), false);
     assert.equal(canAccessAccountsClientsList(null), false);
   });

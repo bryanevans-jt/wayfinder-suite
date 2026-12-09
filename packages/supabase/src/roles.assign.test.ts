@@ -54,25 +54,25 @@ describe("staff role assignment gates", () => {
     assert.equal(canActorAssignStaffRole("supervisor", "es"), false);
   });
 
-  it("lets Admin tier manage Team Directory (legacy hr maps to admin tier)", () => {
+  it("lets Admin tier manage Team Directory; retired hr cannot", () => {
     assert.equal(canManageTeamDirectory("admin"), true);
     assert.equal(canManageTeamDirectory("super_admin"), true);
     assert.equal(canManageTeamDirectory("operations_specialist"), true);
-    assert.equal(canManageTeamDirectory("hr"), true);
+    assert.equal(canManageTeamDirectory("hr"), false);
     assert.equal(canManageTeamDirectory("es"), false);
   });
 });
 
 describe("canCreateOrActivateClients", () => {
-  it("allows admin tier including legacy hr mapping", () => {
+  it("allows only super_admin, admin, and operations_specialist", () => {
     assert.equal(canCreateOrActivateClients("super_admin"), true);
     assert.equal(canCreateOrActivateClients("admin"), true);
     assert.equal(canCreateOrActivateClients("operations_specialist"), true);
-    assert.equal(canCreateOrActivateClients("hr"), true);
   });
 
-  it("denies Accounts, hospitality, field, supervisors, and directors", () => {
+  it("denies retired hr, Accounts, hospitality, field, supervisors, and directors", () => {
     for (const role of [
+      "hr",
       "accountant",
       "hospitality_specialist",
       "es",

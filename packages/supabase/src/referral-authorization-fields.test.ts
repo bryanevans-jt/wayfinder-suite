@@ -102,14 +102,14 @@ describe("authorized hours field permissions", () => {
     assert.equal(canEditReferralAuthorizationFields("supervisor"), false);
   });
 
-  it("lets referral managers, admin tier, and accountants write authorizations", () => {
-    assert.equal(canViewClientAuthorizedHoursFields("hr"), true);
+  it("lets admin tier and accountants write authorizations; retired hr cannot", () => {
+    assert.equal(canViewClientAuthorizedHoursFields("hr"), false);
     assert.equal(canViewClientAuthorizedHoursFields("admin"), true);
     assert.equal(canViewClientAuthorizedHoursFields("super_admin"), true);
     assert.equal(canViewClientAuthorizedHoursFields("accountant"), true);
     assert.equal(canViewClientAuthorizedHoursFields("hospitality_specialist"), true);
 
-    assert.equal(canEditClientAuthorizedHoursFields("hr"), true);
+    assert.equal(canEditClientAuthorizedHoursFields("hr"), false);
     assert.equal(canEditClientAuthorizedHoursFields("admin"), true);
     assert.equal(canEditClientAuthorizedHoursFields("operations_specialist"), true);
     assert.equal(canEditClientAuthorizedHoursFields("accountant"), true);

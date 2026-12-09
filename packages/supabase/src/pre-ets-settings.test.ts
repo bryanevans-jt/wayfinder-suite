@@ -33,7 +33,6 @@ describe("Pre-ETS Accounts Specialist post-finalization permissions", () => {
       "admin",
       "super_admin",
       "operations_specialist",
-      "hr",
       "Accountant",
       " Admin ",
     ]) {
@@ -55,6 +54,7 @@ describe("Pre-ETS Accounts Specialist post-finalization permissions", () => {
       "es",
       "transition_specialist",
       "supervisor",
+      "hr",
       "hospitality_specialist",
       "counselor",
       "gvra_supervisor",
@@ -87,7 +87,7 @@ describe("Pre-ETS Accounts Specialist post-finalization permissions", () => {
     assert.equal(canUploadPreEtsWorksheets("supervisor", enabledSettings), false);
     assert.equal(canUploadPreEtsWorksheets("es", enabledSettings), false);
     assert.equal(canUploadPreEtsWorksheets("operations_specialist", enabledSettings), true);
-    assert.equal(canUploadPreEtsWorksheets("hr", enabledSettings), true);
+    assert.equal(canUploadPreEtsWorksheets("hr", enabledSettings), false);
     assert.equal(canUploadPreEtsWorksheets("transition_specialist", enabledSettings), false);
 
     const overrideOn = { ...enabledSettings, worksheet_testing_override_enabled: true };

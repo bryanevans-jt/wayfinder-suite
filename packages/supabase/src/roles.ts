@@ -305,25 +305,16 @@ export function canActorAssignStaffRole(
   return isAdminTierRole(actorRole);
 }
 
-/**
- * Super admin, org admin, Operations Specialist, or legacy `hr`.
- * Legacy HR accounts are mapped to admin-tier access until Bryan reassigns them —
- * locking them out would break the remaining holder; ops already owns every HR capability.
- */
+/** Super admin, org admin, or Operations Specialist. Retired `hr` is not admin tier. */
 export function isAdminTierRole(role: string | null | undefined): boolean {
   const r = normalizeRole(role);
-  return (
-    r === "super_admin" ||
-    r === "admin" ||
-    r === "operations_specialist" ||
-    r === "hr"
-  );
+  return r === "super_admin" || r === "admin" || r === "operations_specialist";
 }
 
 /**
  * Staff who may create a `clients` row or activate / convert a referral into active service.
- * Admin tier only (legacy `hr` included via isAdminTierRole). Not Accounts, hospitality,
- * field, or directors. Public inbound referral forms are separate (no staff role).
+ * Only super_admin, admin, and operations_specialist. Not Accounts, hospitality, field,
+ * directors, or retired `hr`. Public inbound referral forms are separate (no staff role).
  */
 export function canCreateOrActivateClients(role: string | null | undefined): boolean {
   return isAdminTierRole(role);
@@ -336,7 +327,6 @@ export function isSupervisorTierRole(role: string | null | undefined): boolean {
     r === "super_admin" ||
     r === "admin" ||
     r === "operations_specialist" ||
-    r === "hr" ||
     r === "supervisor"
   );
 }
@@ -360,12 +350,12 @@ export function staffHomePath(role: string | null | undefined): string {
   if (r === "counselor") return "/dashboard/counselor";
   if (r === "gvra_supervisor") return "/dashboard/gvra-supervisor";
   if (r === "super_admin") return "/dashboard/super-admin";
-  if (r === "admin" || r === "operations_specialist" || r === "hr") return "/dashboard/admin";
+  if (r === "admin" || r === "operations_specialist") return "/dashboard/admin";
   if (r === "supervisor") return "/dashboard/supervisor";
   if (r === "accountant") return "/dashboard/intake-billing";
   if (r === "hospitality_specialist") return "/dashboard/hospitality";
-  // Legacy `wrt_admin` accounts route to Clients (role no longer assignable from UI).
-  if (r === "wrt_admin") return "/dashboard/clients";
+  // Retired `hr` and legacy `wrt_admin` get no elevated home — Clients only.
+  if (r === "hr" || r === "wrt_admin") return "/dashboard/clients";
   if (r === "instructor") return "/dashboard/pre-ets";
   if (r === "transition_director" || r === "vocational_director") return "/dashboard/director";
   return "/dashboard/clients";

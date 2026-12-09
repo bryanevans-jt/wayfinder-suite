@@ -20,21 +20,26 @@ import {
   canViewClientProfiles,
   isAdminTierRole,
   isAssignableStaffRole,
+  isSupervisorTierRole,
   roleDisplayName,
   staffHomePath,
 } from "./roles";
 
-const SETTINGS = { module_enabled: true, enabled_roles: ["operations_specialist", "admin", "hr", "accountant", "supervisor"] };
+const SETTINGS = {
+  module_enabled: true,
+  enabled_roles: ["operations_specialist", "admin", "hr", "accountant", "supervisor"],
+};
 
-describe("hr phase-out: legacy hr maps to admin tier", () => {
-  it("treats hr as admin tier without making it assignable", () => {
-    assert.equal(isAdminTierRole("hr"), true);
+describe("hr phase-out: retired hr has no elevated access", () => {
+  it("excludes hr from admin/supervisor tier and assignable pickers", () => {
+    assert.equal(isAdminTierRole("hr"), false);
+    assert.equal(isSupervisorTierRole("hr"), false);
     assert.equal(isAssignableStaffRole("hr"), false);
     assert.equal(isAssignableStaffRole("hospitality_specialist"), false);
   });
 
-  it("grants ops every former hr capability (and hr via mapping)", () => {
-    for (const role of ["operations_specialist", "hr", "admin"] as const) {
+  it("grants ops every former hr capability", () => {
+    for (const role of ["operations_specialist", "admin"] as const) {
       assert.equal(canViewClientProfiles(role), true, role);
       assert.equal(canManageReferrals(role), true, role);
       assert.equal(canExecuteHospitalityIntakeOps(role), true, role);
@@ -51,6 +56,22 @@ describe("hr phase-out: legacy hr maps to admin tier", () => {
     }
   });
 
+  it("denies all elevated capabilities to retired hr", () => {
+    assert.equal(canViewClientProfiles("hr"), false);
+    assert.equal(canManageReferrals("hr"), false);
+    assert.equal(canExecuteHospitalityIntakeOps("hr"), false);
+    assert.equal(canOverseeFormalReportSubmissions("hr"), false);
+    assert.equal(canManageTeamDirectory("hr"), false);
+    assert.equal(canApproveStaffPto("hr"), false);
+    assert.equal(canManageStaffPtoSettings("hr"), false);
+    assert.equal(canAccessIntakeBilling("hr"), false);
+    assert.equal(canManageIntakeBilling("hr"), false);
+    assert.equal(canCreateOrActivateClients("hr"), false);
+    assert.equal(canViewPreEtsHr("hr", SETTINGS), false);
+    assert.equal(canManagePreEtsSetup("hr", SETTINGS), false);
+    assert.equal(canAccessPreEtsAccounts("hr", SETTINGS), false);
+  });
+
   it("keeps Team Hospitality specialist features without elevated create", () => {
     assert.equal(canExecuteHospitalityIntakeOps("hospitality_specialist"), true);
     assert.equal(canLogHospitalityCheckIns("hospitality_specialist"), true);
@@ -58,10 +79,10 @@ describe("hr phase-out: legacy hr maps to admin tier", () => {
     assert.equal(canManageReferrals("hospitality_specialist"), false);
   });
 
-  it("uses non-HR-Director display labels and ops home for legacy hr", () => {
+  it("keeps non-HR-Director display labels; hr home is not admin portal", () => {
     assert.equal(roleDisplayName("hr"), "Operations (legacy)");
     assert.equal(roleDisplayName("hospitality_specialist"), "Team Hospitality");
-    assert.equal(staffHomePath("hr"), "/dashboard/admin");
+    assert.equal(staffHomePath("hr"), "/dashboard/clients");
     assert.ok(!roleDisplayName("hr").includes("HR Director"));
     assert.ok(!roleDisplayName("hospitality_specialist").includes("Hospitality Specialist"));
   });
