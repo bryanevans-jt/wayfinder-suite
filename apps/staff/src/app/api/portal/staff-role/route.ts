@@ -106,7 +106,9 @@ export async function PATCH(request: NextRequest) {
       });
     }
 
-    // Leaving supervisor: drop who they supervise (they keep their own client caseload).
+    // Leaving supervisor for es / TS / instructor: drop who they supervise.
+    // Director promotions use Assign Staff Role by Email and intentionally keep
+    // supervisor_es_assignments rows (role-derived director scope does not need them).
     if (current === "supervisor" && nextRole !== "supervisor") {
       const { count: esCount } = await admin
         .from("supervisor_es_assignments")

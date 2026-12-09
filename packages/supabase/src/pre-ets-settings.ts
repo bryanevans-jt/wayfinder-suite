@@ -336,13 +336,16 @@ export function canDeliverPreEtsSessions(
   return false;
 }
 
-/** Pre-ETS planning setup — supervisors, accounts, HR, and admins. */
+/** Pre-ETS planning setup — supervisors, accounts, HR, admins, and Transition Director. */
 export function canManagePreEtsSetup(
   role: string | null | undefined,
   settings?: Pick<PreEtsSettingsRow, "module_enabled" | "enabled_roles"> | null
 ): boolean {
-  if (isReadOnlyStaffRole(role)) return false;
   const r = normalizeRole(role);
+  if (isTransitionDirectorRole(r)) {
+    return canAccessPreEts(r, settings);
+  }
+  if (isReadOnlyStaffRole(role)) return false;
   if (isSuperAdminRole(r)) return true;
   if (isAdminRole(r) || isAccountantRole(r) || isHrRole(r) || isSupervisorRole(r)) {
     return canAccessPreEts(r, settings);

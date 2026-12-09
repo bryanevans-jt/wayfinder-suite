@@ -25,6 +25,7 @@ describe("team calendar director visibility", () => {
     assert.ok(transition.includes("instructor"));
     assert.ok(transition.includes("transition_specialist"));
     assert.ok(vocational.includes("es"));
+    assert.ok(vocational.includes("transition_specialist"));
     assert.ok(!transition.includes("admin"));
     assert.ok(!vocational.includes("super_admin"));
     assert.ok(!transition.includes("es"));

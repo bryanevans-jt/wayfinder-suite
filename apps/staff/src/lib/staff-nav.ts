@@ -390,7 +390,7 @@ export function staffNavSectionsForRole(
     return withHelpAndProfile(
       [
         {
-          label: "Oversight (view only)",
+          label: "Oversight",
           items: daily,
         },
       ],

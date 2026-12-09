@@ -48,15 +48,28 @@ export function ClientEsAssignmentPanel({
     setError(null);
     setSaved(false);
     try {
+      const nextId = esUserId || null;
+      const replacing =
+        Boolean(initialEsUserId) && nextId !== (initialEsUserId ?? null);
+      if (
+        replacing &&
+        !confirm(
+          "This client already has a specialist assigned. Replace the current assignment? Co-assigned specialists will be cleared."
+        )
+      ) {
+        setBusy(false);
+        return;
+      }
       const res = await fetch("/api/hospitality/client-es", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           clientId,
-          esUserId: esUserId || null,
+          esUserId: nextId,
+          confirmReplace: replacing,
         }),
       });
-      const data = (await res.json()) as { error?: string };
+      const data = (await res.json()) as { error?: string; needsConfirm?: boolean };
       if (!res.ok) throw new Error(data.error || "Could not save");
       setSaved(true);
       router.refresh();

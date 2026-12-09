@@ -2,9 +2,11 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   directorCanMutateCasework,
+  directorMayEditClientCasework,
   directorVisibleStaffRoles,
   isDirectorAllowedStaffPath,
   isDirectorBlockedStaffPath,
+  isDirectorMutationAllowedPath,
   isDirectorVisibleStaffRole,
   isReadOnlySafeHttpMethod,
 } from "./director-scope";
@@ -18,7 +20,7 @@ import {
 } from "./roles";
 
 describe("director role helpers", () => {
-  it("recognizes both director roles as read-only staff", () => {
+  it("still flags directors as read-only for broad admin exclusions", () => {
     assert.equal(isDirectorRole("transition_director"), true);
     assert.equal(isDirectorRole("vocational_director"), true);
     assert.equal(isReadOnlyStaffRole("transition_director"), true);
@@ -26,14 +28,14 @@ describe("director role helpers", () => {
     assert.equal(isReadOnlyStaffRole("supervisor"), false);
   });
 
-  it("maps role-derived staff scope without assignment tables", () => {
+  it("maps role-derived staff scope including TS for vocational directors", () => {
     assert.deepEqual(
       [...directorVisibleStaffRoles("transition_director")].sort(),
       ["instructor", "supervisor", "transition_specialist"].sort()
     );
     assert.deepEqual(
       [...directorVisibleStaffRoles("vocational_director")].sort(),
-      ["es", "supervisor"].sort()
+      ["es", "supervisor", "transition_specialist"].sort()
     );
     assert.equal(
       isDirectorVisibleStaffRole("transition_director", "instructor"),
@@ -43,19 +45,20 @@ describe("director role helpers", () => {
     assert.equal(isDirectorVisibleStaffRole("vocational_director", "es"), true);
     assert.equal(
       isDirectorVisibleStaffRole("vocational_director", "transition_specialist"),
-      false
+      true
     );
     // Supervisors report to both directors.
     assert.equal(isDirectorVisibleStaffRole("transition_director", "supervisor"), true);
     assert.equal(isDirectorVisibleStaffRole("vocational_director", "supervisor"), true);
   });
 
-  it("blocks casework mutations for directors", () => {
-    assert.equal(directorCanMutateCasework("transition_director"), false);
-    assert.equal(directorCanMutateCasework("vocational_director"), false);
+  it("allows casework mutations for directors while keeping admin exclusions", () => {
+    assert.equal(directorCanMutateCasework("transition_director"), true);
+    assert.equal(directorCanMutateCasework("vocational_director"), true);
     assert.equal(directorCanMutateCasework("supervisor"), true);
-    assert.equal(canAssignClientEs("transition_director"), false);
-    assert.equal(canWriteStaffOnlyClientNotes("vocational_director"), false);
+    assert.equal(canAssignClientEs("transition_director"), true);
+    assert.equal(canAssignClientEs("vocational_director"), true);
+    assert.equal(canWriteStaffOnlyClientNotes("vocational_director"), true);
   });
 
   it("blocks admin-only paths and allows oversight paths", () => {
@@ -63,6 +66,7 @@ describe("director role helpers", () => {
     assert.equal(isDirectorBlockedStaffPath("/dashboard/super-admin/users"), true);
     assert.equal(isDirectorBlockedStaffPath("/dashboard/ijp-billing"), true);
     assert.equal(isDirectorBlockedStaffPath("/dashboard/exports"), true);
+    assert.equal(isDirectorBlockedStaffPath("/api/portal/users"), true);
     assert.equal(
       isDirectorAllowedStaffPath("/dashboard/clients", "transition_director"),
       true
@@ -77,6 +81,37 @@ describe("director role helpers", () => {
     );
     assert.equal(
       isDirectorAllowedStaffPath("/dashboard/admin", "vocational_director"),
+      false
+    );
+    assert.equal(
+      isDirectorAllowedStaffPath("/api/portal/assignments", "vocational_director"),
+      true
+    );
+  });
+
+  it("uses division-aware mutation allow-lists", () => {
+    assert.equal(
+      isDirectorMutationAllowedPath("/api/clients/x/profile", "vocational_director"),
+      true
+    );
+    assert.equal(
+      isDirectorMutationAllowedPath("/api/portal/assignments", "vocational_director"),
+      true
+    );
+    assert.equal(
+      isDirectorMutationAllowedPath("/api/pre-ets/staff-assignments", "vocational_director"),
+      false
+    );
+    assert.equal(
+      isDirectorMutationAllowedPath("/api/pre-ets/staff-assignments", "transition_director"),
+      true
+    );
+    assert.equal(
+      isDirectorMutationAllowedPath("/api/admin/users", "transition_director"),
+      false
+    );
+    assert.equal(
+      isDirectorMutationAllowedPath("/api/portal/users", "vocational_director"),
       false
     );
   });
@@ -98,6 +133,38 @@ describe("director role helpers", () => {
     assert.equal(
       roleDisplayName("vocational_director"),
       "Director of Development & Vocational Services"
+    );
+  });
+
+  it("evaluates transition director client edit scope from assignee roles", () => {
+    assert.equal(
+      directorMayEditClientCasework({
+        directorRole: "vocational_director",
+        assigneeRoles: [],
+      }),
+      true
+    );
+    assert.equal(
+      directorMayEditClientCasework({
+        directorRole: "transition_director",
+        assigneeRoles: ["es"],
+      }),
+      false
+    );
+    assert.equal(
+      directorMayEditClientCasework({
+        directorRole: "transition_director",
+        assigneeRoles: ["transition_specialist"],
+      }),
+      true
+    );
+    assert.equal(
+      directorMayEditClientCasework({
+        directorRole: "transition_director",
+        assigneeRoles: [],
+        supervisorRole: "supervisor",
+      }),
+      true
     );
   });
 });

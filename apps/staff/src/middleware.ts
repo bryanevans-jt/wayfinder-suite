@@ -5,6 +5,7 @@ import {
 } from "@wayfinder/supabase";
 import {
   isDirectorAllowedStaffPath,
+  isDirectorMutationAllowedPath,
   isReadOnlySafeHttpMethod,
   readOnlyMutationAllowedPath,
 } from "@wayfinder/supabase/director-scope";
@@ -50,8 +51,34 @@ export async function middleware(request: NextRequest) {
 
   const role = auth.effectiveRole;
 
-  // Directors are view-only: block mutating HTTP methods except auth/session paths.
-  if (
+  // Directors: division-aware mutation allow-list (not a blanket write open).
+  if (isDirectorRole(role)) {
+    if (
+      !isReadOnlySafeHttpMethod(request.method) &&
+      !readOnlyMutationAllowedPath(pathname) &&
+      !isDirectorMutationAllowedPath(pathname, role)
+    ) {
+      if (pathname.startsWith("/api/")) {
+        return withDeployHeaders(
+          NextResponse.json(
+            { error: "Forbidden — this action is outside your director edit rights." },
+            { status: 403 }
+          )
+        );
+      }
+      const url = request.nextUrl.clone();
+      url.pathname = staffHomePath(role);
+      return withDeployHeaders(NextResponse.redirect(url));
+    }
+    if (!isDirectorAllowedStaffPath(pathname, role)) {
+      if (pathname.startsWith("/api/")) {
+        return withDeployHeaders(NextResponse.json({ error: "Forbidden" }, { status: 403 }));
+      }
+      const url = request.nextUrl.clone();
+      url.pathname = staffHomePath(role);
+      return withDeployHeaders(NextResponse.redirect(url));
+    }
+  } else if (
     isReadOnlyStaffRole(role) &&
     !isReadOnlySafeHttpMethod(request.method) &&
     !readOnlyMutationAllowedPath(pathname)
@@ -60,15 +87,6 @@ export async function middleware(request: NextRequest) {
       return withDeployHeaders(
         NextResponse.json({ error: "Forbidden — view-only role" }, { status: 403 })
       );
-    }
-    const url = request.nextUrl.clone();
-    url.pathname = staffHomePath(role);
-    return withDeployHeaders(NextResponse.redirect(url));
-  }
-
-  if (isDirectorRole(role) && !isDirectorAllowedStaffPath(pathname, role)) {
-    if (pathname.startsWith("/api/")) {
-      return withDeployHeaders(NextResponse.json({ error: "Forbidden" }, { status: 403 }));
     }
     const url = request.nextUrl.clone();
     url.pathname = staffHomePath(role);

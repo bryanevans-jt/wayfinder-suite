@@ -1,12 +1,22 @@
 import { assertPortalMutation, jsonPortalError } from "@/lib/portal-auth";
 import {
+  clientAssignmentLockedByArchive,
+  directorCanAccessClient,
+  esClientReassignmentNeedsConfirm,
+  loadClientEsAssigneeIds,
+} from "@/lib/director-client-access";
+import {
   clientInSupervisorScope,
   esUserAllowedForSupervisor,
   loadSupervisorScope,
   type SupervisorScope,
 } from "@/lib/supervisor-client-scope";
 import { isCaseloadAssigneeRole } from "@/lib/caseload-assignee";
-import { isAdminTierRole } from "@wayfinder/supabase/roles";
+import {
+  isAdminTierRole,
+  isDirectorRole,
+  isVocationalDirectorRole,
+} from "@wayfinder/supabase/roles";
 import { NextRequest } from "next/server";
 
 type AssignmentBody = {
@@ -18,6 +28,8 @@ type AssignmentBody = {
   es_user_id?: string;
   client_id?: string;
   id?: string;
+  /** Required when replacing existing es_client assignee(s). */
+  confirmReplace?: boolean;
 };
 
 async function supervisorScopeForSession(
@@ -25,7 +37,7 @@ async function supervisorScopeForSession(
   role: string,
   userId: string
 ): Promise<SupervisorScope | null> {
-  if (isAdminTierRole(role)) {
+  if (isAdminTierRole(role) || isDirectorRole(role)) {
     return null;
   }
   return loadSupervisorScope(admin, userId);
@@ -55,10 +67,23 @@ async function assertSupervisedEsTarget(
 
 async function assertEsClientMutationAllowed(
   admin: Awaited<ReturnType<typeof assertPortalMutation>>["admin"],
+  role: string,
   scope: SupervisorScope | null,
   esUserId: string,
   clientId: string
 ): Promise<Response | null> {
+  if (isDirectorRole(role)) {
+    const allowed = await directorCanAccessClient(admin, role, clientId);
+    if (!allowed) {
+      return Response.json({ error: "Client not found in your director scope." }, { status: 403 });
+    }
+    const esErr = await assertSupervisedEsTarget(admin, esUserId);
+    if (esErr) {
+      return Response.json({ error: esErr }, { status: 400 });
+    }
+    return null;
+  }
+
   if (!scope) {
     return null;
   }
@@ -82,6 +107,30 @@ async function assertEsClientMutationAllowed(
   return null;
 }
 
+async function assertClientNotArchivedForReassignment(
+  admin: Awaited<ReturnType<typeof assertPortalMutation>>["admin"],
+  clientId: string
+): Promise<Response | null> {
+  const { data: client } = await admin
+    .from("clients")
+    .select("archived_at")
+    .eq("id", clientId)
+    .maybeSingle();
+  if (!client) {
+    return Response.json({ error: "Client not found." }, { status: 404 });
+  }
+  if (clientAssignmentLockedByArchive(client.archived_at as string | null)) {
+    return Response.json(
+      {
+        error:
+          "Archived clients cannot be reassigned. Restore is not available from assignment tools.",
+      },
+      { status: 400 }
+    );
+  }
+  return null;
+}
+
 export async function POST(request: NextRequest) {
   try {
     const { admin, user, role } = await assertPortalMutation("supervisor");
@@ -89,11 +138,17 @@ export async function POST(request: NextRequest) {
     const type = body.type?.trim();
     const scope = await supervisorScopeForSession(admin, role, user.id);
 
-    if (type !== "es_client" && !isAdminTierRole(role)) {
+    const canManageSupervisorEs =
+      isAdminTierRole(role) || isVocationalDirectorRole(role);
+
+    if (type !== "es_client" && !canManageSupervisorEs) {
       return Response.json({ error: "Forbidden" }, { status: 403 });
     }
 
     if (type === "counselor_office") {
+      if (!isAdminTierRole(role)) {
+        return Response.json({ error: "Forbidden" }, { status: 403 });
+      }
       if (!body.counselor_id || !body.office_id) {
         return Response.json({ error: "counselor_id and office_id required" }, { status: 400 });
       }
@@ -111,6 +166,9 @@ export async function POST(request: NextRequest) {
     }
 
     if (type === "staff_office") {
+      if (!isAdminTierRole(role)) {
+        return Response.json({ error: "Forbidden" }, { status: 403 });
+      }
       if (!body.user_id || !body.office_id) {
         return Response.json({ error: "user_id and office_id required" }, { status: 400 });
       }
@@ -124,6 +182,9 @@ export async function POST(request: NextRequest) {
     }
 
     if (type === "supervisor_es") {
+      if (!canManageSupervisorEs) {
+        return Response.json({ error: "Forbidden" }, { status: 403 });
+      }
       if (!body.supervisor_user_id || !body.es_user_id) {
         return Response.json(
           { error: "supervisor_user_id and es_user_id required" },
@@ -147,14 +208,36 @@ export async function POST(request: NextRequest) {
         return Response.json({ error: "es_user_id and client_id required" }, { status: 400 });
       }
 
+      const archived = await assertClientNotArchivedForReassignment(admin, body.client_id);
+      if (archived) return archived;
+
       const denied = await assertEsClientMutationAllowed(
         admin,
+        role,
         scope,
         body.es_user_id,
         body.client_id
       );
       if (denied) {
         return denied;
+      }
+
+      const currentAssignees = await loadClientEsAssigneeIds(admin, body.client_id);
+      if (
+        esClientReassignmentNeedsConfirm({
+          currentAssigneeIds: currentAssignees,
+          nextEsUserId: body.es_user_id,
+        }) &&
+        !body.confirmReplace
+      ) {
+        return Response.json(
+          {
+            error:
+              "This client already has a specialist assignment. Confirm before replacing co-assigned or existing specialists.",
+            needsConfirm: true,
+          },
+          { status: 409 }
+        );
       }
 
       const { error: clearErr } = await admin
@@ -192,6 +275,8 @@ export async function DELETE(request: NextRequest) {
     }
 
     const scope = await supervisorScopeForSession(admin, role, user.id);
+    const canManageSupervisorEs =
+      isAdminTierRole(role) || isVocationalDirectorRole(role);
 
     if (type === "es_client") {
       const { data: link, error: loadErr } = await admin
@@ -205,8 +290,15 @@ export async function DELETE(request: NextRequest) {
         return Response.json({ error: "Assignment not found" }, { status: 404 });
       }
 
+      const archived = await assertClientNotArchivedForReassignment(
+        admin,
+        link.client_id as string
+      );
+      if (archived) return archived;
+
       const denied = await assertEsClientMutationAllowed(
         admin,
+        role,
         scope,
         link.es_user_id as string,
         link.client_id as string
@@ -220,6 +312,15 @@ export async function DELETE(request: NextRequest) {
       return Response.json({ ok: true });
     }
 
+    if (type === "supervisor_es") {
+      if (!canManageSupervisorEs) {
+        return Response.json({ error: "Forbidden" }, { status: 403 });
+      }
+      const { error } = await admin.from("supervisor_es_assignments").delete().eq("id", id);
+      if (error) throw new Error(error.message);
+      return Response.json({ ok: true });
+    }
+
     if (!isAdminTierRole(role)) {
       return Response.json({ error: "Forbidden" }, { status: 403 });
     }
@@ -229,9 +330,7 @@ export async function DELETE(request: NextRequest) {
         ? "counselor_office_assignments"
         : type === "staff_office"
           ? "staff_office_assignments"
-          : type === "supervisor_es"
-            ? "supervisor_es_assignments"
-            : null;
+          : null;
 
     if (!table) {
       return Response.json({ error: "Unknown assignment type" }, { status: 400 });

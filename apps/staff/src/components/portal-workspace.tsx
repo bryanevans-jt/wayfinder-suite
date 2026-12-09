@@ -2359,6 +2359,15 @@ export function PortalWorkspace({
                 busy={busy}
                 onAdd={(esId, clientId) =>
                   run(async () => {
+                    const alreadyAssigned = b.esClientLinks.some((l) => l.client_id === clientId);
+                    if (
+                      alreadyAssigned &&
+                      !confirm(
+                        "This client already has a specialist assigned. Replace the current assignment? Co-assigned specialists will be cleared."
+                      )
+                    ) {
+                      return;
+                    }
                     const res = await fetch("/api/portal/assignments", {
                       method: "POST",
                       headers: { "Content-Type": "application/json" },
@@ -2366,6 +2375,7 @@ export function PortalWorkspace({
                         type: "es_client",
                         es_user_id: esId,
                         client_id: clientId,
+                        confirmReplace: alreadyAssigned,
                       }),
                     });
                     const data = (await res.json()) as { error?: string };
@@ -2411,6 +2421,15 @@ export function PortalWorkspace({
                 busy={busy}
                 onAdd={(esId, clientId) =>
                   run(async () => {
+                    const alreadyAssigned = b.esClientLinks.some((l) => l.client_id === clientId);
+                    if (
+                      alreadyAssigned &&
+                      !confirm(
+                        "This client already has a specialist assigned. Replace the current assignment? Co-assigned specialists will be cleared."
+                      )
+                    ) {
+                      return;
+                    }
                     const res = await fetch("/api/portal/assignments", {
                       method: "POST",
                       headers: { "Content-Type": "application/json" },
@@ -2418,6 +2437,7 @@ export function PortalWorkspace({
                         type: "es_client",
                         es_user_id: esId,
                         client_id: clientId,
+                        confirmReplace: alreadyAssigned,
                       }),
                     });
                     const data = (await res.json()) as { error?: string };

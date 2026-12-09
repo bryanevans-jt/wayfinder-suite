@@ -1,11 +1,21 @@
 import { createServiceRoleClient } from "@wayfinder/supabase/admin-server";
 import { recordEsClientAssignmentEvent } from "@wayfinder/supabase/es-client-assignment-events";
 import { getAppSession, assertNotPreviewMutation } from "@wayfinder/supabase/preview-server";
-import { canAssignClientEs, isFieldSpecialistRole } from "@wayfinder/supabase/roles";
+import {
+  canAssignClientEs,
+  isDirectorRole,
+  isFieldSpecialistRole,
+} from "@wayfinder/supabase/roles";
+import {
+  clientAssignmentLockedByArchive,
+  directorCanAccessClient,
+  esClientReassignmentNeedsConfirm,
+  loadClientEsAssigneeIds,
+} from "@/lib/director-client-access";
 import { NextResponse } from "next/server";
 
 /**
- * Hospitality (and admin/supervisor) can set or clear the Employment Specialist
+ * Hospitality (and admin/supervisor/directors) can set or clear the Employment Specialist
  * on a client via es_client_assignments.
  */
 export async function PATCH(request: Request) {
@@ -23,6 +33,7 @@ export async function PATCH(request: Request) {
   const body = (await request.json()) as {
     clientId?: string;
     esUserId?: string | null;
+    confirmReplace?: boolean;
   };
   const clientId = body.clientId?.trim();
   if (!clientId) {
@@ -35,11 +46,28 @@ export async function PATCH(request: Request) {
 
   const { data: client, error: clientErr } = await admin
     .from("clients")
-    .select("id")
+    .select("id, archived_at")
     .eq("id", clientId)
     .maybeSingle();
   if (clientErr || !client) {
     return NextResponse.json({ error: "Client not found" }, { status: 404 });
+  }
+
+  if (clientAssignmentLockedByArchive(client.archived_at as string | null)) {
+    return NextResponse.json(
+      {
+        error:
+          "Archived clients cannot be reassigned. Restore is not available from assignment tools.",
+      },
+      { status: 400 }
+    );
+  }
+
+  if (isDirectorRole(session.effectiveRole)) {
+    const allowed = await directorCanAccessClient(admin, session.effectiveRole, clientId);
+    if (!allowed) {
+      return NextResponse.json({ error: "Client not found in your director scope." }, { status: 403 });
+    }
   }
 
   if (esUserId) {
@@ -66,14 +94,28 @@ export async function PATCH(request: Request) {
     }
   }
 
-  const { data: currentLinks } = await admin
-    .from("es_client_assignments")
-    .select("es_user_id")
-    .eq("client_id", clientId);
-  const currentEsId = (currentLinks?.[0]?.es_user_id as string | undefined) ?? null;
+  const currentAssigneeIds = await loadClientEsAssigneeIds(admin, clientId);
+  const currentEsId = currentAssigneeIds[0] ?? null;
 
-  if (esUserId === undefined || esUserId === currentEsId) {
+  if (esUserId === undefined || (esUserId === currentEsId && currentAssigneeIds.length <= 1)) {
     return NextResponse.json({ ok: true, unchanged: true });
+  }
+
+  if (
+    esClientReassignmentNeedsConfirm({
+      currentAssigneeIds,
+      nextEsUserId: esUserId ?? null,
+    }) &&
+    !body.confirmReplace
+  ) {
+    return NextResponse.json(
+      {
+        error:
+          "This client already has a specialist assignment. Confirm before replacing co-assigned or existing specialists.",
+        needsConfirm: true,
+      },
+      { status: 409 }
+    );
   }
 
   const { error: clearErr } = await admin

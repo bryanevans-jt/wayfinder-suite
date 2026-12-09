@@ -12,11 +12,13 @@ import { canManageReferrals } from "@wayfinder/supabase/referral-intake";
 import {
   canViewClientProfiles,
   isAdminTierRole,
+  isDirectorRole,
   isFieldSpecialistRole,
   isHrRole,
   isSupervisorTierRole,
 } from "@wayfinder/supabase/roles";
 import { createServerClient } from "@wayfinder/supabase";
+import { directorCanAccessClient } from "@/lib/director-client-access";
 import { esIsAssignedToClient } from "@/lib/es-caseload-data";
 
 export class ClientProfileAuthError extends Error {
@@ -51,6 +53,13 @@ export async function assertClientProfileAccess(clientId: string, forMutation = 
   const role = session.effectiveRole ?? "";
   const userId = session.effectiveUserId;
 
+  let admin;
+  try {
+    admin = createServiceRoleClient();
+  } catch {
+    throw new ClientProfileAuthError("Server configuration error", 503);
+  }
+
   let allowed = false;
   if (isFieldSpecialistRole(role)) {
     allowed = await esIsAssignedToClient(userId, clientId);
@@ -59,6 +68,8 @@ export async function assertClientProfileAccess(clientId: string, forMutation = 
     if (!allowed) {
       allowed = await clientVisibleToSupervisor(clientId);
     }
+  } else if (isDirectorRole(role)) {
+    allowed = await directorCanAccessClient(admin, role, clientId);
   } else if (isAdminTierRole(role) || isHrRole(role) || canManageReferrals(role)) {
     allowed = true;
   } else if (!forMutation && canViewClientProfiles(role)) {
@@ -67,13 +78,6 @@ export async function assertClientProfileAccess(clientId: string, forMutation = 
 
   if (!allowed) {
     throw new ClientProfileAuthError("Forbidden", 403);
-  }
-
-  let admin;
-  try {
-    admin = createServiceRoleClient();
-  } catch {
-    throw new ClientProfileAuthError("Server configuration error", 503);
   }
 
   if (session.demoClientsOnly) {

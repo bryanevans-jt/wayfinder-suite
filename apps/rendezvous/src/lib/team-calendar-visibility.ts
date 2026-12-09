@@ -6,7 +6,7 @@
  *
  * Directors use role-derived staff scope (no assignment tables):
  * - transition_director → instructor, transition_specialist, supervisor
- * - vocational_director → es, supervisor
+ * - vocational_director → es, supervisor, transition_specialist
  *
  * Rules:
  * - Admin / Ops / Accounts Specialist / Super Admin: every Open schedule

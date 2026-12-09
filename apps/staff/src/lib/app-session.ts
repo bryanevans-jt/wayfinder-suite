@@ -5,7 +5,7 @@ import {
   isGvraSupervisorRole,
   isSupervisorRole,
 } from "@wayfinder/supabase";
-import { canViewClientProfiles } from "@wayfinder/supabase/roles";
+import { canViewClientProfiles, isDirectorRole } from "@wayfinder/supabase/roles";
 import { createServiceRoleClient } from "@wayfinder/supabase/admin-server";
 import {
   gvraSupervisorCanAccessCounselor,
@@ -15,6 +15,7 @@ import { getAppSession, type AppSession } from "@wayfinder/supabase/preview-serv
 import { previewMayViewClient } from "@wayfinder/supabase/preview-policy";
 import { notFound, redirect } from "next/navigation";
 import { esIsAssignedToClient } from "@/lib/es-caseload-data";
+import { directorCanAccessClient } from "@/lib/director-client-access";
 import { clientInSupervisorScope, loadSupervisorScope } from "@/lib/supervisor-client-scope";
 
 async function loadClientIsDemo(clientId: string): Promise<boolean | null> {
@@ -208,6 +209,15 @@ export async function requireStaffClientAccess(session: AppSession, clientId: st
       return true;
     }
     return requireSupervisorClientAccess(session, clientId);
+  }
+  if (isDirectorRole(session.effectiveRole)) {
+    let admin;
+    try {
+      admin = createServiceRoleClient();
+    } catch {
+      return false;
+    }
+    return directorCanAccessClient(admin, session.effectiveRole, clientId);
   }
   return false;
 }

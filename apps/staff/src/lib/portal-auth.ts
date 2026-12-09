@@ -8,8 +8,10 @@ import {
   USER_FACING_SYSTEM_ERROR,
 } from "@wayfinder/supabase/error-log";
 import { getAppSession, assertNotPreviewMutation } from "@wayfinder/supabase/preview-server";
+import { directorCanMutateCasework } from "@wayfinder/supabase/director-scope";
 import {
   isAdminTierRole,
+  isDirectorRole,
   isReadOnlyStaffRole,
   isSuperAdminRole,
   isSupervisorTierRole,
@@ -27,7 +29,8 @@ export class PortalAuthError extends Error {
 function tierAllowed(role: string | null | undefined, minTier: PortalTier): boolean {
   if (minTier === "super_admin") return isSuperAdminRole(role);
   if (minTier === "admin") return isAdminTierRole(role);
-  return isSupervisorTierRole(role);
+  // Directors may use supervisor-tier portal assignment APIs (scoped in the route).
+  return isSupervisorTierRole(role) || isDirectorRole(role);
 }
 
 /** Verifies session role and returns a service-role client for portal mutations. */
@@ -76,11 +79,11 @@ export async function assertPortalSession(minTier: PortalTier) {
   };
 }
 
-/** Portal write operations — blocks super_admin preview impersonation and read-only directors. */
+/** Portal write operations — blocks preview impersonation; directors may mutate when allowed. */
 export async function assertPortalMutation(minTier: PortalTier) {
   await assertNotPreviewMutation();
   const session = await assertPortalSession(minTier);
-  if (isReadOnlyStaffRole(session.role)) {
+  if (isReadOnlyStaffRole(session.role) && !directorCanMutateCasework(session.role)) {
     throw new PortalAuthError("Forbidden", 403);
   }
   return session;

@@ -153,8 +153,10 @@ export function isDirectorRole(role: string | null | undefined): boolean {
 }
 
 /**
- * Staff who may view scoped casework but must not mutate it.
- * Enforced in middleware (non-GET), portal mutation helpers, and RLS write policies.
+ * Legacy flag: directors used to be fully view-only.
+ * Prefer directorCanMutateCasework + division-aware path allow-lists for write gates.
+ * Still true for directors so broad "not admin" checks keep excluding them from
+ * admin/Accounts/user-management surfaces that key off this helper.
  */
 export function isReadOnlyStaffRole(role: string | null | undefined): boolean {
   return isDirectorRole(role);
@@ -194,6 +196,7 @@ export function canViewStaffOnlyDisabilityHistory(role: string | null | undefine
 
 /** Casework team may add or update disability/history when it was missing from the referral. */
 export function canEditStaffOnlyDisabilityHistory(role: string | null | undefined): boolean {
+  if (isDirectorRole(role)) return true;
   if (isReadOnlyStaffRole(role)) return false;
   return canViewStaffOnlyDisabilityHistory(role);
 }
@@ -208,6 +211,7 @@ export function canExecuteHospitalityIntakeOps(role: string | null | undefined):
 }
 
 export function canWriteStaffOnlyClientNotes(role: string | null | undefined): boolean {
+  if (isDirectorRole(role)) return true;
   if (isReadOnlyStaffRole(role)) return false;
   return canExecuteHospitalityIntakeOps(role) || isSupervisorRole(role);
 }
@@ -217,8 +221,9 @@ export function canLogHospitalityCheckIns(role: string | null | undefined): bool
   return isHospitalitySpecialistRole(role) || isAdminTierRole(role);
 }
 
-/** Assign / change ES or Transition Specialist on a client (intake + Regional Supervisor). */
+/** Assign / change ES or Transition Specialist on a client (intake + Regional Supervisor + directors). */
 export function canAssignClientEs(role: string | null | undefined): boolean {
+  if (isDirectorRole(role)) return true;
   if (isReadOnlyStaffRole(role)) return false;
   return canExecuteHospitalityIntakeOps(role) || isSupervisorRole(role);
 }
@@ -228,7 +233,8 @@ export function canEditClientIntakeAppointment(role: string | null | undefined):
   return (
     canExecuteHospitalityIntakeOps(role) ||
     isSupervisorRole(role) ||
-    isFieldSpecialistRole(role)
+    isFieldSpecialistRole(role) ||
+    isDirectorRole(role)
   );
 }
 
@@ -322,9 +328,14 @@ export function isKnownRole(role: string | null | undefined): boolean {
   return isStaffRole(role) || isClientRole(role);
 }
 
-/** Formal reporting (Joshua Tree Reports) — field specialists, supervisors, and admin tier. */
+/** Formal reporting (Joshua Tree Reports) — field specialists, supervisors, directors, and admin tier. */
 export function canAccessFormalReporting(role: string | null | undefined): boolean {
-  return isFieldSpecialistRole(role) || isSupervisorRole(role) || isAdminTierRole(role);
+  return (
+    isFieldSpecialistRole(role) ||
+    isSupervisorRole(role) ||
+    isDirectorRole(role) ||
+    isAdminTierRole(role)
+  );
 }
 
 export function staffHomePath(role: string | null | undefined): string {

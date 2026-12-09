@@ -3,7 +3,8 @@
  *
  * - Transition director oversees Transition Instructors, Transition Specialists,
  *   and all Regional Supervisors (plus Pre-ETS surfaces in the app layer).
- * - Vocational director oversees Employment Specialists and all Regional Supervisors.
+ * - Vocational director oversees Employment Specialists, Transition Specialists,
+ *   and all Regional Supervisors (all vocational cases, including unassigned).
  * Supervisors report to BOTH directors by role.
  */
 
@@ -15,15 +16,19 @@ import {
   normalizeRole,
 } from "./roles";
 
-/** Staff roles a Transition Director may view (calendars, caseloads, logs, KRA). */
+/** Staff roles a Transition Director may view/edit (calendars, caseloads, logs, KRA). */
 export const TRANSITION_DIRECTOR_STAFF_ROLES = [
   "instructor",
   "transition_specialist",
   "supervisor",
 ] as const;
 
-/** Staff roles a Vocational Director may view. */
-export const VOCATIONAL_DIRECTOR_STAFF_ROLES = ["es", "supervisor"] as const;
+/** Staff roles a Vocational Director may view/edit (includes TS for IJP/TSE/WRT). */
+export const VOCATIONAL_DIRECTOR_STAFF_ROLES = [
+  "es",
+  "supervisor",
+  "transition_specialist",
+] as const;
 
 export type TransitionDirectorStaffRole = (typeof TRANSITION_DIRECTOR_STAFF_ROLES)[number];
 export type VocationalDirectorStaffRole = (typeof VOCATIONAL_DIRECTOR_STAFF_ROLES)[number];
@@ -45,14 +50,14 @@ export function isDirectorVisibleStaffRole(
   return directorVisibleStaffRoles(directorRole).includes(staff);
 }
 
-/** Directors are view-only for casework mutations. */
+/** Directors may mutate scoped casework (division-aware path allow-lists still apply). */
 export function directorCanMutateCasework(role: string | null | undefined): boolean {
-  if (isDirectorRole(role)) return false;
+  if (isDirectorRole(role)) return true;
   if (isReadOnlyStaffRole(role)) return false;
   return true;
 }
 
-/** Admin-only areas directors must never enter. */
+/** Admin-only areas directors must never enter (GET or mutate). */
 export const DIRECTOR_BLOCKED_PATH_PREFIXES = [
   "/dashboard/super-admin",
   "/dashboard/admin",
@@ -71,7 +76,9 @@ export const DIRECTOR_BLOCKED_PATH_PREFIXES = [
   "/dashboard/wrt",
   "/api/admin",
   "/api/super-admin",
-  "/api/portal",
+  "/api/portal/users",
+  "/api/portal/staff-role",
+  "/api/portal/logs",
   "/api/ijp-billing",
   "/api/exports",
 ] as const;
@@ -109,10 +116,74 @@ export const DIRECTOR_ALLOWED_PATH_PREFIXES = [
   "/api/es",
   "/api/clients",
   "/api/billable-hours",
+  "/api/hospitality/client-es",
+  "/api/portal/assignments",
   "/api/auth",
   "/api/preview",
   "/api/health",
 ] as const;
+
+/**
+ * Division-aware mutating paths. Middleware allows non-GET only when the path
+ * matches this list (plus auth/session). Accounts-only Pre-ETS and admin APIs
+ * stay blocked via DIRECTOR_BLOCKED + role gates inside those routes.
+ */
+export const VOCATIONAL_DIRECTOR_MUTATION_PATH_PREFIXES = [
+  "/api/clients",
+  "/api/es",
+  "/api/messages",
+  "/api/billable-hours",
+  "/api/hospitality/client-es",
+  "/api/portal/assignments",
+  "/api/profile",
+  "/api/staff-pto",
+  "/api/feedback",
+  "/api/notifications",
+  "/api/team-moments",
+  "/api/team-directory",
+] as const;
+
+export const TRANSITION_DIRECTOR_MUTATION_PATH_PREFIXES = [
+  "/api/clients",
+  "/api/es",
+  "/api/messages",
+  "/api/billable-hours",
+  "/api/hospitality/client-es",
+  "/api/portal/assignments",
+  "/api/pre-ets",
+  "/api/pre-ets-access",
+  "/api/profile",
+  "/api/staff-pto",
+  "/api/feedback",
+  "/api/notifications",
+  "/api/team-moments",
+  "/api/team-directory",
+] as const;
+
+export function directorMutationPathPrefixes(
+  role: string | null | undefined
+): readonly string[] {
+  if (isVocationalDirectorRole(role)) return VOCATIONAL_DIRECTOR_MUTATION_PATH_PREFIXES;
+  if (isTransitionDirectorRole(role)) return TRANSITION_DIRECTOR_MUTATION_PATH_PREFIXES;
+  return [];
+}
+
+export function isDirectorMutationAllowedPath(
+  pathname: string,
+  role: string | null | undefined
+): boolean {
+  if (!isDirectorRole(role)) return true;
+  if (isDirectorBlockedStaffPath(pathname)) return false;
+  if (
+    isVocationalDirectorRole(role) &&
+    (pathname.startsWith("/dashboard/pre-ets") || pathname.startsWith("/api/pre-ets"))
+  ) {
+    return false;
+  }
+  return directorMutationPathPrefixes(role).some(
+    (p) => pathname === p || pathname.startsWith(`${p}/`)
+  );
+}
 
 export function isDirectorAllowedStaffPath(
   pathname: string,
@@ -154,4 +225,21 @@ export function readOnlyMutationAllowedPath(pathname: string): boolean {
     pathname.startsWith("/api/preview/handoff") ||
     pathname === "/api/health"
   );
+}
+
+/**
+ * Whether a director may edit this client's casework (app-layer; works without SQL migration).
+ * Vocational: all clients. Transition: assignee or supervisor_user_id in role scope.
+ */
+export function directorMayEditClientCasework(opts: {
+  directorRole: string | null | undefined;
+  assigneeRoles: Array<string | null | undefined>;
+  supervisorRole?: string | null | undefined;
+}): boolean {
+  if (isVocationalDirectorRole(opts.directorRole)) return true;
+  if (!isTransitionDirectorRole(opts.directorRole)) return false;
+  if (opts.assigneeRoles.some((r) => isDirectorVisibleStaffRole(opts.directorRole, r))) {
+    return true;
+  }
+  return isDirectorVisibleStaffRole(opts.directorRole, opts.supervisorRole);
 }
