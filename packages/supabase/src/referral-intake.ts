@@ -1,5 +1,9 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { isTerminalStageTitle } from "./client-archive";
+import {
+  isArchivedClient,
+  isPendingArchive,
+  isTerminalStageTitle,
+} from "./client-archive";
 import { insertRosterClientRecord } from "./client-roster-insert";
 import {
   findExactNormalizedCounselor,
@@ -37,6 +41,7 @@ import {
   parseAuthorizationEndDate,
   parseAuthorizedHours,
 } from "./referral-authorization-fields";
+import { insertClientAuthorization } from "./client-authorizations";
 import { isMissingSchemaError } from "./schema-fallback";
 import {
   loadActiveAdminTierUserEmails,
@@ -552,57 +557,120 @@ function parseAddress(address: string | undefined): {
   return { line1: raw, city: null, state, zip };
 }
 
+export type PossibleDuplicateMatchField =
+  | "email"
+  | "name"
+  | "date_of_birth"
+  | "counselor"
+  | "office";
+
+export type PossibleDuplicateClient = {
+  id: string;
+  full_name: string | null;
+  contact_email: string | null;
+  archived_at?: string | null;
+  counselor_id?: string | null;
+  office_id?: string | null;
+  /** Fields that matched this candidate (for queue UI). */
+  matchedFields: PossibleDuplicateMatchField[];
+};
+
+function mergeDuplicateMatch(
+  results: PossibleDuplicateClient[],
+  row: {
+    id: string;
+    full_name?: string | null;
+    contact_email?: string | null;
+    archived_at?: string | null;
+    counselor_id?: string | null;
+    office_id?: string | null;
+  },
+  fields: PossibleDuplicateMatchField[]
+): void {
+  const existing = results.find((r) => r.id === row.id);
+  if (existing) {
+    for (const f of fields) {
+      if (!existing.matchedFields.includes(f)) existing.matchedFields.push(f);
+    }
+    return;
+  }
+  results.push({
+    id: row.id,
+    full_name: row.full_name ?? null,
+    contact_email: row.contact_email ?? null,
+    archived_at: row.archived_at ?? null,
+    counselor_id: row.counselor_id ?? null,
+    office_id: row.office_id ?? null,
+    matchedFields: [...fields],
+  });
+}
+
+/**
+ * Possible duplicates for referral intake.
+ * Strong matches: email, or name + DOB.
+ * When DOB is missing: name + same counselor or same office (referral source) as a possible match.
+ */
 export async function findPossibleDuplicateClients(
   admin: SupabaseClient,
-  opts: { fullName: string; dateOfBirth?: string | null; contactEmail?: string | null }
-): Promise<
-  Array<{
-    id: string;
-    full_name: string | null;
-    contact_email: string | null;
-    archived_at?: string | null;
-  }>
-> {
-  const results: Array<{
-    id: string;
-    full_name: string | null;
-    contact_email: string | null;
-    archived_at?: string | null;
-  }> = [];
+  opts: {
+    fullName: string;
+    dateOfBirth?: string | null;
+    contactEmail?: string | null;
+    counselorId?: string | null;
+    officeId?: string | null;
+  }
+): Promise<PossibleDuplicateClient[]> {
+  const results: PossibleDuplicateClient[] = [];
   const email = (opts.contactEmail ?? "").trim().toLowerCase();
+  const selectCols =
+    "id, full_name, contact_email, archived_at, counselor_id, office_id, date_of_birth";
   if (email) {
     const emailQuery = await admin
       .from("clients")
-      .select("id, full_name, contact_email, archived_at")
+      .select(selectCols)
       .ilike("contact_email", email)
       .neq("intake_status", "discarded")
       .limit(5);
-    const emailRows = emailQuery.error?.message.includes("archived_at")
+    const emailRows = emailQuery.error
       ? (
           await admin
             .from("clients")
-            .select("id, full_name, contact_email")
+            .select("id, full_name, contact_email, archived_at")
             .ilike("contact_email", email)
             .neq("intake_status", "discarded")
             .limit(5)
         ).data
       : emailQuery.data;
-    for (const row of emailRows ?? []) results.push(row as (typeof results)[number]);
+    for (const row of emailRows ?? []) {
+      mergeDuplicateMatch(
+        results,
+        row as {
+          id: string;
+          full_name?: string | null;
+          contact_email?: string | null;
+          archived_at?: string | null;
+          counselor_id?: string | null;
+          office_id?: string | null;
+        },
+        ["email"]
+      );
+    }
   }
   const name = opts.fullName.trim();
   const dob = (opts.dateOfBirth ?? "").trim();
+  const nameLower = name.toLowerCase();
   if (name && dob) {
     const dobQuery = await admin
       .from("clients")
-      .select("id, full_name, contact_email, date_of_birth, archived_at")
+      .select(selectCols)
       .eq("date_of_birth", dob)
       .neq("intake_status", "discarded")
       .limit(20);
-    const dobRows = dobQuery.error?.message.includes("archived_at")
+    const dobRows = dobQuery.error
       ? (
           await admin
             .from("clients")
-            .select("id, full_name, contact_email, date_of_birth")
+            .select("id, full_name, contact_email, date_of_birth, archived_at")
             .eq("date_of_birth", dob)
             .neq("intake_status", "discarded")
             .limit(20)
@@ -610,13 +678,68 @@ export async function findPossibleDuplicateClients(
       : dobQuery.data;
     for (const row of dobRows ?? []) {
       const n = ((row as { full_name?: string }).full_name ?? "").trim().toLowerCase();
-      if (n && n === name.toLowerCase() && !results.some((r) => r.id === row.id)) {
-        results.push({
-          id: row.id as string,
-          full_name: (row as { full_name?: string }).full_name ?? null,
-          contact_email: (row as { contact_email?: string }).contact_email ?? null,
-          archived_at: (row as { archived_at?: string | null }).archived_at ?? null,
-        });
+      if (n && n === nameLower) {
+        mergeDuplicateMatch(
+          results,
+          row as {
+            id: string;
+            full_name?: string | null;
+            contact_email?: string | null;
+            archived_at?: string | null;
+            counselor_id?: string | null;
+            office_id?: string | null;
+          },
+          ["name", "date_of_birth"]
+        );
+      }
+    }
+  } else if (name && !dob) {
+    // Soft possible match: same name + same counselor or office when DOB is unknown.
+    const counselorId = (opts.counselorId ?? "").trim();
+    const officeId = (opts.officeId ?? "").trim();
+    if (counselorId || officeId) {
+      let softQuery = admin
+        .from("clients")
+        .select(selectCols)
+        .neq("intake_status", "discarded")
+        .limit(40);
+      if (counselorId && officeId) {
+        softQuery = softQuery.or(`counselor_id.eq.${counselorId},office_id.eq.${officeId}`);
+      } else if (counselorId) {
+        softQuery = softQuery.eq("counselor_id", counselorId);
+      } else {
+        softQuery = softQuery.eq("office_id", officeId);
+      }
+      const { data: softRows, error: softErr } = await softQuery;
+      if (!softErr) {
+        for (const row of softRows ?? []) {
+          const n = ((row as { full_name?: string }).full_name ?? "").trim().toLowerCase();
+          if (!n || n !== nameLower) continue;
+          const fields: PossibleDuplicateMatchField[] = ["name"];
+          if (
+            counselorId &&
+            (row as { counselor_id?: string | null }).counselor_id === counselorId
+          ) {
+            fields.push("counselor");
+          }
+          if (officeId && (row as { office_id?: string | null }).office_id === officeId) {
+            fields.push("office");
+          }
+          if (fields.length >= 2) {
+            mergeDuplicateMatch(
+              results,
+              row as {
+                id: string;
+                full_name?: string | null;
+                contact_email?: string | null;
+                archived_at?: string | null;
+                counselor_id?: string | null;
+                office_id?: string | null;
+              },
+              fields
+            );
+          }
+        }
       }
     }
   }
@@ -740,6 +863,8 @@ export async function createPublicReferral(
     fullName: clientName,
     dateOfBirth: payload.dob,
     contactEmail: payload.clientEmail,
+    counselorId: counselor.counselorId,
+    officeId,
   });
 
   const created = await insertRosterClientRecord(admin, {
@@ -1799,6 +1924,114 @@ export async function restoreReferralFromDiscarded(
   });
 
   return { ok: true, intakeStatus: target };
+}
+
+/**
+ * Discard a duplicate referral queue row after adding authorization to an existing
+ * (non-archived) client. Links prior_client_id to the kept enrollment when possible.
+ * Never reactivates or unarchives the existing client.
+ */
+export async function addAuthorizationToExistingClientFromReferral(
+  admin: SupabaseClient,
+  opts: {
+    referralClientId: string;
+    existingClientId: string;
+    actorUserId: string;
+    authorizationNumber?: string | null;
+    serviceId: string;
+    startDate: string;
+    endDate?: string | null;
+    authorizedHours?: number | null;
+    notes?: string | null;
+  }
+): Promise<{ ok: true; authorizationId: string } | { error: string }> {
+  if (opts.referralClientId === opts.existingClientId) {
+    return { error: "Choose a different existing client." };
+  }
+
+  const { data: existing } = await admin
+    .from("clients")
+    .select("id, archived_at, intake_status, is_demo, current_service_id")
+    .eq("id", opts.existingClientId)
+    .maybeSingle();
+  if (!existing) return { error: "Existing client not found." };
+  if (isArchivedClient(existing.archived_at as string | null) || isPendingArchive(existing.archived_at as string | null)) {
+    return {
+      error:
+        "That client is archived or closing. Use Begin New Service instead of adding authorization here.",
+    };
+  }
+  if ((existing.intake_status as string | null)?.toLowerCase() === "discarded") {
+    return { error: "That client enrollment is discarded." };
+  }
+  if (existing.is_demo === true) {
+    return { error: "Cannot merge a referral into a demo client." };
+  }
+
+  const { data: referral } = await admin
+    .from("clients")
+    .select("id, intake_status, archived_at")
+    .eq("id", opts.referralClientId)
+    .maybeSingle();
+  if (!referral) return { error: "Referral not found." };
+  const referralStatus = normalizedClientIntakeStatus(referral.intake_status as string | null);
+  if (referralStatus === "discarded") {
+    return { error: "This referral is already discarded." };
+  }
+  if ((referral.archived_at as string | null)?.trim()) {
+    return { error: "Archived referrals cannot be merged this way." };
+  }
+
+  const inserted = await insertClientAuthorization(admin, {
+    clientId: opts.existingClientId,
+    authorizationNumber: opts.authorizationNumber,
+    serviceId: opts.serviceId,
+    startDate: opts.startDate,
+    endDate: opts.endDate,
+    authorizedHours: opts.authorizedHours,
+    notes: opts.notes,
+    createdBy: opts.actorUserId,
+  });
+  if ("error" in inserted) {
+    return { error: inserted.error };
+  }
+
+  const nowIso = new Date().toISOString();
+  const discardUpdate: Record<string, unknown> = {
+    intake_status: "discarded",
+    intake_status_changed_at: nowIso,
+    last_activity_at: nowIso,
+    prior_client_id: opts.existingClientId,
+  };
+  const { error: discardErr } = await admin
+    .from("clients")
+    .update(discardUpdate)
+    .eq("id", opts.referralClientId);
+  if (discardErr?.message.includes("prior_client_id")) {
+    delete discardUpdate.prior_client_id;
+    const { error: retryErr } = await admin
+      .from("clients")
+      .update(discardUpdate)
+      .eq("id", opts.referralClientId);
+    if (retryErr) return { error: retryErr.message };
+  } else if (discardErr) {
+    return { error: discardErr.message };
+  }
+
+  await admin.from("client_intake_events").insert({
+    client_id: opts.referralClientId,
+    actor_user_id: opts.actorUserId,
+    event_type: "discarded",
+    from_value: referralStatus,
+    to_value: "discarded",
+    metadata: {
+      reason: "merged_duplicate",
+      existingClientId: opts.existingClientId,
+      authorizationId: inserted.id,
+    },
+  });
+
+  return { ok: true, authorizationId: inserted.id };
 }
 
 export type ReferralClientInfoUpdate = {

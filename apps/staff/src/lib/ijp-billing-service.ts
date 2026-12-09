@@ -133,13 +133,40 @@ function formatInvoiceDateLabel(isoDate: string): string {
   });
 }
 
-export async function loadClientAuthNumber(admin: SupabaseClient, clientId: string): Promise<string> {
+export async function loadClientAuthNumber(
+  admin: SupabaseClient,
+  clientId: string,
+  opts?: { serviceMonth?: string | null }
+): Promise<string> {
   const { data } = await admin
     .from("clients")
     .select("authorization_number, full_name, contact_email, id")
     .eq("id", clientId)
     .maybeSingle();
-  return ((data?.authorization_number as string) ?? "").trim();
+  const clientAuth = ((data?.authorization_number as string) ?? "").trim();
+
+  const { loadClientAuthorizations, resolveAuthorizationNumberForReport } = await import(
+    "@wayfinder/supabase/client-authorizations"
+  );
+  let episodeAuth: string | null = null;
+  try {
+    const { data: episode } = await admin
+      .from("service_episodes")
+      .select("authorization_number")
+      .eq("client_id", clientId)
+      .maybeSingle();
+    episodeAuth = (episode?.authorization_number as string | null) ?? null;
+  } catch {
+    episodeAuth = null;
+  }
+
+  const historyRows = await loadClientAuthorizations(admin, clientId).catch(() => []);
+  return resolveAuthorizationNumberForReport({
+    historyRows,
+    serviceMonth: opts?.serviceMonth ?? null,
+    episodeAuthorizationNumber: episodeAuth,
+    clientAuthorizationNumber: clientAuth,
+  });
 }
 
 export type IjpInvoiceLineSyncResult = {
@@ -268,7 +295,9 @@ export async function syncIjpInvoiceLineItemsFromBillable(
   }
 ): Promise<IjpInvoiceLineSyncResult> {
   const monthStart = serviceMonthStartFromYmd(opts.serviceMonth);
-  const authNumber = await loadClientAuthNumber(admin, opts.clientId);
+  const authNumber = await loadClientAuthNumber(admin, opts.clientId, {
+    serviceMonth: monthStart,
+  });
   const esNameByUserId = await loadEsNameMapForClientMonth(
     admin,
     opts.clientId,
@@ -662,7 +691,9 @@ export async function previewIjpAttestationPdf(
     isTest?: boolean;
   }
 ): Promise<Uint8Array> {
-  const authNumber = await loadClientAuthNumber(admin, opts.clientId);
+  const authNumber = await loadClientAuthNumber(admin, opts.clientId, {
+    serviceMonth: opts.serviceMonth,
+  });
   const { data: invoice } = await admin
     .from("ijp_billing_invoices")
     .select("provider_invoice_number, invoice_date")
@@ -839,7 +870,9 @@ export async function saveIjpAttestation(
     throw new Error("Attestation Drive folder is not configured.");
   }
 
-  const authNumber = await loadClientAuthNumber(admin, opts.clientId);
+  const authNumber = await loadClientAuthNumber(admin, opts.clientId, {
+    serviceMonth: opts.serviceMonth,
+  });
   const name = await resolveIjpClientDisplayName(admin, opts.clientId);
 
   const { data: invoice } = await admin

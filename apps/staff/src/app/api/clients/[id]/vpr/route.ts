@@ -17,6 +17,10 @@ import {
   submitVocationalProgressReport,
 } from "@/lib/vpr-submit";
 import {
+  loadClientAuthorizations,
+  resolveAuthorizationNumberForReport,
+} from "@wayfinder/supabase/client-authorizations";
+import {
   respondWithLoggedError,
   USER_FACING_AUTH_REQUIRED,
   USER_FACING_FORBIDDEN,
@@ -212,6 +216,26 @@ async function finishSubmit(input: {
     return NextResponse.json({ error: "A Joshua Tree email is required to file reports." }, { status: 403 });
   }
 
+  const [{ data: clientAuthRow }, { data: episodeRow }, historyRows] = await Promise.all([
+    input.admin
+      .from("clients")
+      .select("authorization_number")
+      .eq("id", input.clientId)
+      .maybeSingle(),
+    input.admin
+      .from("service_episodes")
+      .select("authorization_number")
+      .eq("client_id", input.clientId)
+      .maybeSingle(),
+    loadClientAuthorizations(input.admin, input.clientId).catch(() => []),
+  ]);
+  const authorizationNumber = resolveAuthorizationNumberForReport({
+    historyRows,
+    serviceDateYmd: input.date,
+    episodeAuthorizationNumber: (episodeRow?.authorization_number as string | null) ?? null,
+    clientAuthorizationNumber: (clientAuthRow?.authorization_number as string | null) ?? null,
+  });
+
   const result = await submitVocationalProgressReport(input.admin, {
     reportData: {
       Date: input.date,
@@ -220,6 +244,7 @@ async function finishSubmit(input: {
       EmploymentSpecialistName: esName,
       Notes: input.notes,
       BillableHours: input.billableHours || "0.00",
+      AuthorizationNumber: authorizationNumber || "",
     },
     wayfinderClientId: input.clientId,
     reportingState,

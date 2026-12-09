@@ -91,6 +91,7 @@ import { canAccessIjpClientSignature } from "@/lib/ijp-field-access";
 import { loadIjpSignatureUiStatus } from "@/lib/ijp-attestation-status";
 import { ServiceEpisodeBadges } from "@/components/service-episode-badges";
 import { VocationalServiceRenderedExportPanel } from "@/components/vocational-service-rendered-export-panel";
+import { loadEarlierEnrollmentNotesBlocks } from "@/lib/earlier-enrollment-notes";
 import { loadClientEpisodeContext } from "@/lib/client-episode-data";
 import { resolveTimesheetPriorClientViewAccess } from "@/lib/timesheet-client-access";
 import { monthLabelFromKey } from "@/lib/es-time-data";
@@ -462,51 +463,35 @@ export default async function EsClientDetailPage({ params, searchParams }: PageP
     logged_by: row.logged_by,
   }));
 
-  const showPriorHistory =
-    isFieldSpecialistRole(role) || isSupervisorRole(role) || isAdminTierRole(role);
-  let priorFeed: ReturnType<typeof buildClientActivityFeed> | null = null;
-  let priorEnrollmentName: string | null = null;
-  if (showPriorHistory && client.prior_client_id) {
-    const prior = await loadClientDetailRow(admin, client.prior_client_id);
-    if (prior) {
-      priorEnrollmentName =
-        prior.full_name?.trim() ||
-        prior.contact_email ||
-        "Previous enrollment";
-      const priorFks = buildClientActivityFkIds(prior);
-      const [priorLogs, { data: priorStages }, { data: priorApps }] = await Promise.all([
-        listContactLogsForClientIds(admin, priorFks, { orderAscending: true }).catch(() => []),
-        admin
-          .from("client_stage_events")
-          .select("id, created_at, milestone_id, service_milestones(title)")
-          .in("client_id", priorFks)
-          .order("created_at", { ascending: true }),
-        admin
-          .from("applications")
-          .select(
-            "id, status, status_other_reason, company_name, notes, created_at, employer_id, employers(name)"
-          )
-          .in("client_id", priorFks)
-          .order("created_at", { ascending: true }),
-      ]);
-      priorFeed = buildClientActivityFeed({
-        logs: priorLogs.map((row) => ({
-          id: row.id,
-          created_at: row.created_at,
-          public_outcome: row.public_outcome ?? row.outcome,
-          notes: row.notes,
-          logged_by: row.logged_by,
-        })) as Parameters<typeof buildClientActivityFeed>[0]["logs"],
-        stageEvents: (priorStages ?? []) as Parameters<
-          typeof buildClientActivityFeed
-        >[0]["stageEvents"],
-        applications: (priorApps ?? []) as Parameters<
-          typeof buildClientActivityFeed
-        >[0]["applications"],
-        meetings: [],
-      });
+  const { data: enrollmentMeta } = await admin
+    .from("clients")
+    .select("id, full_name, contact_email, user_id, profile_id, participant_id, prior_client_id, intake_status, is_demo, archived_at, created_at")
+    .eq("id", client.id as string)
+    .maybeSingle();
+  const earlierEnrollmentBlocks = await loadEarlierEnrollmentNotesBlocks(
+    admin,
+    (enrollmentMeta as {
+      id: string;
+      full_name?: string | null;
+      contact_email?: string | null;
+      user_id?: string | null;
+      profile_id?: string | null;
+      participant_id?: string | null;
+      prior_client_id?: string | null;
+      intake_status?: string | null;
+      is_demo?: boolean | null;
+      archived_at?: string | null;
+      created_at?: string | null;
+    } | null) ?? {
+      id: client.id as string,
+      prior_client_id: client.prior_client_id ?? null,
+      user_id: client.user_id,
+      profile_id: client.profile_id,
+      full_name: client.full_name,
+      contact_email: client.contact_email,
+      created_at: client.created_at ?? null,
     }
-  }
+  );
 
   const feed = buildClientActivityFeed({
     logs: normalizedLogs as Parameters<typeof buildClientActivityFeed>[0]["logs"],
@@ -833,14 +818,20 @@ export default async function EsClientDetailPage({ params, searchParams }: PageP
             <ClientAuthorizationsPanel
               clientId={client.id as string}
               defaultServiceId={(client.current_service_id as string | null) ?? null}
-              serviceOptions={(authServiceOptions ?? []).map((s) => ({
-                id: s.id as string,
-                name: s.name as string,
-              }))}
+              serviceOptions={(authServiceOptions ?? [])
+                .filter((s) =>
+                  !(client.current_service_id as string | null) ||
+                  s.id === (client.current_service_id as string)
+                )
+                .map((s) => ({
+                  id: s.id as string,
+                  name: s.name as string,
+                }))}
               initialAuthorizations={authorizationList}
               canWrite={canAddAuthorization}
               canManageCompletion={canManageAuthCompletion}
               canCorrectEndDate={canCorrectAuthEndDate}
+              showBeginNewServiceHint={archiveLocksCasework}
             />
           </>
         ) : null}
@@ -980,24 +971,33 @@ export default async function EsClientDetailPage({ params, searchParams }: PageP
           currentUserId={session.effectiveUserId}
           allowCorrection={!readOnly}
         />
-        {showPriorHistory && client.prior_client_id && priorEnrollmentName ? (
-          <div className="mt-8 rounded-xl border border-neutral-200 bg-neutral-50 p-4">
-            <h3 className="text-base font-semibold text-brand-black">Previous enrollment</h3>
-            <p className="mt-1 text-sm text-brand-black/70">
-              Linked history from a closed case ({priorEnrollmentName}). Visible to Employment
-              Specialists, supervisors, and admins only — not part of this new referral.
+        {earlierEnrollmentBlocks.length > 0 ? (
+          <details className="mt-8 rounded-xl border border-neutral-200 bg-neutral-50 p-4 open:pb-4">
+            <summary className="cursor-pointer list-none text-base font-semibold text-brand-black marker:content-none [&::-webkit-details-marker]:hidden">
+              Earlier enrollment notes
+              <span className="ml-2 text-sm font-normal text-brand-black/60">
+                ({earlierEnrollmentBlocks.length} prior
+                {earlierEnrollmentBlocks.length === 1 ? "" : "s"} · read-only)
+              </span>
+            </summary>
+            <p className="mt-2 text-sm text-brand-black/70">
+              Contact notes from earlier enrollments for this person. Visible to anyone who can view
+              this client. Read-only — does not open write access to the old record or unarchive it.
             </p>
-            {priorFeed && priorFeed.length > 0 ? (
-              <StaffClientActivityTimeline
-                feed={priorFeed}
-                clientId={client.prior_client_id}
-                currentUserId={session.effectiveUserId}
-                allowCorrection={false}
-              />
-            ) : (
-              <p className="mt-3 text-sm text-brand-black/60">No prior notes or applications found.</p>
-            )}
-          </div>
+            <div className="mt-4 space-y-6">
+              {earlierEnrollmentBlocks.map((block) => (
+                <div key={block.clientId}>
+                  <h4 className="text-sm font-semibold text-brand-black/80">{block.label}</h4>
+                  <StaffClientActivityTimeline
+                    feed={block.feed}
+                    clientId={block.clientId}
+                    currentUserId={session.effectiveUserId}
+                    allowCorrection={false}
+                  />
+                </div>
+              ))}
+            </div>
+          </details>
         ) : null}
       </section>
     </main>

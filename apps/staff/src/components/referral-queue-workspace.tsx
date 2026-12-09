@@ -37,7 +37,10 @@ type ReferralRow = {
     full_name: string | null;
     archived_at?: string | null;
     priorOutcomeLabel?: string | null;
+    matchedFields?: string[];
+    current_service_id?: string | null;
   }>;
+  current_service_id?: string | null;
 };
 
 type TimeFilter = "all" | "48h" | "7d" | "30d" | "90d" | "ytd";
@@ -200,6 +203,18 @@ export function ReferralQueueWorkspace() {
   const [canAssignFieldSpecialist, setCanAssignFieldSpecialist] = useState(false);
   const [assigneeById, setAssigneeById] = useState<Record<string, string>>({});
   const [beginNewServicePriorId, setBeginNewServicePriorId] = useState<string | null>(null);
+  const [canAddAuthorizationToExisting, setCanAddAuthorizationToExisting] = useState(false);
+  const [addAuthTarget, setAddAuthTarget] = useState<{
+    referralId: string;
+    existingClientId: string;
+    existingName: string;
+    serviceId: string;
+  } | null>(null);
+  const [addAuthNumber, setAddAuthNumber] = useState("");
+  const [addAuthStart, setAddAuthStart] = useState("");
+  const [addAuthEnd, setAddAuthEnd] = useState("");
+  const [addAuthHours, setAddAuthHours] = useState("");
+  const [addAuthBusy, setAddAuthBusy] = useState(false);
 
   const [searchForApi, setSearchForApi] = useState("");
   const [priorMatches, setPriorMatches] = useState<PriorEnrollmentMatch[]>([]);
@@ -234,12 +249,14 @@ export function ReferralQueueWorkspace() {
         error?: string;
         directReferralAssignEnabled?: boolean;
         canAssignFieldSpecialist?: boolean;
+        canAddAuthorizationToExisting?: boolean;
       };
       if (!res.ok) throw new Error(data.error || "Failed to load");
       const list = data.clients ?? [];
       setClients(list);
       setDirectReferralAssignEnabled(data.directReferralAssignEnabled === true);
       setCanAssignFieldSpecialist(data.canAssignFieldSpecialist === true);
+      setCanAddAuthorizationToExisting(data.canAddAuthorizationToExisting === true);
       setAssigneeById((prev) => {
         const next = { ...prev };
         for (const c of list) {
@@ -490,6 +507,44 @@ export function ReferralQueueWorkspace() {
     }
   }
 
+  async function submitAddAuthToExisting() {
+    if (!addAuthTarget) return;
+    if (!addAuthTarget.serviceId) {
+      setError("Existing client is missing a current service — cannot renew here.");
+      return;
+    }
+    if (!addAuthStart.trim()) {
+      setError("Start date is required.");
+      return;
+    }
+    setAddAuthBusy(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/referrals", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          clientId: addAuthTarget.referralId,
+          action: "add_authorization_to_existing",
+          existingClientId: addAuthTarget.existingClientId,
+          serviceId: addAuthTarget.serviceId,
+          authorizationNumber: addAuthNumber,
+          startDate: addAuthStart,
+          endDate: addAuthEnd,
+          authorizedHours: addAuthHours,
+        }),
+      });
+      const data = (await res.json()) as { error?: string };
+      if (!res.ok) throw new Error(data.error || "Could not add authorization");
+      setAddAuthTarget(null);
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not add authorization");
+    } finally {
+      setAddAuthBusy(false);
+    }
+  }
+
   const listExportHref =
     filteredClients.length > 0
       ? `/api/exports/referrals/pdf?ids=${filteredClients.map((c) => c.id).join(",")}`
@@ -593,6 +648,83 @@ export function ReferralQueueWorkspace() {
         onClose={() => setBeginNewServicePriorId(null)}
         onCreated={() => void load()}
       />
+
+      {addAuthTarget ? (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+          <div className="w-full max-w-lg rounded-xl border border-neutral-200 bg-white p-5 shadow-lg">
+            <h3 className="text-lg font-semibold text-brand-black">
+              Add authorization to existing client
+            </h3>
+            <p className="mt-2 text-sm text-brand-black/70">
+              Renews authorization on{" "}
+              <span className="font-medium">{addAuthTarget.existingName}</span>. This referral row
+              will be discarded as a merged duplicate so no second client stays active.
+            </p>
+            <div className="mt-4 grid gap-3 sm:grid-cols-2">
+              <label className="block text-sm sm:col-span-2">
+                <span className="font-medium">Authorization number</span>
+                <input
+                  className="mt-1 w-full rounded-lg border border-neutral-200 px-3 py-2"
+                  value={addAuthNumber}
+                  onChange={(e) => setAddAuthNumber(e.target.value)}
+                  disabled={addAuthBusy}
+                />
+              </label>
+              <label className="block text-sm">
+                <span className="font-medium">Start date</span>
+                <input
+                  type="date"
+                  required
+                  className="mt-1 w-full rounded-lg border border-neutral-200 px-3 py-2"
+                  value={addAuthStart}
+                  onChange={(e) => setAddAuthStart(e.target.value)}
+                  disabled={addAuthBusy}
+                />
+              </label>
+              <label className="block text-sm">
+                <span className="font-medium">End date</span>
+                <input
+                  type="date"
+                  className="mt-1 w-full rounded-lg border border-neutral-200 px-3 py-2"
+                  value={addAuthEnd}
+                  onChange={(e) => setAddAuthEnd(e.target.value)}
+                  disabled={addAuthBusy}
+                />
+              </label>
+              <label className="block text-sm sm:col-span-2">
+                <span className="font-medium">Authorized hours</span>
+                <input
+                  type="number"
+                  min={0}
+                  step="any"
+                  className="mt-1 w-full rounded-lg border border-neutral-200 px-3 py-2"
+                  value={addAuthHours}
+                  onChange={(e) => setAddAuthHours(e.target.value)}
+                  disabled={addAuthBusy}
+                />
+              </label>
+            </div>
+            <div className="mt-4 flex flex-wrap justify-end gap-2">
+              <button
+                type="button"
+                disabled={addAuthBusy}
+                className="rounded-lg border border-neutral-200 px-3 py-1.5 text-sm font-medium hover:bg-neutral-50 disabled:opacity-50"
+                onClick={() => setAddAuthTarget(null)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={addAuthBusy}
+                className="rounded-lg bg-brand-green px-3 py-1.5 text-sm font-semibold text-white hover:bg-brand-green/90 disabled:opacity-50"
+                onClick={() => void submitAddAuthToExisting()}
+              >
+                {addAuthBusy ? "Saving…" : "Save authorization & discard referral"}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
 
       <div className="rounded-xl border border-neutral-200 bg-white p-4">
         <div className="flex flex-wrap items-end justify-between gap-3">
@@ -767,15 +899,26 @@ export function ReferralQueueWorkspace() {
                       const linked = c.prior_client_id === d.id;
                       const closed = Boolean(d.archived_at);
                       const priorLabel = d.priorOutcomeLabel?.trim();
+                      const matched =
+                        (d.matchedFields ?? [])
+                          .map((f) =>
+                            f === "date_of_birth"
+                              ? "DOB"
+                              : f === "office"
+                                ? "office/referral source"
+                                : f
+                          )
+                          .join(", ") || null;
                       return (
                         <li key={d.id} className="flex flex-wrap items-center gap-2">
                           <span>
                             {d.full_name || d.id}
+                            {matched ? ` — matched on ${matched}` : ""}
                             {closed
                               ? priorLabel
                                 ? ` (${priorLabel})`
                                 : " (prior enrollment closed)"
-                              : ""}
+                              : " (active enrollment)"}
                             {linked ? " — linked as previous enrollment" : ""}
                           </span>
                           {closed ? (
@@ -800,6 +943,28 @@ export function ReferralQueueWorkspace() {
                                 {linked ? "Clear link" : "Link previous enrollment"}
                               </button>
                             </>
+                          ) : canAddAuthorizationToExisting ? (
+                            <button
+                              type="button"
+                              className="rounded border border-brand-green/40 bg-white px-2 py-0.5 text-xs font-medium text-brand-green hover:bg-brand-green/10"
+                              onClick={() => {
+                                setAddAuthTarget({
+                                  referralId: c.id,
+                                  existingClientId: d.id,
+                                  existingName: d.full_name || d.id,
+                                  serviceId:
+                                    (d as { current_service_id?: string | null }).current_service_id ||
+                                    c.current_service_id ||
+                                    "",
+                                });
+                                setAddAuthNumber(authById[c.id] ?? c.authorization_number ?? "");
+                                setAddAuthStart("");
+                                setAddAuthEnd(authorizationEndDateById[c.id] ?? "");
+                                setAddAuthHours(authorizedHoursById[c.id] ?? "");
+                              }}
+                            >
+                              Add authorization to existing client
+                            </button>
                           ) : null}
                         </li>
                       );

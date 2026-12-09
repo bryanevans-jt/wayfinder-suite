@@ -17,6 +17,10 @@ import {
   vocationalServiceRenderedCsv,
   type VocationalServiceRenderedLine,
 } from "@/lib/vocational-service-rendered-pdf";
+import {
+  loadClientAuthorizations,
+  resolveAuthorizationNumberForReport,
+} from "@wayfinder/supabase/client-authorizations";
 import path from "node:path";
 import { NextResponse } from "next/server";
 
@@ -89,9 +93,17 @@ export async function GET(request: Request) {
 
   const { data: client } = await admin
     .from("clients")
-    .select("counselor_id, full_name")
+    .select("counselor_id, full_name, authorization_number")
     .eq("id", clientId)
     .maybeSingle();
+
+  const historyRows = await loadClientAuthorizations(admin, clientId).catch(() => []);
+  const authorizationNumber = resolveAuthorizationNumberForReport({
+    historyRows,
+    serviceDateYmd: from,
+    episodeAuthorizationNumber: (episode.authorization_number as string | null) ?? null,
+    clientAuthorizationNumber: (client?.authorization_number as string | null) ?? null,
+  });
 
   const clientNames = await loadClientDisplayNameById(admin, [clientId]);
   const esIds = [...new Set((entries ?? []).map((e) => e.es_user_id as string))];
@@ -136,11 +148,13 @@ export async function GET(request: Request) {
 
   const totalHours = lines.reduce((s, l) => s + l.hours, 0);
 
+  const authForFile = authorizationNumber || "pending";
   const payload = {
     serviceName,
     clientName: clientNames.get(clientId) ?? "Client",
     esName,
     counselorName,
+    authorizationNumber: authorizationNumber || null,
     periodStart: from,
     periodEnd: to,
     totalHours,
@@ -153,7 +167,7 @@ export async function GET(request: Request) {
     return new NextResponse(csv, {
       headers: {
         "Content-Type": "text/csv; charset=utf-8",
-        "Content-Disposition": `attachment; filename="vocational-service-rendered-${episode.authorization_number}-${from}-${to}.csv"`,
+        "Content-Disposition": `attachment; filename="vocational-service-rendered-${authForFile}-${from}-${to}.csv"`,
       },
     });
   }
@@ -162,7 +176,7 @@ export async function GET(request: Request) {
   return new NextResponse(Buffer.from(pdf), {
     headers: {
       "Content-Type": "application/pdf",
-      "Content-Disposition": `attachment; filename="vocational-service-rendered-${episode.authorization_number}-${from}-${to}.pdf"`,
+      "Content-Disposition": `attachment; filename="vocational-service-rendered-${authForFile}-${from}-${to}.pdf"`,
     },
   });
 }

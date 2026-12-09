@@ -24,6 +24,7 @@ export type VocationalServiceRenderedInput = {
   clientName: string;
   esName: string;
   counselorName: string;
+  authorizationNumber?: string | null;
   periodStart: string;
   periodEnd: string;
   totalHours: number;
@@ -107,9 +108,11 @@ export async function buildVocationalServiceRenderedPdf(
   });
   y -= TITLE + 20;
 
+  const authLabel = (input.authorizationNumber ?? "").trim() || "—";
   const meta: [string, string][] = [
     ["Service", input.serviceName],
     ["Client", input.clientName],
+    ["Authorization #", authLabel],
     ["Employment Specialist", input.esName],
     ["Counselor", input.counselorName],
     ["Total hours", minutesToDecimalHours(Math.round(input.totalHours * 60))],

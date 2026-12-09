@@ -2,6 +2,7 @@ import { createServiceRoleClient } from "@wayfinder/supabase/admin-server";
 import { getAppSession } from "@wayfinder/supabase/preview-server";
 import {
   activateReferralToFirstStage,
+  addAuthorizationToExistingClientFromReferral,
   canAccessHospitalityIntake,
   canAssignReferralFieldSpecialist,
   canManageReferrals,
@@ -24,6 +25,13 @@ import {
   type ReferralState,
 } from "@wayfinder/supabase/referral-intake";
 import { assignReferralFieldSpecialist } from "@wayfinder/supabase/referral-field-specialists";
+import {
+  canAddClientAuthorization,
+  parseAuthorizationEndDate,
+  parseAuthorizationStartDate,
+  parseAuthorizedHours,
+  serviceSupportsAuthorizedHoursFields,
+} from "@wayfinder/supabase/referral-authorization-fields";
 import { provisionCounselorLoginAfterReferral } from "@/lib/portal-staff-users";
 import { NextResponse } from "next/server";
 
@@ -288,10 +296,15 @@ export async function GET(request: Request) {
       fullName: (row.full_name as string) || "",
       dateOfBirth: row.date_of_birth as string | null,
       contactEmail: row.contact_email as string | null,
+      counselorId: (row.counselor_id as string | null) ?? null,
+      officeId: (row.office_id as string | null) ?? null,
     });
     duplicateLists.push(duplicates);
   }
 
+  const allDuplicateIds = [
+    ...new Set(duplicateLists.flatMap((dupes) => dupes.map((d) => d.id))),
+  ];
   const duplicatePriorIds = [
     ...new Set(
       duplicateLists.flatMap((dupes) =>
@@ -300,14 +313,17 @@ export async function GET(request: Request) {
     ),
   ];
   const priorStageByClient: Record<string, string | null> = {};
+  const duplicateServiceByClient: Record<string, string | null> = {};
   const duplicateStageIds = new Set<string>();
-  if (duplicatePriorIds.length) {
-    const { data: priorRows } = await admin
+  if (allDuplicateIds.length) {
+    const { data: dupeMeta } = await admin
       .from("clients")
-      .select("id, current_stage_id")
-      .in("id", duplicatePriorIds);
-    for (const p of priorRows ?? []) {
-      if (p.current_stage_id) {
+      .select("id, current_stage_id, current_service_id")
+      .in("id", allDuplicateIds);
+    for (const p of dupeMeta ?? []) {
+      duplicateServiceByClient[p.id as string] =
+        (p.current_service_id as string | null) ?? null;
+      if (duplicatePriorIds.includes(p.id as string) && p.current_stage_id) {
         duplicateStageIds.add(p.current_stage_id as string);
         priorStageByClient[p.id as string] = p.current_stage_id as string;
       }
@@ -347,6 +363,8 @@ export async function GET(request: Request) {
           const stageTitle = stageId ? duplicateStageNames[stageId] ?? null : null;
           return {
             ...d,
+            matchedFields: d.matchedFields ?? [],
+            current_service_id: duplicateServiceByClient[d.id] ?? null,
             priorOutcomeLabel: priorEnrollmentOutcomeLabel(stageTitle),
           };
         }),
@@ -357,6 +375,7 @@ export async function GET(request: Request) {
     clients: enriched,
     directReferralAssignEnabled,
     canAssignFieldSpecialist,
+    canAddAuthorizationToExisting: canAddClientAuthorization(session.effectiveRole),
   });
 }
 
@@ -440,12 +459,19 @@ export async function PATCH(request: Request) {
       | "update_info"
       | "link_prior"
       | "assign_field_specialist"
-      | "restore";
+      | "restore"
+      | "add_authorization_to_existing";
     authorizationNumber?: string;
     overrideReason?: string;
     stageId?: string;
     priorClientId?: string | null;
+    existingClientId?: string;
     fieldSpecialistUserId?: string | null;
+    serviceId?: string;
+    startDate?: string;
+    endDate?: string;
+    authorizedHours?: string | number | null;
+    notes?: string;
     info?: Parameters<typeof updateReferralClientInfo>[1]["patch"];
   };
 
@@ -561,6 +587,61 @@ export async function PATCH(request: Request) {
       to_value: "discarded",
     });
     return NextResponse.json({ ok: true });
+  }
+
+  if (body.action === "add_authorization_to_existing") {
+    if (!canQueue || !canAddClientAuthorization(session.effectiveRole)) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
+    const existingClientId = (body.existingClientId ?? "").trim();
+    const serviceId = (body.serviceId ?? "").trim();
+    if (!existingClientId) {
+      return NextResponse.json({ error: "existingClientId is required." }, { status: 400 });
+    }
+    if (!serviceId) {
+      return NextResponse.json({ error: "Service is required." }, { status: 400 });
+    }
+    const { data: service } = await admin
+      .from("services")
+      .select("name")
+      .eq("id", serviceId)
+      .maybeSingle();
+    if (!service || !serviceSupportsAuthorizedHoursFields(service.name as string)) {
+      return NextResponse.json(
+        {
+          error:
+            "Authorization applies only to Workplace Readiness Training, Individual Job Placement, or Job Coaching.",
+        },
+        { status: 400 }
+      );
+    }
+    const start = parseAuthorizationStartDate(body.startDate);
+    if (!start.ok) {
+      return NextResponse.json({ error: start.error }, { status: 400 });
+    }
+    const end = parseAuthorizationEndDate(body.endDate);
+    if (!end.ok) {
+      return NextResponse.json({ error: end.error }, { status: 400 });
+    }
+    const hours = parseAuthorizedHours(body.authorizedHours);
+    if (!hours.ok) {
+      return NextResponse.json({ error: hours.error }, { status: 400 });
+    }
+    const result = await addAuthorizationToExistingClientFromReferral(admin, {
+      referralClientId: body.clientId,
+      existingClientId,
+      actorUserId: actor,
+      authorizationNumber: body.authorizationNumber,
+      serviceId,
+      startDate: start.value,
+      endDate: end.value,
+      authorizedHours: hours.value,
+      notes: body.notes ?? null,
+    });
+    if ("error" in result) {
+      return NextResponse.json({ error: result.error }, { status: 400 });
+    }
+    return NextResponse.json({ ok: true, authorizationId: result.authorizationId });
   }
 
   if (body.action === "restore") {

@@ -57,6 +57,8 @@ export async function submitVocationalProgressReport(
       Notes: string;
       /** Optional — add {{BillableHours}} near the bottom of the VPR Google Doc template. */
       BillableHours?: string;
+      /** Authorization covering the report date (history → episode → client). */
+      AuthorizationNumber?: string;
     };
     wayfinderClientId: string;
     reportingState: "GA" | "TN";

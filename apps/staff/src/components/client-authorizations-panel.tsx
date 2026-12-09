@@ -29,6 +29,11 @@ type Props = {
   canManageCompletion?: boolean;
   /** Admin tier only — typo-fix end date (same as auth_user_is_admin_tier). */
   canCorrectEndDate?: boolean;
+  /**
+   * Archived / pending-archive: hide renew form and point staff to Begin New Service.
+   * Renewals never reactivate a closed enrollment.
+   */
+  showBeginNewServiceHint?: boolean;
 };
 
 export function ClientAuthorizationsPanel({
@@ -39,6 +44,7 @@ export function ClientAuthorizationsPanel({
   canWrite,
   canManageCompletion = false,
   canCorrectEndDate = false,
+  showBeginNewServiceHint = false,
 }: Props) {
   const router = useRouter();
   const [authorizations, setAuthorizations] = useState(initialAuthorizations);
@@ -303,9 +309,30 @@ export function ClientAuthorizationsPanel({
         <p className="text-sm text-brand-black/60">No authorization periods recorded yet.</p>
       )}
 
-      {canWrite ? (
-        <form onSubmit={(e) => void submit(e)} className="space-y-3 border-t border-neutral-100 pt-4">
-          <h4 className="text-sm font-semibold text-brand-black">Add authorization</h4>
+      {showBeginNewServiceHint ? (
+        <div className="space-y-2 border-t border-neutral-100 pt-4">
+          <h4 className="text-sm font-semibold text-brand-black">Renew / add new authorization</h4>
+          <p className="text-sm text-brand-black/70">
+            This enrollment is archived or closing. Do not add a renewal here — that would keep work
+            on a closed client. Open the Referral Queue and use{" "}
+            <span className="font-semibold">Begin New Service</span> to start a new enrollment for
+            the same person.
+          </p>
+        </div>
+      ) : canWrite ? (
+        <form
+          onSubmit={(e) => void submit(e)}
+          className="space-y-3 rounded-lg border border-brand-green/30 bg-brand-green/5 p-4"
+        >
+          <div>
+            <h4 className="text-sm font-semibold text-brand-black">
+              Renew / add new authorization
+            </h4>
+            <p className="mt-1 text-xs text-brand-black/65">
+              Adds a new period on this same client. Use this for renewals and typo-free new auth
+              numbers — not for a different service (that needs Begin New Service).
+            </p>
+          </div>
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="block text-sm sm:col-span-2">
               <span className="font-medium text-brand-black/80">Authorization number</span>
@@ -314,7 +341,7 @@ export function ClientAuthorizationsPanel({
                 value={authorizationNumber}
                 onChange={(e) => setAuthorizationNumber(e.target.value)}
                 disabled={busy}
-                className="mt-1 w-full rounded-lg border border-neutral-200 px-3 py-2 text-sm"
+                className="mt-1 w-full rounded-lg border border-neutral-200 bg-white px-3 py-2 text-sm"
               />
             </label>
             <label className="block text-sm sm:col-span-2">
@@ -322,8 +349,8 @@ export function ClientAuthorizationsPanel({
               <select
                 value={serviceId}
                 onChange={(e) => setServiceId(e.target.value)}
-                disabled={busy}
-                className="mt-1 w-full rounded-lg border border-neutral-200 px-3 py-2 text-sm"
+                disabled={busy || Boolean(defaultServiceId)}
+                className="mt-1 w-full rounded-lg border border-neutral-200 bg-white px-3 py-2 text-sm"
               >
                 {serviceOptions.map((s) => (
                   <option key={s.id} value={s.id}>
@@ -381,13 +408,15 @@ export function ClientAuthorizationsPanel({
               {error}
             </p>
           ) : null}
-          {saved ? <p className="text-sm font-medium text-brand-green">Authorization added.</p> : null}
+          {saved ? (
+            <p className="text-sm font-medium text-brand-green">Authorization renewed / added.</p>
+          ) : null}
           <button
             type="submit"
             disabled={busy}
             className="rounded-lg bg-brand-green px-4 py-2 text-sm font-semibold text-white hover:bg-brand-green/90 disabled:opacity-50"
           >
-            {busy ? "Saving…" : "Add authorization"}
+            {busy ? "Saving…" : "Save new authorization"}
           </button>
         </form>
       ) : error ? (

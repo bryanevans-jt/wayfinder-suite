@@ -7,7 +7,12 @@ import { sumAuthorizationBilledHoursFromEntries } from "./authorization-billed-h
 import type { ClientBillableEntry } from "./client-billable";
 import { isMissingSchemaError } from "./schema-fallback";
 import type { ClientAuthorizationPeriod } from "./client-authorization-lock";
-import { pickLatestAuthorizationByStartDate } from "./client-authorization-lock";
+import {
+  authorizationPeriodCoversDate,
+  normalizeAuthYmd,
+  pickLatestAuthorizationByStartDate,
+} from "./client-authorization-lock";
+import { isArchivedClient, isPendingArchive } from "./client-archive";
 
 /**
  * Archived / discarded / demo clients must not be treated as active for auth sync,
@@ -69,6 +74,95 @@ export function currentAuthorizationFromRows(
     return b.created_at.localeCompare(a.created_at);
   });
   return sorted[0] ?? null;
+}
+
+/**
+ * Authorization that covers a calendar day (YYYY-MM-DD).
+ * When multiple periods cover the day, prefers the latest start_date (then created_at).
+ */
+export function authorizationForDate(
+  rows: ClientAuthorizationRow[],
+  ymd: string
+): ClientAuthorizationRow | null {
+  const day = normalizeAuthYmd(ymd);
+  if (!day || rows.length === 0) return null;
+  const covering = rows.filter((r) =>
+    authorizationPeriodCoversDate(
+      {
+        startDate: r.start_date.slice(0, 10),
+        endDate: r.end_date ? r.end_date.slice(0, 10) : null,
+      },
+      day
+    )
+  );
+  return currentAuthorizationFromRows(covering);
+}
+
+/**
+ * Authorization overlapping a service month (YYYY-MM or YYYY-MM-01).
+ * Prefers the period covering the mid-month day, then any overlap by latest start.
+ */
+export function authorizationForServiceMonth(
+  rows: ClientAuthorizationRow[],
+  serviceMonth: string
+): ClientAuthorizationRow | null {
+  const month = (serviceMonth ?? "").trim().slice(0, 7);
+  if (!/^\d{4}-\d{2}$/.test(month)) return null;
+  const mid = `${month}-15`;
+  const midHit = authorizationForDate(rows, mid);
+  if (midHit) return midHit;
+  const monthStart = `${month}-01`;
+  const monthEnd = `${month}-28`;
+  const overlapping = rows.filter((r) => {
+    const start = normalizeAuthYmd(r.start_date);
+    if (!start) return false;
+    const end = normalizeAuthYmd(r.end_date) ?? "9999-12-31";
+    return start <= monthEnd && end >= monthStart;
+  });
+  return currentAuthorizationFromRows(overlapping);
+}
+
+/** Resolve auth # for a report date/month from history, falling back to episode then client. */
+export function resolveAuthorizationNumberForReport(opts: {
+  historyRows: ClientAuthorizationRow[];
+  serviceDateYmd?: string | null;
+  serviceMonth?: string | null;
+  episodeAuthorizationNumber?: string | null;
+  clientAuthorizationNumber?: string | null;
+}): string {
+  const fromHistory = opts.serviceDateYmd
+    ? authorizationForDate(opts.historyRows, opts.serviceDateYmd)
+    : opts.serviceMonth
+      ? authorizationForServiceMonth(opts.historyRows, opts.serviceMonth)
+      : null;
+  const hist = (fromHistory?.authorization_number ?? "").trim();
+  if (hist) return hist;
+  const episode = (opts.episodeAuthorizationNumber ?? "").trim();
+  if (episode) return episode;
+  return (opts.clientAuthorizationNumber ?? "").trim();
+}
+
+export const ARCHIVED_CLIENT_ADD_AUTHORIZATION_MESSAGE =
+  "This client is archived or closing. Do not renew authorization here — use Begin New Service on the Referral Queue to start a new enrollment.";
+
+export const DIFFERENT_SERVICE_ADD_AUTHORIZATION_MESSAGE =
+  "A different service requires Begin New Service (new enrollment). Renewals must keep the client's current service.";
+
+/** Whether POST add/renew auth is allowed for this client row (active enrollments only). */
+export function clientMayReceiveAuthorizationRenewal(opts: {
+  archivedAt?: string | null;
+  currentServiceId?: string | null;
+  requestedServiceId?: string | null;
+}): { ok: true } | { ok: false; error: string } {
+  if (isArchivedClient(opts.archivedAt) || isPendingArchive(opts.archivedAt)) {
+    return { ok: false, error: ARCHIVED_CLIENT_ADD_AUTHORIZATION_MESSAGE };
+  }
+  const current = (opts.currentServiceId ?? "").trim();
+  const requested = (opts.requestedServiceId ?? "").trim();
+  if (current && requested && current !== requested) {
+    return { ok: false, error: DIFFERENT_SERVICE_ADD_AUTHORIZATION_MESSAGE };
+  }
+  return { ok: true };
 }
 
 export async function loadClientAuthorizations(
@@ -234,7 +328,7 @@ export async function insertClientAuthorization(
   // DB trigger sync_clients_current_authorization skips archived/discarded/demo rows.
   const { data: clientRow, error: clientErr } = await admin
     .from("clients")
-    .select("id, archived_at, intake_status, is_demo")
+    .select("id, archived_at, intake_status, is_demo, current_service_id")
     .eq("id", input.clientId)
     .maybeSingle();
   if (clientErr) {
@@ -242,6 +336,15 @@ export async function insertClientAuthorization(
   }
   if (!clientRow) {
     return { error: "Client not found." };
+  }
+
+  const allowed = clientMayReceiveAuthorizationRenewal({
+    archivedAt: clientRow.archived_at as string | null,
+    currentServiceId: clientRow.current_service_id as string | null,
+    requestedServiceId: input.serviceId,
+  });
+  if (!allowed.ok) {
+    return { error: allowed.error };
   }
 
   const { data, error } = await admin
