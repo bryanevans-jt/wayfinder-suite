@@ -2,6 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   directorMayEditClientCasework,
   directorVisibleStaffRoles,
+  vocationalDirectorMaySeeClient,
 } from "@wayfinder/supabase/director-scope";
 import {
   isDirectorRole,
@@ -19,8 +20,9 @@ export function clientAssignmentLockedByArchive(
 }
 
 /**
- * App-layer director casework access (service-role). Degrades safely without the
- * SQL migration: vocational = all clients; transition = assignee/supervisor in scope.
+ * App-layer director casework access (service-role). Safe before SQL migration:
+ * vocational = all clients except discarded/demo (archived OK);
+ * transition = assignee/supervisor in scope.
  */
 export async function directorCanAccessClient(
   admin: SupabaseClient,
@@ -29,8 +31,16 @@ export async function directorCanAccessClient(
 ): Promise<boolean> {
   if (!isDirectorRole(directorRole)) return false;
   if (isVocationalDirectorRole(directorRole)) {
-    const { data } = await admin.from("clients").select("id").eq("id", clientId).maybeSingle();
-    return Boolean(data?.id);
+    const { data } = await admin
+      .from("clients")
+      .select("id, is_demo, intake_status")
+      .eq("id", clientId)
+      .maybeSingle();
+    if (!data?.id) return false;
+    return vocationalDirectorMaySeeClient({
+      isDemo: data.is_demo as boolean | null,
+      intakeStatus: data.intake_status as string | null,
+    });
   }
   if (!isTransitionDirectorRole(directorRole)) return false;
 

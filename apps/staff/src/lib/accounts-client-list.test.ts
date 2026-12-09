@@ -28,6 +28,8 @@ describe("canAccessAccountsClientsList", () => {
     assert.equal(canAccessAccountsClientsList("super_admin"), true);
     assert.equal(canAccessAccountsClientsList("hr"), true);
     assert.equal(canAccessAccountsClientsList("hospitality_specialist"), true);
+    assert.equal(canAccessAccountsClientsList("vocational_director"), true);
+    assert.equal(canAccessAccountsClientsList("transition_director"), true);
   });
 
   it("denies field specialists and unrelated roles", () => {

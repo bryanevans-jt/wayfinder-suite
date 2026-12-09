@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { vocationalDirectorMaySeeClient } from "@wayfinder/supabase/director-scope";
 import {
   clientAssignmentLockedByArchive,
   esClientReassignmentNeedsConfirm,
@@ -64,5 +65,22 @@ describe("clientAssignmentLockedByArchive", () => {
     assert.equal(clientAssignmentLockedByArchive(past), true);
     assert.equal(clientAssignmentLockedByArchive(future), true);
     assert.equal(clientAssignmentLockedByArchive(null), false);
+  });
+});
+
+describe("vocationalDirectorMaySeeClient (list/helper parity)", () => {
+  it("keeps archived-eligible active clients and drops discarded/demo", () => {
+    assert.equal(
+      vocationalDirectorMaySeeClient({ intakeStatus: "active", isDemo: false }),
+      true
+    );
+    assert.equal(
+      vocationalDirectorMaySeeClient({ intakeStatus: "discarded", isDemo: false }),
+      false
+    );
+    assert.equal(
+      vocationalDirectorMaySeeClient({ intakeStatus: "active", isDemo: true }),
+      false
+    );
   });
 });

@@ -9,6 +9,7 @@ import {
   compareClientNameSortKeys,
   displayServiceCatalogName,
 } from "@wayfinder/branding";
+import { vocationalDirectorMaySeeClient } from "@wayfinder/supabase/director-scope";
 import {
   canViewClientProfiles,
   isFieldSpecialistRole,
@@ -77,10 +78,18 @@ export function resolveAccountsClientSupervisorUserId(opts: {
 
 export async function loadAccountsClientsList(
   admin: SupabaseClient,
-  options?: { demoClientsOnly?: boolean }
+  options?: {
+    demoClientsOnly?: boolean;
+    /**
+     * Vocational director directory: include archived, exclude discarded + demo
+     * (unless demoClientsOnly preview, which shows demo rows only and still excludes discarded).
+     */
+    vocationalDirectorScope?: boolean;
+  }
 ): Promise<AccountsClientListRow[]> {
   const demoClientsOnly = options?.demoClientsOnly === true;
-  const clients = await fetchAllPostgrestRows<{
+  const vocationalDirectorScope = options?.vocationalDirectorScope === true;
+  const clientsRaw = await fetchAllPostgrestRows<{
     id: string;
     full_name: string | null;
     contact_email: string | null;
@@ -92,16 +101,44 @@ export async function loadAccountsClientsList(
     office_id: string | null;
     is_demo: boolean | null;
     archived_at: string | null;
+    intake_status: string | null;
   }>(
     admin,
     "clients",
-    "id, full_name, contact_email, user_id, profile_id, current_service_id, current_stage_id, supervisor_user_id, office_id, is_demo, archived_at",
+    "id, full_name, contact_email, user_id, profile_id, current_service_id, current_stage_id, supervisor_user_id, office_id, is_demo, archived_at, intake_status",
     {
       order: { column: "id", ascending: true },
-      applyFilters: (q) =>
-        q.is("archived_at", null).eq("is_demo", demoClientsOnly),
+      applyFilters: (q) => {
+        if (vocationalDirectorScope) {
+          // Archived stay visible. Discarded/demo excluded in post-filter (case-insensitive);
+          // keep null intake_status / is_demo rows eligible at the query layer.
+          if (demoClientsOnly) {
+            return q.eq("is_demo", true);
+          }
+          return q.or("is_demo.is.null,is_demo.eq.false");
+        }
+        return q.is("archived_at", null).eq("is_demo", demoClientsOnly);
+      },
     }
   );
+
+  const clients = vocationalDirectorScope
+    ? clientsRaw.filter((c) => {
+        if (demoClientsOnly) {
+          return (
+            c.is_demo === true &&
+            vocationalDirectorMaySeeClient({
+              intakeStatus: c.intake_status,
+              isDemo: false, // already restricted to demo rows for preview
+            })
+          );
+        }
+        return vocationalDirectorMaySeeClient({
+          intakeStatus: c.intake_status,
+          isDemo: c.is_demo,
+        });
+      })
+    : clientsRaw;
 
   if (clients.length === 0) return [];
 

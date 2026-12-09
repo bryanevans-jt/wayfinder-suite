@@ -41,6 +41,11 @@ import {
   syncAuthorizationWarningsForClients,
 } from "@wayfinder/supabase/authorization-warnings";
 import type { AuthorizationWarningListFlag } from "@wayfinder/supabase/authorization-warnings-shared";
+import {
+  isDirectorRole,
+  isVocationalDirectorRole,
+  roleDisplayName,
+} from "@wayfinder/supabase/roles";
 
 type PageProps = {
   searchParams: Promise<{ archived?: string }>;
@@ -58,29 +63,33 @@ export default async function EsClientsPage({ searchParams }: PageProps) {
   const effectiveRole = session.effectiveRole;
   const effectiveUserId = session.effectiveUserId;
 
-  // Accounts Specialist (and other view-only profile roles): read-only org list.
+  // Accounts Specialist / directors / other profile roles: org directory list.
   // Field specialists keep the caseload board below unchanged.
   if (canAccessAccountsClientsList(effectiveRole)) {
     const admin = getEsCaseloadAdmin();
     if (!admin) {
       redirect(staffHomePath(effectiveRole));
     }
+    const vocationalDirectorScope = isVocationalDirectorRole(effectiveRole);
     let rows: Awaited<ReturnType<typeof loadAccountsClientsList>> = [];
     let loadError: string | null = null;
     try {
       rows = await loadAccountsClientsList(admin, {
         demoClientsOnly: session.demoClientsOnly === true,
+        vocationalDirectorScope,
       });
     } catch (e) {
       loadError = e instanceof Error ? e.message : USER_FACING_SYSTEM_ERROR;
     }
+    const listBlurb = vocationalDirectorScope
+      ? "Vocational directory for your oversight (archived included; discarded and demo clients hidden). Open a client to review or edit casework in your scope."
+      : isDirectorRole(effectiveRole)
+        ? `Directory for ${roleDisplayName(effectiveRole)}. Open a client to review or edit casework in your scope.`
+        : "View-only directory for Accounts. Open a client to see the profile and activity feed. You cannot edit, reassign, or delete.";
     return (
       <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
         <h1 className="text-2xl font-semibold text-brand-black">Clients</h1>
-        <p className="mt-1 text-sm text-brand-black/70">
-          View-only directory for Accounts. Open a client to see the profile and activity feed.
-          You cannot edit, reassign, or delete.
-        </p>
+        <p className="mt-1 text-sm text-brand-black/70">{listBlurb}</p>
         {loadError ? (
           <p className="mt-4 text-sm text-red-700">{loadError}</p>
         ) : (

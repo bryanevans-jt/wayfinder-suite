@@ -228,15 +228,50 @@ export function readOnlyMutationAllowedPath(pathname: string): boolean {
 }
 
 /**
+ * Same discarded / demo flags the app uses elsewhere
+ * (`clientExcludedFromAuthorizationActiveSurfaces`, authorization surfaces).
+ * Archived is intentionally NOT excluded for vocational directors.
+ */
+export function isDiscardedClientIntakeStatus(
+  intakeStatus: string | null | undefined
+): boolean {
+  return (intakeStatus ?? "").trim().toLowerCase() === "discarded";
+}
+
+export function isDemoClientFlag(isDemo: boolean | null | undefined): boolean {
+  return isDemo === true;
+}
+
+/**
+ * Vocational director may see / edit a client unless it is discarded or demo.
+ * Archived clients remain visible.
+ */
+export function vocationalDirectorMaySeeClient(opts: {
+  intakeStatus?: string | null;
+  isDemo?: boolean | null;
+}): boolean {
+  if (isDemoClientFlag(opts.isDemo)) return false;
+  if (isDiscardedClientIntakeStatus(opts.intakeStatus)) return false;
+  return true;
+}
+
+/**
  * Whether a director may edit this client's casework (app-layer; works without SQL migration).
- * Vocational: all clients. Transition: assignee or supervisor_user_id in role scope.
+ * Vocational: all non-discarded, non-demo clients. Transition: assignee/supervisor in scope.
  */
 export function directorMayEditClientCasework(opts: {
   directorRole: string | null | undefined;
   assigneeRoles: Array<string | null | undefined>;
   supervisorRole?: string | null | undefined;
+  intakeStatus?: string | null;
+  isDemo?: boolean | null;
 }): boolean {
-  if (isVocationalDirectorRole(opts.directorRole)) return true;
+  if (isVocationalDirectorRole(opts.directorRole)) {
+    return vocationalDirectorMaySeeClient({
+      intakeStatus: opts.intakeStatus,
+      isDemo: opts.isDemo,
+    });
+  }
   if (!isTransitionDirectorRole(opts.directorRole)) return false;
   if (opts.assigneeRoles.some((r) => isDirectorVisibleStaffRole(opts.directorRole, r))) {
     return true;

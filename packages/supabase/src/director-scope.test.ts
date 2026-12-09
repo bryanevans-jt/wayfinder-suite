@@ -9,6 +9,7 @@ import {
   isDirectorMutationAllowedPath,
   isDirectorVisibleStaffRole,
   isReadOnlySafeHttpMethod,
+  vocationalDirectorMaySeeClient,
 } from "./director-scope";
 import {
   canAssignClientEs,
@@ -165,6 +166,43 @@ describe("director role helpers", () => {
         supervisorRole: "supervisor",
       }),
       true
+    );
+  });
+
+  it("hides discarded and demo clients from vocational directors (archived still ok)", () => {
+    assert.equal(
+      vocationalDirectorMaySeeClient({ intakeStatus: "active", isDemo: false }),
+      true
+    );
+    assert.equal(
+      vocationalDirectorMaySeeClient({ intakeStatus: "active", isDemo: null }),
+      true
+    );
+    assert.equal(
+      vocationalDirectorMaySeeClient({ intakeStatus: "Discarded", isDemo: false }),
+      false
+    );
+    assert.equal(
+      vocationalDirectorMaySeeClient({ intakeStatus: "active", isDemo: true }),
+      false
+    );
+    assert.equal(
+      directorMayEditClientCasework({
+        directorRole: "vocational_director",
+        assigneeRoles: [],
+        intakeStatus: "discarded",
+        isDemo: false,
+      }),
+      false
+    );
+    assert.equal(
+      directorMayEditClientCasework({
+        directorRole: "vocational_director",
+        assigneeRoles: [],
+        intakeStatus: "active",
+        isDemo: true,
+      }),
+      false
     );
   });
 });
