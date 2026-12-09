@@ -1,7 +1,10 @@
 import { createServiceRoleClient } from "@wayfinder/supabase/admin-server";
 import { respondWithLoggedError } from "@wayfinder/supabase/error-log";
 import { loadBlockedPreEtsServiceMonths } from "@wayfinder/supabase/pre-ets-field-release";
-import { loadPreEtsAssignedSchoolIds } from "@wayfinder/supabase/pre-ets-staff-assignments";
+import {
+  loadPreEtsAssignedSchoolIds,
+  loadPreEtsAssignmentInstructorsBySchoolIds,
+} from "@wayfinder/supabase/pre-ets-staff-assignments";
 import {
   filterAuthorizationsForFieldGate,
   isPreEtsAuthorizationVisibleToRole,
@@ -77,12 +80,13 @@ export async function GET(request: Request) {
           const { data: entries } = await admin
             .from("pre_ets_roster_entries")
             .select(
-              "student_id, authorization_id, pre_ets_authorizations(id, auth_number, auth_type, field_released_at, service_month, school_id, pre_ets_schools(name), pre_ets_program_groups(group_name, instructor_name))"
+              "student_id, authorization_id, pre_ets_authorizations(id, auth_number, auth_type, field_released_at, service_month, school_id, pre_ets_schools(name), pre_ets_program_groups(group_name))"
             )
             .in("student_id", studentIds)
             .is("removed_at", null);
 
           const rosterByStudent = new Map<string, PreEtsStudentRosterAuthRef[]>();
+          const schoolIdsForInstructors = new Set<string>();
           for (const entry of entries ?? []) {
             const studentId = entry.student_id as string;
             const authRaw = relationOne(
@@ -116,18 +120,20 @@ export async function GET(request: Request) {
             );
             const group = relationOne(
               authRaw.pre_ets_program_groups as
-                | { group_name: string; instructor_name: string | null }
-                | { group_name: string; instructor_name: string | null }[]
+                | { group_name: string }
+                | { group_name: string }[]
                 | null
             );
-            const instructorName = (group?.instructor_name ?? "").trim();
+            const schoolId = (authRaw.school_id as string | null) ?? null;
+            if (schoolId) schoolIdsForInstructors.add(schoolId);
             const ref: PreEtsStudentRosterAuthRef = {
               authorizationId: authRaw.id as string,
               serviceMonth: (authRaw.service_month as string | null) ?? null,
-              schoolId: (authRaw.school_id as string | null) ?? null,
+              schoolId,
               schoolName: school?.name ?? null,
               groupName: group?.group_name ?? null,
-              instructorNames: instructorName ? [instructorName] : [],
+              // Filled from Assignments-tab mapping after the batch load below.
+              instructorNames: [],
               fieldReleasedAt:
                 (authRaw.field_released_at as string | null | undefined) ?? null,
               authNumber: (authRaw.auth_number as string | null) ?? null,
@@ -136,6 +142,18 @@ export async function GET(request: Request) {
             const list = rosterByStudent.get(studentId) ?? [];
             list.push(ref);
             rosterByStudent.set(studentId, list);
+          }
+
+          const instructorsBySchool = await loadPreEtsAssignmentInstructorsBySchoolIds(
+            admin,
+            [...schoolIdsForInstructors]
+          );
+          for (const refs of rosterByStudent.values()) {
+            for (const ref of refs) {
+              if (!ref.schoolId) continue;
+              ref.instructorNames =
+                instructorsBySchool.get(ref.schoolId)?.instructorNames ?? [];
+            }
           }
 
           for (const student of matched) {

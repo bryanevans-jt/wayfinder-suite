@@ -1,6 +1,16 @@
 import { createServiceRoleClient } from "@wayfinder/supabase/admin-server";
 import { respondWithLoggedError } from "@wayfinder/supabase/error-log";
+import {
+  clearPreEtsPrimaryInstructorForSchool,
+  isPreEtsAssignmentPickerRole,
+  loadPreEtsRosterSchoolsForServiceMonth,
+} from "@wayfinder/supabase/pre-ets-staff-assignments";
+import { replacePreEtsPrimaryInstructorForSchool } from "@wayfinder/supabase/pre-ets-instructor-match";
 import { isPreEtsApiError, requirePreEtsApi } from "@/lib/pre-ets-api-auth";
+import {
+  isPreEtsServiceMonthFilterOmitted,
+  parsePreEtsServiceMonthFilter,
+} from "@/lib/pre-ets-service-month";
 import { NextResponse } from "next/server";
 
 export async function GET(request: Request) {
@@ -10,9 +20,27 @@ export async function GET(request: Request) {
 
   const url = new URL(request.url);
   const schoolId = url.searchParams.get("schoolId");
+  const month = url.searchParams.get("month");
 
   try {
     const admin = createServiceRoleClient();
+
+    if (!isPreEtsServiceMonthFilterOmitted(month)) {
+      const parsed = parsePreEtsServiceMonthFilter(month);
+      if (!parsed.ok) {
+        return NextResponse.json({ error: parsed.error }, { status: 400 });
+      }
+      const schools = await loadPreEtsRosterSchoolsForServiceMonth(
+        admin,
+        parsed.serviceMonth
+      );
+      return NextResponse.json({
+        serviceMonth: parsed.serviceMonth,
+        inputMonth: parsed.inputMonth,
+        schools,
+      });
+    }
+
     let query = admin
       .from("pre_ets_staff_school_assignments")
       .select(
@@ -48,15 +76,58 @@ export async function POST(request: Request) {
   try {
     const body = (await request.json()) as {
       schoolId: string;
-      userId: string;
+      userId?: string | null;
       assignmentRole?: "primary" | "co_instructor" | "supervisor";
+      /** When true, set or clear the school's single primary instructor. */
+      setPrimary?: boolean;
     };
 
-    if (!body.schoolId || !body.userId) {
-      return NextResponse.json({ error: "schoolId and userId required" }, { status: 400 });
+    if (!body.schoolId) {
+      return NextResponse.json({ error: "schoolId required" }, { status: 400 });
     }
 
     const admin = createServiceRoleClient();
+
+    if (body.setPrimary) {
+      const userId = typeof body.userId === "string" ? body.userId.trim() : "";
+      if (!userId) {
+        await clearPreEtsPrimaryInstructorForSchool(admin, body.schoolId);
+        return NextResponse.json({ ok: true, cleared: true });
+      }
+
+      const { data: profile, error: profileError } = await admin
+        .from("profiles")
+        .select("id, role, is_active")
+        .eq("id", userId)
+        .maybeSingle();
+
+      if (profileError) {
+        return respondWithLoggedError("staff", route, profileError, {
+          userId: auth.userId,
+          userRole: auth.role,
+        });
+      }
+      if (!profile?.is_active || !isPreEtsAssignmentPickerRole(profile.role as string)) {
+        return NextResponse.json(
+          {
+            error:
+              "Primary instructor must be an active Transition Specialist, Instructor, or Supervisor.",
+          },
+          { status: 400 }
+        );
+      }
+
+      await replacePreEtsPrimaryInstructorForSchool(admin, {
+        schoolId: body.schoolId,
+        userId,
+      });
+      return NextResponse.json({ ok: true, schoolId: body.schoolId, userId });
+    }
+
+    if (!body.userId) {
+      return NextResponse.json({ error: "schoolId and userId required" }, { status: 400 });
+    }
+
     const { data, error } = await admin
       .from("pre_ets_staff_school_assignments")
       .upsert(

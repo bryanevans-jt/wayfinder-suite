@@ -2,15 +2,18 @@
 
 import { useCallback, useEffect, useState } from "react";
 
-type School = { id: string; name: string };
+/** Local YYYY-MM for month inputs (matches prior Assignments panel default). */
+function currentLocalMonthKey(now = new Date()): string {
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+}
+
 type Staff = { id: string; full_name: string | null; role: string };
-type Assignment = {
-  id: string;
-  school_id: string;
-  user_id: string;
-  assignment_role: string;
-  pre_ets_schools: { name: string } | { name: string }[] | null;
-  profiles: { full_name: string | null; role: string } | { full_name: string | null; role: string }[] | null;
+
+type RosterSchool = {
+  schoolId: string;
+  schoolName: string;
+  primaryUserId: string | null;
+  instructorNames: string[];
 };
 
 type ClassSetupRow = {
@@ -22,51 +25,37 @@ type ClassSetupRow = {
   school_id: string | null;
 };
 
-function relationName(
-  raw: { name: string } | { name: string }[] | null | undefined
-): string {
-  if (!raw) return "—";
-  if (Array.isArray(raw)) return raw[0]?.name ?? "—";
-  return raw.name;
-}
-
-function profileName(
-  raw: { full_name: string | null } | { full_name: string | null }[] | null | undefined
-): string {
-  if (!raw) return "—";
-  if (Array.isArray(raw)) return raw[0]?.full_name ?? "—";
-  return raw.full_name ?? "—";
+function roleLabel(role: string): string {
+  if (role === "transition_specialist") return "TS";
+  if (role === "instructor") return "Instructor";
+  if (role === "supervisor") return "Supervisor";
+  return role;
 }
 
 export function PreEtsAssignmentsPanel() {
-  const [schools, setSchools] = useState<School[]>([]);
   const [staff, setStaff] = useState<Staff[]>([]);
-  const [assignments, setAssignments] = useState<Assignment[]>([]);
-  const [schoolId, setSchoolId] = useState("");
-  const [userId, setUserId] = useState("");
-  const [assignmentRole, setAssignmentRole] = useState<"primary" | "co_instructor" | "supervisor">(
-    "primary"
-  );
+  const [rosterSchools, setRosterSchools] = useState<RosterSchool[]>([]);
+  const [month, setMonth] = useState(() => currentLocalMonthKey());
+  const [draftPrimaryBySchool, setDraftPrimaryBySchool] = useState<Record<string, string>>({});
+  const [savingSchoolId, setSavingSchoolId] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [classSetupRows, setClassSetupRows] = useState<ClassSetupRow[]>([]);
   const [syncBusy, setSyncBusy] = useState(false);
-  const [syncMonth, setSyncMonth] = useState(() => {
-    const d = new Date();
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
-  });
+  const [syncMonth, setSyncMonth] = useState(() => currentLocalMonthKey());
 
   const load = useCallback(async () => {
     setLoadError(null);
-    const [schoolRes, staffRes, assignRes, setupRes] = await Promise.all([
-      fetch("/api/pre-ets/schools"),
+    const [staffRes, rosterRes, setupRes] = await Promise.all([
       fetch("/api/pre-ets/instructors"),
-      fetch("/api/pre-ets/staff-assignments"),
+      fetch(`/api/pre-ets/staff-assignments?month=${encodeURIComponent(month)}`),
       fetch("/api/pre-ets/setup"),
     ]);
-    const schoolData = (await schoolRes.json()) as { schools?: School[]; error?: string };
     const staffData = (await staffRes.json()) as { staff?: Staff[]; error?: string };
-    const assignData = (await assignRes.json()) as { assignments?: Assignment[]; error?: string };
+    const rosterData = (await rosterRes.json()) as {
+      schools?: RosterSchool[];
+      error?: string;
+    };
     const setupData = (await setupRes.json()) as {
       rows?: ClassSetupRow[];
       schemaReady?: boolean;
@@ -74,12 +63,19 @@ export function PreEtsAssignmentsPanel() {
       error?: string;
     };
     const errors: string[] = [];
-    if (schoolRes.ok) setSchools(schoolData.schools ?? []);
-    else errors.push(schoolData.error ?? "Could not load Pre-ETS schools.");
     if (staffRes.ok) setStaff(staffData.staff ?? []);
     else errors.push(staffData.error ?? "Could not load staff list.");
-    if (assignRes.ok) setAssignments(assignData.assignments ?? []);
-    else errors.push(assignData.error ?? "Could not load assignments.");
+    if (rosterRes.ok) {
+      const schools = rosterData.schools ?? [];
+      setRosterSchools(schools);
+      const drafts: Record<string, string> = {};
+      for (const school of schools) {
+        drafts[school.schoolId] = school.primaryUserId ?? "";
+      }
+      setDraftPrimaryBySchool(drafts);
+    } else {
+      errors.push(rosterData.error ?? "Could not load roster schools for this month.");
+    }
     if (setupRes.ok) {
       setClassSetupRows(setupData.rows ?? []);
       if (setupData.schemaReady === false && setupData.schemaMessage) {
@@ -89,29 +85,28 @@ export function PreEtsAssignmentsPanel() {
       errors.push(setupData.error ?? "Could not load class setup rows.");
     }
     if (errors.length) setLoadError(errors.join(" "));
-  }, []);
+  }, [month]);
 
   useEffect(() => {
     void load();
   }, [load]);
 
-  async function addAssignment() {
-    if (!schoolId || !userId) return;
+  async function savePrimary(schoolId: string, userId: string) {
+    setSavingSchoolId(schoolId);
     setMessage(null);
     const res = await fetch("/api/pre-ets/staff-assignments", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ schoolId, userId, assignmentRole }),
+      body: JSON.stringify({ schoolId, userId: userId || null, setPrimary: true }),
     });
     const data = (await res.json()) as { error?: string };
-    setMessage(res.ok ? "Assignment saved." : data.error ?? "Could not save assignment.");
-    void load();
-  }
-
-  async function removeAssignment(id: string) {
-    await fetch(`/api/pre-ets/staff-assignments?id=${encodeURIComponent(id)}`, {
-      method: "DELETE",
-    });
+    setSavingSchoolId(null);
+    if (!res.ok) {
+      setMessage(data.error ?? "Could not save assignment.");
+      void load();
+      return;
+    }
+    setMessage(userId ? "Instructor assignment saved." : "Instructor assignment cleared.");
     void load();
   }
 
@@ -164,9 +159,8 @@ export function PreEtsAssignmentsPanel() {
       <div>
         <h2 className="text-lg font-semibold text-brand-black">Staff school assignments</h2>
         <p className="mt-1 text-sm text-brand-black/65">
-          Assign Transition Specialists and supervisors to schools. Import rows on{" "}
-          <strong>Class setup</strong> (include district numbers), then use{" "}
-          <strong>Sync from class setup</strong> below to create schools and staff assignments.
+          Assign a Transition Specialist, Instructor, or Supervisor to each school with a roster
+          this month. Search and instructor school scoping use this mapping.
         </p>
       </div>
 
@@ -216,12 +210,93 @@ export function PreEtsAssignmentsPanel() {
         </div>
       ) : null}
 
-      {!loadError && schools.length === 0 ? (
-        <p className="text-sm text-brand-black/60">
-          No Pre-ETS schools in the database yet. Import class setup and commit a planning worksheet,
-          or wait for Accounts to commit a district CSV.
+      <div className="flex flex-wrap items-end gap-3 rounded-xl border border-neutral-200 bg-neutral-50 p-4 text-sm">
+        <label className="block">
+          <span className="font-medium">Service month</span>
+          <input
+            type="month"
+            className="mt-1 block rounded-lg border border-neutral-300 px-2 py-1.5"
+            value={month}
+            onChange={(e) => setMonth(e.target.value)}
+          />
+        </label>
+        <p className="max-w-xl text-xs text-brand-black/65">
+          Lists every school with an authorization/roster for the selected month, including schools
+          with no instructor yet. Leave the picker blank until you choose someone.
         </p>
-      ) : null}
+      </div>
+
+      {message ? <p className="text-sm text-brand-black/70">{message}</p> : null}
+
+      <div className="overflow-x-auto rounded-xl border border-neutral-200">
+        <table className="min-w-full text-left text-sm">
+          <thead className="bg-neutral-50 text-brand-black/70">
+            <tr>
+              <th className="px-3 py-2">School</th>
+              <th className="px-3 py-2">Assigned instructor</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rosterSchools.length === 0 ? (
+              <tr>
+                <td colSpan={2} className="px-3 py-6 text-center text-brand-black/55">
+                  No schools with a roster for {month}. Import or commit authorizations for this
+                  month first.
+                </td>
+              </tr>
+            ) : (
+              rosterSchools.map((school) => {
+                const draft = draftPrimaryBySchool[school.schoolId] ?? "";
+                const dirty = draft !== (school.primaryUserId ?? "");
+                return (
+                  <tr key={school.schoolId} className="border-t border-neutral-100">
+                    <td className="px-3 py-2 align-middle">
+                      <div className="font-medium text-brand-black">{school.schoolName}</div>
+                      {school.instructorNames.length > 0 ? (
+                        <div className="text-xs text-brand-black/55">
+                          Current mapping: {school.instructorNames.join(", ")}
+                        </div>
+                      ) : (
+                        <div className="text-xs text-brand-black/45">No instructor assigned</div>
+                      )}
+                    </td>
+                    <td className="px-3 py-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <select
+                          className="min-w-[16rem] rounded-lg border border-neutral-300 px-2 py-1.5"
+                          value={draft}
+                          disabled={savingSchoolId === school.schoolId}
+                          onChange={(e) =>
+                            setDraftPrimaryBySchool((prev) => ({
+                              ...prev,
+                              [school.schoolId]: e.target.value,
+                            }))
+                          }
+                        >
+                          <option value="">Unassigned</option>
+                          {staff.map((s) => (
+                            <option key={s.id} value={s.id}>
+                              {s.full_name ?? s.id.slice(0, 8)} ({roleLabel(s.role)})
+                            </option>
+                          ))}
+                        </select>
+                        <button
+                          type="button"
+                          disabled={!dirty || savingSchoolId === school.schoolId}
+                          className="rounded-lg bg-brand-green px-3 py-1.5 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:opacity-40"
+                          onClick={() => void savePrimary(school.schoolId, draft)}
+                        >
+                          {savingSchoolId === school.schoolId ? "Saving…" : "Save"}
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })
+            )}
+          </tbody>
+        </table>
+      </div>
 
       <div className="flex flex-wrap items-end gap-3 rounded-xl border border-neutral-200 bg-neutral-50 p-4 text-sm">
         <label className="block">
@@ -246,103 +321,6 @@ export function PreEtsAssignmentsPanel() {
           rows. Names that are not an active Transition Specialist or Instructor profile are
           ignored.
         </p>
-      </div>
-
-      <div className="grid gap-3 rounded-xl border border-neutral-200 bg-neutral-50 p-4 text-sm md:grid-cols-4">
-        <label className="block">
-          <span className="font-medium">School</span>
-          <select
-            className="mt-1 block w-full rounded-lg border border-neutral-300 px-2 py-1.5"
-            value={schoolId}
-            onChange={(e) => setSchoolId(e.target.value)}
-          >
-            <option value="">Select school…</option>
-            {schools.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.name}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="block">
-          <span className="font-medium">Staff member</span>
-          <select
-            className="mt-1 block w-full rounded-lg border border-neutral-300 px-2 py-1.5"
-            value={userId}
-            onChange={(e) => setUserId(e.target.value)}
-          >
-            <option value="">Select staff…</option>
-            {staff.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.full_name ?? s.id.slice(0, 8)} ({s.role})
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="block">
-          <span className="font-medium">Role</span>
-          <select
-            className="mt-1 block w-full rounded-lg border border-neutral-300 px-2 py-1.5"
-            value={assignmentRole}
-            onChange={(e) =>
-              setAssignmentRole(e.target.value as "primary" | "co_instructor" | "supervisor")
-            }
-          >
-            <option value="primary">Primary instructor</option>
-            <option value="co_instructor">Co-instructor</option>
-            <option value="supervisor">Supervisor</option>
-          </select>
-        </label>
-        <div className="flex items-end">
-          <button
-            type="button"
-            className="rounded-lg bg-brand-green px-4 py-2 text-sm font-semibold text-white"
-            onClick={() => void addAssignment()}
-          >
-            Add assignment
-          </button>
-        </div>
-      </div>
-
-      {message ? <p className="text-sm text-brand-black/70">{message}</p> : null}
-
-      <div className="overflow-x-auto rounded-xl border border-neutral-200">
-        <table className="min-w-full text-left text-sm">
-          <thead className="bg-neutral-50 text-brand-black/70">
-            <tr>
-              <th className="px-3 py-2">School</th>
-              <th className="px-3 py-2">Staff</th>
-              <th className="px-3 py-2">Assignment role</th>
-              <th className="px-3 py-2" />
-            </tr>
-          </thead>
-          <tbody>
-            {assignments.length === 0 ? (
-              <tr>
-                <td colSpan={4} className="px-3 py-6 text-center text-brand-black/55">
-                  No staff assignments yet. Instructors see all schools until assignments are added.
-                </td>
-              </tr>
-            ) : (
-              assignments.map((a) => (
-                <tr key={a.id} className="border-t border-neutral-100">
-                  <td className="px-3 py-2">{relationName(a.pre_ets_schools)}</td>
-                  <td className="px-3 py-2">{profileName(a.profiles)}</td>
-                  <td className="px-3 py-2 capitalize">{a.assignment_role.replace("_", " ")}</td>
-                  <td className="px-3 py-2 text-right">
-                    <button
-                      type="button"
-                      className="text-xs text-red-700 hover:underline"
-                      onClick={() => void removeAssignment(a.id)}
-                    >
-                      Remove
-                    </button>
-                  </td>
-                </tr>
-              ))
-            )}
-          </tbody>
-        </table>
       </div>
     </section>
   );

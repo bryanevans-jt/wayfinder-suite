@@ -6,6 +6,22 @@ export type PreEtsSchoolInstructor = {
   fullName: string | null;
 };
 
+/** Active staff roles eligible for the Assignments-tab instructor picker. */
+export const PRE_ETS_ASSIGNMENT_PICKER_ROLES = [
+  "transition_specialist",
+  "instructor",
+  "supervisor",
+] as const;
+
+export type PreEtsAssignmentPickerRole = (typeof PRE_ETS_ASSIGNMENT_PICKER_ROLES)[number];
+
+export function isPreEtsAssignmentPickerRole(
+  role: string | null | undefined
+): role is PreEtsAssignmentPickerRole {
+  const r = normalizeRole(role);
+  return (PRE_ETS_ASSIGNMENT_PICKER_ROLES as readonly string[]).includes(r);
+}
+
 /** School IDs an instructor/ES may access when assignments exist; null = unrestricted. */
 export async function loadPreEtsAssignedSchoolIds(
   admin: SupabaseClient,
@@ -36,6 +52,175 @@ export function schoolAllowed(
 
 const ASSIGNMENT_ROLE_PRIORITY = ["primary", "co_instructor", "supervisor"] as const;
 
+function profileFullName(
+  profile: { full_name: string | null } | { full_name: string | null }[] | null | undefined
+): string | null {
+  if (!profile) return null;
+  return Array.isArray(profile) ? profile[0]?.full_name ?? null : profile.full_name ?? null;
+}
+
+function assignmentRoleRank(role: string): number {
+  const idx = (ASSIGNMENT_ROLE_PRIORITY as readonly string[]).indexOf(role);
+  return idx === -1 ? ASSIGNMENT_ROLE_PRIORITY.length : idx;
+}
+
+export type PreEtsAssignmentInstructorRow = {
+  schoolId: string;
+  userId: string;
+  assignmentRole: string;
+  fullName: string | null;
+};
+
+export type PreEtsSchoolAssignmentInstructors = {
+  primaryUserId: string | null;
+  instructorNames: string[];
+};
+
+/**
+ * Display names for a school's Assignments-tab mapping (primary, then co, then supervisor).
+ * Dedupes by user id so one person with multiple roles appears once.
+ */
+export function instructorNamesFromAssignmentRows(
+  rows: PreEtsAssignmentInstructorRow[]
+): string[] {
+  const sorted = [...rows].sort((a, b) => {
+    const roleDiff = assignmentRoleRank(a.assignmentRole) - assignmentRoleRank(b.assignmentRole);
+    if (roleDiff !== 0) return roleDiff;
+    return (a.fullName ?? "").localeCompare(b.fullName ?? "");
+  });
+  const names: string[] = [];
+  const seen = new Set<string>();
+  for (const row of sorted) {
+    if (seen.has(row.userId)) continue;
+    seen.add(row.userId);
+    const name = (row.fullName ?? "").trim();
+    if (name) names.push(name);
+  }
+  return names;
+}
+
+export function primaryUserIdFromAssignmentRows(
+  rows: PreEtsAssignmentInstructorRow[]
+): string | null {
+  const primaries = rows.filter((row) => row.assignmentRole === "primary");
+  if (primaries.length === 0) return null;
+  primaries.sort((a, b) => (a.fullName ?? "").localeCompare(b.fullName ?? ""));
+  return primaries[0]?.userId ?? null;
+}
+
+/** Batch-load Assignments-tab instructor names keyed by school id. */
+export async function loadPreEtsAssignmentInstructorsBySchoolIds(
+  admin: SupabaseClient,
+  schoolIds: string[]
+): Promise<Map<string, PreEtsSchoolAssignmentInstructors>> {
+  const result = new Map<string, PreEtsSchoolAssignmentInstructors>();
+  const uniqueIds = [...new Set(schoolIds.filter(Boolean))];
+  for (const id of uniqueIds) {
+    result.set(id, { primaryUserId: null, instructorNames: [] });
+  }
+  if (uniqueIds.length === 0) return result;
+
+  const { data, error } = await admin
+    .from("pre_ets_staff_school_assignments")
+    .select("school_id, user_id, assignment_role, profiles(full_name)")
+    .in("school_id", uniqueIds);
+
+  if (error) throw new Error(error.message);
+
+  const bySchool = new Map<string, PreEtsAssignmentInstructorRow[]>();
+  for (const row of data ?? []) {
+    const schoolId = row.school_id as string;
+    const list = bySchool.get(schoolId) ?? [];
+    list.push({
+      schoolId,
+      userId: row.user_id as string,
+      assignmentRole: row.assignment_role as string,
+      fullName: profileFullName(
+        row.profiles as { full_name: string | null } | { full_name: string | null }[] | null
+      ),
+    });
+    bySchool.set(schoolId, list);
+  }
+
+  for (const schoolId of uniqueIds) {
+    const rows = bySchool.get(schoolId) ?? [];
+    result.set(schoolId, {
+      primaryUserId: primaryUserIdFromAssignmentRows(rows),
+      instructorNames: instructorNamesFromAssignmentRows(rows),
+    });
+  }
+
+  return result;
+}
+
+export type PreEtsRosterSchoolAssignment = {
+  schoolId: string;
+  schoolName: string;
+  primaryUserId: string | null;
+  instructorNames: string[];
+};
+
+/**
+ * Schools that have an authorization (and thus any roster rows) for a service month,
+ * including schools with no staff assignment yet.
+ */
+export async function loadPreEtsRosterSchoolsForServiceMonth(
+  admin: SupabaseClient,
+  serviceMonth: string
+): Promise<PreEtsRosterSchoolAssignment[]> {
+  const { data: auths, error: authError } = await admin
+    .from("pre_ets_authorizations")
+    .select("school_id, pre_ets_schools(name)")
+    .eq("service_month", serviceMonth)
+    .not("school_id", "is", null);
+
+  if (authError) throw new Error(authError.message);
+
+  const schoolNameById = new Map<string, string>();
+  for (const row of auths ?? []) {
+    const schoolId = row.school_id as string | null;
+    if (!schoolId) continue;
+    if (schoolNameById.has(schoolId)) continue;
+    const school = row.pre_ets_schools as
+      | { name: string }
+      | { name: string }[]
+      | null;
+    const name = Array.isArray(school) ? school[0]?.name : school?.name;
+    schoolNameById.set(schoolId, name?.trim() || "—");
+  }
+
+  const schoolIds = [...schoolNameById.keys()].sort((a, b) =>
+    (schoolNameById.get(a) ?? "").localeCompare(schoolNameById.get(b) ?? "")
+  );
+  const instructorsBySchool = await loadPreEtsAssignmentInstructorsBySchoolIds(admin, schoolIds);
+
+  return schoolIds.map((schoolId) => {
+    const instructors = instructorsBySchool.get(schoolId) ?? {
+      primaryUserId: null,
+      instructorNames: [],
+    };
+    return {
+      schoolId,
+      schoolName: schoolNameById.get(schoolId) ?? "—",
+      primaryUserId: instructors.primaryUserId,
+      instructorNames: instructors.instructorNames,
+    };
+  });
+}
+
+/** Remove the primary assignment for a school (picker cleared). */
+export async function clearPreEtsPrimaryInstructorForSchool(
+  admin: SupabaseClient,
+  schoolId: string
+): Promise<void> {
+  const { error } = await admin
+    .from("pre_ets_staff_school_assignments")
+    .delete()
+    .eq("school_id", schoolId)
+    .eq("assignment_role", "primary");
+  if (error) throw new Error(error.message);
+}
+
 /** Primary instructor for a school from staff assignments, or null if none. */
 export async function resolvePrimaryInstructorForSchool(
   admin: SupabaseClient,
@@ -52,8 +237,9 @@ export async function resolvePrimaryInstructorForSchool(
   for (const role of ASSIGNMENT_ROLE_PRIORITY) {
     const match = byRole.get(role);
     if (!match) continue;
-    const profile = match.profiles as { full_name: string | null } | { full_name: string | null }[] | null;
-    const fullName = Array.isArray(profile) ? profile[0]?.full_name ?? null : profile?.full_name ?? null;
+    const fullName = profileFullName(
+      match.profiles as { full_name: string | null } | { full_name: string | null }[] | null
+    );
     return { userId: match.user_id as string, fullName };
   }
 
@@ -74,7 +260,8 @@ export async function resolveCoInstructorForSchool(
     .maybeSingle();
 
   if (!data) return null;
-  const profile = data.profiles as { full_name: string | null } | { full_name: string | null }[] | null;
-  const fullName = Array.isArray(profile) ? profile[0]?.full_name ?? null : profile?.full_name ?? null;
+  const fullName = profileFullName(
+    data.profiles as { full_name: string | null } | { full_name: string | null }[] | null
+  );
   return { userId: data.user_id as string, fullName };
 }

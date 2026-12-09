@@ -1,5 +1,6 @@
 import { createServiceRoleClient } from "@wayfinder/supabase/admin-server";
 import { respondWithLoggedError } from "@wayfinder/supabase/error-log";
+import { PRE_ETS_ASSIGNMENT_PICKER_ROLES } from "@wayfinder/supabase/pre-ets-staff-assignments";
 import { isPreEtsApiError, requirePreEtsApi } from "@/lib/pre-ets-api-auth";
 import { NextResponse } from "next/server";
 
@@ -14,7 +15,7 @@ export async function GET() {
       .from("profiles")
       .select("id, full_name, role")
       .eq("is_active", true)
-      .in("role", ["instructor", "transition_specialist", "es", "supervisor"])
+      .in("role", [...PRE_ETS_ASSIGNMENT_PICKER_ROLES])
       .order("full_name");
 
     if (error) {
