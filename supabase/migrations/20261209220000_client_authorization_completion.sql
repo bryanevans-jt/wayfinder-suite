@@ -59,16 +59,23 @@ comment on column public.client_authorizations.completion_source is
 -- Existing RLS already lets admin_tier + accountant UPDATE rows (including these columns).
 -- No policy change required for mark/undo. Service role used by cron bypasses RLS.
 
--- end_date is immutable after insert: extend/replace via a new authorization history row.
+-- end_date is immutable after insert for everyone except admin tier (super_admin / admin /
+-- operations_specialist via public.auth_user_is_admin_tier()), who may fix typos.
+-- Accounts (accountant) and all other roles still get the exception; they must add a new row.
+-- SECURITY INVOKER so the check uses the caller's auth.uid(); auth_user_is_admin_tier() is
+-- SECURITY DEFINER and resolves role from profiles.
 create or replace function public.prevent_client_authorization_end_date_mutation()
 returns trigger
 language plpgsql
+security invoker
 set search_path = public
 as $$
 begin
   if tg_op = 'UPDATE' and new.end_date is distinct from old.end_date then
-    raise exception
-      'client_authorizations.end_date cannot be changed; add a new authorization row instead';
+    if not public.auth_user_is_admin_tier() then
+      raise exception
+        'client_authorizations.end_date cannot be changed; add a new authorization row instead (admin tier may correct typos)';
+    end if;
   end if;
   return new;
 end;

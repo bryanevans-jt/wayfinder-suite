@@ -6,6 +6,7 @@ import {
   canManageAuthorizationCompletion,
   clientHasLaterOrFutureAuthorization,
   referralMaySetClientAuthorizationFields,
+  roleMayCorrectAuthorizationEndDate,
   selectAuthorizationsForAutoComplete,
   serviceCompleteBadgeLabel,
 } from "./authorization-completion";
@@ -115,6 +116,18 @@ describe("canManageAuthorizationCompletion", () => {
     assert.equal(canManageAuthorizationCompletion("es"), false);
     assert.equal(canManageAuthorizationCompletion("supervisor"), false);
     assert.equal(canManageAuthorizationCompletion("vocational_director"), false);
+  });
+});
+
+describe("roleMayCorrectAuthorizationEndDate", () => {
+  it("allows admin tier typo fixes; blocks Accounts and everyone else", () => {
+    assert.equal(roleMayCorrectAuthorizationEndDate("super_admin"), true);
+    assert.equal(roleMayCorrectAuthorizationEndDate("admin"), true);
+    assert.equal(roleMayCorrectAuthorizationEndDate("operations_specialist"), true);
+    assert.equal(roleMayCorrectAuthorizationEndDate("accountant"), false);
+    assert.equal(roleMayCorrectAuthorizationEndDate("es"), false);
+    assert.equal(roleMayCorrectAuthorizationEndDate("supervisor"), false);
+    assert.equal(roleMayCorrectAuthorizationEndDate("vocational_director"), false);
   });
 });
 

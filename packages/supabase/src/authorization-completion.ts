@@ -31,6 +31,15 @@ export function canManageAuthorizationCompletion(role: string | null | undefined
   return isAdminTierRole(role) || isAccountantRole(role);
 }
 
+/**
+ * Who may UPDATE client_authorizations.end_date (typo fixes only).
+ * Mirrors SQL trigger prevent_client_authorization_end_date_mutation + auth_user_is_admin_tier():
+ * admin tier only — Accounts and all other roles must add a new history row.
+ */
+export function roleMayCorrectAuthorizationEndDate(role: string | null | undefined): boolean {
+  return isAdminTierRole(role);
+}
+
 export function authorizationIsComplete(
   row: { completed_at?: string | null } | null | undefined
 ): boolean {
