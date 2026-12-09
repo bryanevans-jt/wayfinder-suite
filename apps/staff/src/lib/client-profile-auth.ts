@@ -15,7 +15,6 @@ import {
   isAdminTierRole,
   isDirectorRole,
   isFieldSpecialistRole,
-  isHrRole,
   isSupervisorTierRole,
 } from "@wayfinder/supabase/roles";
 import { createServerClient } from "@wayfinder/supabase";
@@ -73,7 +72,6 @@ export async function assertClientProfileAccess(clientId: string, forMutation = 
     allowed = await directorCanAccessClient(admin, role, clientId);
   } else if (
     isAdminTierRole(role) ||
-    isHrRole(role) ||
     canManageReferrals(role) ||
     // Accounts may renew authorizations / link earlier enrollments on client profiles.
     isAccountantRole(role)

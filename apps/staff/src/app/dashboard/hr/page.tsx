@@ -1,5 +1,5 @@
 import { createServiceRoleClient } from "@wayfinder/supabase/admin-server";
-import { isHrRole, isAdminTierRole } from "@wayfinder/supabase/roles";
+import { isAdminTierRole } from "@wayfinder/supabase/roles";
 import { getAppSession } from "@wayfinder/supabase/preview-server";
 import { redirect } from "next/navigation";
 import { HrWorkspace } from "@/components/hr-workspace";
@@ -25,7 +25,7 @@ export default async function HrDashboardPage({ searchParams }: PageProps) {
   }
 
   const role = session.effectiveRole ?? "";
-  if (!isHrRole(role) && !isAdminTierRole(role)) {
+  if (!isAdminTierRole(role)) {
     redirect("/dashboard");
   }
 

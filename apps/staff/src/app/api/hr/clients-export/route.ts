@@ -1,6 +1,6 @@
 import { loadHrRegistry } from "@/lib/hr-registry-data";
 import { createServiceRoleClient } from "@wayfinder/supabase/admin-server";
-import { isAdminTierRole, isHrRole } from "@wayfinder/supabase/roles";
+import { isAdminTierRole } from "@wayfinder/supabase/roles";
 import { getAppSession } from "@wayfinder/supabase/preview-server";
 import { respondWithLoggedError } from "@wayfinder/supabase/error-log";
 import { NextResponse } from "next/server";
@@ -19,7 +19,7 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
   const role = session.effectiveRole ?? "";
-  if (!isHrRole(role) && !isAdminTierRole(role)) {
+  if (!isAdminTierRole(role)) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 

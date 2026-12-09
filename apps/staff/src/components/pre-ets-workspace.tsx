@@ -116,7 +116,7 @@ export function PreEtsWorkspace() {
     !access.canDeliver;
 
   const tabs: { id: Tab; label: string; show: boolean }[] = [
-    { id: "hr", label: "HR overview", show: access.canViewHr },
+    { id: "hr", label: "Ops overview", show: access.canViewHr },
     { id: "worksheets", label: "Worksheets", show: access.canUploadPlanningWorksheets ?? access.canAccounts },
     {
       id: "pipeline",

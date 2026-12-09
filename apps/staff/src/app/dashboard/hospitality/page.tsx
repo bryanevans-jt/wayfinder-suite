@@ -1,8 +1,6 @@
 import { createServiceRoleClient } from "@wayfinder/supabase/admin-server";
 import {
   canViewHospitalityWorkspace,
-  isAdminTierRole,
-  isHospitalitySpecialistRole,
   staffHomePath,
 } from "@wayfinder/supabase/roles";
 import { getAppSession } from "@wayfinder/supabase/preview-server";
@@ -57,9 +55,7 @@ export default async function HospitalityDashboardPage() {
   return (
     <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
       <h1 className="text-2xl font-bold text-brand-green">
-        {isHospitalitySpecialistRole(role) && !isAdminTierRole(role)
-          ? "Hospitality Specialist"
-          : "Team Hospitality"}
+        Team Hospitality
       </h1>
       <p className="mt-2 max-w-2xl text-sm text-brand-black/75">
         View client activity, Community Network members (including pending), and org connections.

@@ -6,11 +6,7 @@ import {
 import { fetchAllPostgrestRows } from "@wayfinder/supabase/postgrest-fetch-all";
 import { resolvePayPeriod, type PayrollSettingsRow } from "@wayfinder/supabase/payroll-period";
 import { getAppSession } from "@wayfinder/supabase/preview-server";
-import {
-  isAdminTierRole,
-  isHrRole,
-  isSupervisorRole,
-} from "@wayfinder/supabase/roles";
+import { isAdminTierRole, isSupervisorRole } from "@wayfinder/supabase/roles";
 import { countsTowardBillableHoursTotals } from "@/lib/org-billable-hours-rollup";
 import { loadStaffNameById } from "@/lib/staff-names";
 import { loadSupervisorScope } from "@/lib/supervisor-client-scope";
@@ -18,10 +14,7 @@ import { NextResponse } from "next/server";
 
 function canView(role: string | null | undefined): boolean {
   return (
-    isSupervisorRole(role) ||
-    isAdminTierRole(role) ||
-    isHrRole(role) ||
-    role === "accountant"
+    isSupervisorRole(role) || isAdminTierRole(role) || role === "accountant"
   );
 }
 

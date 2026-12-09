@@ -1,9 +1,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   isAccountantRole,
-  isAdminRole,
+  isAdminTierRole,
   isEsRole,
-  isHrRole,
   isInstructorRole,
   isReadOnlyStaffRole,
   isSuperAdminRole,
@@ -261,14 +260,14 @@ export function canEditPreEtsAuthorizationServiceCode(
   return canAccessPreEtsAccounts(role, settings);
 }
 
-/** Accounts Specialist billing/import functions — also granted to admin and super_admin. */
+/** Accounts Specialist billing/import functions — also granted to admin tier. */
 export function canAccessPreEtsAccounts(
   role: string | null | undefined,
   settings?: Pick<PreEtsSettingsRow, "module_enabled" | "enabled_roles"> | null
 ): boolean {
   const r = normalizeRole(role);
   if (isSuperAdminRole(r)) return true;
-  if (isAdminRole(r)) return canAccessPreEts(r, settings);
+  if (isAdminTierRole(r)) return canAccessPreEts(r, settings);
   if (isAccountantRole(r)) return canAccessPreEts(r, settings);
   return false;
 }
@@ -278,21 +277,20 @@ export function canManagePreEtsSettings(role: string | null | undefined): boolea
   return isSuperAdminRole(role);
 }
 
-/** Admin / Super Admin — temporary worksheet testing override toggle. */
+/** Admin tier — temporary worksheet testing override toggle. */
 export function canManagePreEtsWorksheetTestingOverride(role: string | null | undefined): boolean {
-  const r = normalizeRole(role);
-  return isSuperAdminRole(r) || isAdminRole(r);
+  return isAdminTierRole(role);
 }
 
 /**
- * Accounts Specialist, Admin, Super Admin — add or remove roster students after
+ * Accounts Specialist and admin tier — add or remove roster students after
  * GVRA A&I is on the authorization (post-finalization).
  */
 export function canEditPreEtsRosterAfterAuthorization(
   role: string | null | undefined
 ): boolean {
   const r = normalizeRole(role);
-  return isSuperAdminRole(r) || isAdminRole(r) || isAccountantRole(r);
+  return isAdminTierRole(r) || isAccountantRole(r);
 }
 
 /**
@@ -311,12 +309,15 @@ export function preEtsWorksheetTestingOverrideActive(
   return settings.worksheet_testing_override_enabled === true;
 }
 
-/** HR view-only oversight when hr is in enabled_roles. */
+/**
+ * Admin-tier Pre-ETS overview (formerly HR-only).
+ * Kept export name `canViewPreEtsHr` for existing API/UI callers.
+ */
 export function canViewPreEtsHr(
   role: string | null | undefined,
   settings?: Pick<PreEtsSettingsRow, "module_enabled" | "enabled_roles"> | null
 ): boolean {
-  if (!isHrRole(role)) return false;
+  if (!isAdminTierRole(role)) return false;
   return canAccessPreEts(role, settings);
 }
 
@@ -336,7 +337,7 @@ export function canDeliverPreEtsSessions(
   return false;
 }
 
-/** Pre-ETS planning setup — supervisors, accounts, HR, admins, and Transition Director. */
+/** Pre-ETS planning setup — supervisors, accounts, admin tier, and Transition Director. */
 export function canManagePreEtsSetup(
   role: string | null | undefined,
   settings?: Pick<PreEtsSettingsRow, "module_enabled" | "enabled_roles"> | null
@@ -347,7 +348,7 @@ export function canManagePreEtsSetup(
   }
   if (isReadOnlyStaffRole(role)) return false;
   if (isSuperAdminRole(r)) return true;
-  if (isAdminRole(r) || isAccountantRole(r) || isHrRole(r) || isSupervisorRole(r)) {
+  if (isAdminTierRole(r) || isAccountantRole(r) || isSupervisorRole(r)) {
     return canAccessPreEts(r, settings);
   }
   return false;

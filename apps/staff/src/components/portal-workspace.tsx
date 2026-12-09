@@ -36,6 +36,7 @@ import {
   type PortalNavState,
 } from "@/components/portal-nav";
 import { friendlyClientError, USER_FACING_SYSTEM_ERROR } from "@wayfinder/supabase/error-log";
+import { roleDisplayName } from "@wayfinder/supabase/roles";
 import { clientRecordMatchesTextSearch } from "@wayfinder/supabase/prior-enrollment-search";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
@@ -3119,13 +3120,11 @@ function AdminUserListItem({
         ? "Admin"
         : admin.role === "accountant"
           ? "Accounts Specialist"
-          : admin.role === "hr"
-            ? "HR Director"
-            : admin.role === "hospitality_specialist"
-              ? "Hospitality Specialist"
-              : admin.role === "operations_specialist"
-                ? "Operations Specialist"
-                : admin.role;
+          : admin.role === "operations_specialist"
+            ? "Operations Specialist"
+            : admin.role === "hr" || admin.role === "hospitality_specialist"
+              ? roleDisplayName(admin.role)
+              : admin.role;
 
   if (editing && canEdit) {
     return (

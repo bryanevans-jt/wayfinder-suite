@@ -382,9 +382,9 @@ function sectionsForRole(role: string | null): Section[] {
   if (isHrRole(role)) {
     return [
       {
-        title: "HR Director (legacy)",
+        title: "Operations (legacy)",
         body:
-          "The HR Director role is retired for new assignments. Admins and Operations Specialists now own the Operations Dashboard, PTO settings, and PTO approvals. Your existing account keeps the same tools until it is converted.",
+          "The legacy operations role is retired for new assignments. Admins and Operations Specialists now own the Operations Dashboard, PTO settings, and PTO approvals. Your existing account keeps the same tools until it is converted.",
         steps: [
           "Prefer Admin or Operations Specialist accounts for new people-ops work.",
           "Operations Dashboard, PTO queue, Referral Queue / Intake Calls, and exports still work for this legacy role.",
@@ -429,14 +429,14 @@ function sectionsForRole(role: string | null): Section[] {
   if (role === "hospitality_specialist") {
     return [
       {
-        title: "Hospitality Workspace",
+        title: "Team Hospitality Workspace",
         body:
-          "Your sidebar includes the Hospitality Dashboard, Intake Calls, Weekly Check-ins, Partner Check-ins, Community Partners, Billable Hours, PTO, and My Profile.",
+          "Your sidebar includes the Team Hospitality dashboard, Intake Calls, Weekly Check-ins, Partner Check-ins, Community Partners, Billable Hours, PTO, and My Profile.",
         steps: [
           "Weekly Check-ins → call every client at least once each week and log the outcome.",
           "Partner Check-ins → contact every Community Partner at least once each month and log the outcome.",
           "Open a client to add internal staff notes (not visible to clients, natural supports, or counselors).",
-          "Hospitality Dashboard → client logs, community network, and connections.",
+          "Team Hospitality → client logs, community network, and connections.",
           "Intake Calls → complete hospitality intake for new activations.",
           "Account → My Profile to update your name, city, and contact details.",
           "PTO for your own leave requests.",

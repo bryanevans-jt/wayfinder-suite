@@ -11,7 +11,6 @@ import {
   isAccountantRole,
   isAdminTierRole,
   isHospitalitySpecialistRole,
-  isHrRole,
   normalizeRole,
 } from "./roles";
 
@@ -25,10 +24,10 @@ export type IntakeReadyReason =
 
 export function canAccessIntakeBilling(role: string | null | undefined): boolean {
   const r = normalizeRole(role);
-  return isAccountantRole(r) || isHrRole(r) || isAdminTierRole(r);
+  return isAccountantRole(r) || isAdminTierRole(r);
 }
 
-/** Mark billed / paid / ready — Accounts Specialist and Admin; HR is view-only. */
+/** Mark billed / paid / ready — Accounts Specialist and admin tier. */
 export function canManageIntakeBilling(role: string | null | undefined): boolean {
   const r = normalizeRole(role);
   return isAccountantRole(r) || isAdminTierRole(r);

@@ -26,7 +26,7 @@ export default async function HospitalityCheckInsPage() {
       <p className="mt-2 max-w-2xl text-sm text-brand-black/75">
         {canWrite
           ? "Call every client at least once each week (Sunday–Saturday, Eastern Time) to see how they are doing and how services are going. Open a client to add internal staff notes."
-          : "Review weekly wellness call progress. Logging is available to Operations Specialists, legacy Hospitality Specialists, and Admins."}
+          : "Review weekly wellness call progress. Logging is available to Operations Specialists, legacy Team Hospitality accounts, and Admins."}
       </p>
       <HospitalityCheckInsWorkspace canWrite={canWrite} />
     </main>

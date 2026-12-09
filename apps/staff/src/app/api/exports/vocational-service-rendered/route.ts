@@ -4,7 +4,6 @@ import { displayServiceTimes } from "@wayfinder/supabase/es-time-tracking";
 import {
   isAdminTierRole,
   isFieldSpecialistRole,
-  isHrRole,
   isSupervisorRole,
   isVocationalDirectorRole,
 } from "@wayfinder/supabase/roles";
@@ -27,10 +26,7 @@ import { NextResponse } from "next/server";
 function canExport(role: string | null | undefined): boolean {
   return (
     isFieldSpecialistRole(role) ||
-    isSupervisorRole(role) ||
-    isAdminTierRole(role) ||
-    isHrRole(role) ||
-    role === "accountant"
+    isSupervisorRole(role) || isAdminTierRole(role) || role === "accountant"
   );
 }
 

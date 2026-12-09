@@ -34,7 +34,7 @@ const ROLLOUT_ROLE_LABELS: Record<string, string> = {
   es: "Employment Specialist",
   transition_specialist: "Transition Specialist",
   instructor: "Instructor (legacy)",
-  hr: "HR Director",
+  hr: "Operations (legacy)",
   operations_specialist: "Operations Specialist",
 };
 

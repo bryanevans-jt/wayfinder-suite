@@ -4,7 +4,6 @@ import { redirect } from "next/navigation";
 import {
   isAdminTierRole,
   isFieldSpecialistRole,
-  isHrRole,
   isSupervisorRole,
 } from "@wayfinder/supabase/roles";
 
@@ -14,10 +13,7 @@ export default async function AnalyticsPage() {
 
   if (
     !session ||
-    (!isFieldSpecialistRole(role) &&
-      !isSupervisorRole(role) &&
-      !isAdminTierRole(role) &&
-      !isHrRole(role))
+    (!isFieldSpecialistRole(role) && !isSupervisorRole(role) && !isAdminTierRole(role))
   ) {
     redirect("/dashboard");
   }
@@ -28,12 +24,12 @@ export default async function AnalyticsPage() {
       <p className="mt-2 max-w-3xl text-sm text-brand-black/75">
         Key employment outcomes from your Wayfinder data — hire rates, time to hire, contacts,
         billable vs worked hours, and application activity. Numbers use the same definitions every
-        time. HR views are aggregated (no client-level exports).
+        time.
       </p>
       <AnalyticsWorkspace
-        readOnly={session.isPreviewing || isHrRole(role)}
-        showBenchmark={isSupervisorRole(role) || isAdminTierRole(role) || isHrRole(role)}
-        allowClientFactExport={!isHrRole(role)}
+        readOnly={session.isPreviewing}
+        showBenchmark={isSupervisorRole(role) || isAdminTierRole(role)}
+        allowClientFactExport
       />
     </main>
   );

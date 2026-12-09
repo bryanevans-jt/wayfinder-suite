@@ -51,7 +51,7 @@ export async function loadIntakeAppointmentsAsMeetings(
       location,
       timezone,
       service_name: "Intake",
-      es_name: "Hospitality Specialist",
+      es_name: "Team Hospitality",
     });
   }
   return rows;

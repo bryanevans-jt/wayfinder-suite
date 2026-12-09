@@ -5,7 +5,6 @@ import { SUPPORT_CONTACT_EMAIL, SUPPORT_CONTACT_MAILTO, SUPPORT_CONTACT_NAME } f
 import {
   isAdminTierRole,
   isFieldSpecialistRole,
-  isHrRole,
   isSuperAdminRole,
   isSupervisorRole,
 } from "@wayfinder/supabase/roles";
@@ -78,14 +77,14 @@ function canUseExport(role: string | null, card: ExportCard): boolean {
   if (role === "accountant") {
     return card.roles.includes("accountant");
   }
-  if (isHrRole(role)) {
+  if (isAdminTierRole(role)) {
     return card.roles.includes("hr");
   }
   return false;
 }
 
 function hasAnyExport(role: string | null): boolean {
-  if (role === "accountant" || isHrRole(role)) return true;
+  if (role === "accountant" || isAdminTierRole(role)) return true;
   return EXPORT_CARDS.some((card) => canUseExport(role, card));
 }
 
@@ -150,7 +149,7 @@ export function ExportsWorkspace({ role, readOnly = false }: Props) {
             As a supervisor, applications include every client assigned to team members in your scope.
           </p>
         ) : null}
-        {role === "accountant" || isHrRole(role) ? (
+        {role === "accountant" || isAdminTierRole(role) ? (
           <p className="text-xs text-brand-black/60">
             <strong>Hours worked</strong> is for payroll (overlaps count once).{" "}
             <strong>Billable by client</strong> is for state billing (same clock time may appear on
@@ -188,10 +187,7 @@ export function ExportsWorkspace({ role, readOnly = false }: Props) {
         </ul>
       </section>
 
-      {isSupervisorRole(role) ||
-      isAdminTierRole(role) ||
-      isHrRole(role) ||
-      role === "accountant" ? (
+      {isSupervisorRole(role) || isAdminTierRole(role) || role === "accountant" ? (
         <BillableHoursOversightPanel />
       ) : null}
     </div>

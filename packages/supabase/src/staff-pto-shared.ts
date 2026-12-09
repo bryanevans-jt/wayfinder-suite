@@ -6,7 +6,6 @@ import {
 import {
   isAdminTierRole,
   isEsRole,
-  isHrRole,
   isInstructorRole,
   isSupervisorRole,
   normalizeRole,
@@ -88,7 +87,7 @@ export function isPtoPreviewUnlocked(role: string | null | undefined): boolean {
 }
 
 export function canApproveStaffPto(role: string | null | undefined): boolean {
-  return isAdminTierRole(role) || isHrRole(role);
+  return isAdminTierRole(role);
 }
 
 /** Supervisor coverage OK before HR (ES / Instructor requests only). */
@@ -97,13 +96,13 @@ export function canSupervisorAdvanceStaffPto(role: string | null | undefined): b
 }
 
 export function canManageStaffPtoSettings(role: string | null | undefined): boolean {
-  return isAdminTierRole(role) || isHrRole(role);
+  return isAdminTierRole(role);
 }
 
 /** See every team member’s requests (view-only for accountant). */
 export function canViewAllStaffPto(role: string | null | undefined): boolean {
   const r = normalizeRole(role);
-  return isAdminTierRole(r) || isHrRole(r) || r === "accountant";
+  return isAdminTierRole(r) || r === "accountant";
 }
 
 /** Supervisors see designated ES/Instructor requests (assignments only). */

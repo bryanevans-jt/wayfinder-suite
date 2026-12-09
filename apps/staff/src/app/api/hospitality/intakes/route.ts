@@ -1,10 +1,6 @@
 import { createServiceRoleClient } from "@wayfinder/supabase/admin-server";
 import { getAppSession } from "@wayfinder/supabase/preview-server";
-import {
-  isAdminTierRole,
-  isHospitalitySpecialistRole,
-  isHrRole,
-} from "@wayfinder/supabase/roles";
+import { isAdminTierRole, isHospitalitySpecialistRole } from "@wayfinder/supabase/roles";
 import {
   ensureScheduledIntakeBilling,
   markIntakeReadyIfContactLogsExist,
@@ -14,7 +10,7 @@ import { deliverIntakeAppointmentReminder } from "@/lib/intake-appointment-email
 import { NextResponse } from "next/server";
 
 function canAccessIntakes(role: string | null | undefined) {
-  return isHospitalitySpecialistRole(role) || isHrRole(role) || isAdminTierRole(role);
+  return isHospitalitySpecialistRole(role) || isAdminTierRole(role);
 }
 
 export async function GET(request: Request) {

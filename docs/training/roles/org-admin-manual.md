@@ -59,8 +59,8 @@ Requires **admin** role (@thejoshuatree.org).
 | **operations_specialist** | Operations Specialist — people-ops, hospitality intake, and team operations (Super Admin assigns only) |
 | **counselor** | Vocational counselor (limited portal) |
 | **accountant** | Accounts Specialist — intake billing, Individual Job Placement (IJP) billing, Pre-ETS accounts (spreadsheet upload, authorizations, packets), exports |
-| **hospitality_specialist** | *(Retired — not assignable.)* Legacy Hospitality Specialist accounts |
-| **hr** | *(Retired — not assignable.)* Legacy HR Director accounts still work; Admins do HR work going forward. The DB enum value remains. |
+| **hospitality_specialist** | *(Retired — not assignable.)* Legacy Team Hospitality accounts |
+| **hr** | *(Retired — not assignable.)* Legacy operations (`Operations (legacy)`) accounts still work; Admins own people-ops going forward. The DB enum value remains. |
 
 **Adding a user:**
 
@@ -116,7 +116,7 @@ Admins can import or review clients depending on portal tabs enabled. ESs create
 
 ## 8b. People operations (Admins & Operations Specialists)
 
-The **HR Director** and **Hospitality Specialist** roles are retired for new assignments. **Admins** and **Operations Specialists** (Super Admin–assigned) own:
+Legacy **operations (`hr`)** and **Team Hospitality (`hospitality_specialist`)** roles are retired for new assignments. **Admins** and **Operations Specialists** (Super Admin–assigned) own:
 
 - **Operations Dashboard** (`/dashboard/hr`) — roster, timesheets, activity, assignments
 - **Team Hospitality** (`/dashboard/hospitality`) — intake follow-up, weekly client check-ins, partner outreach

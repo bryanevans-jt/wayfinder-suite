@@ -170,7 +170,6 @@ export function canEditOwnStaffProfile(role: string | null | undefined): boolean
 export function canViewClientProfiles(role: string | null | undefined): boolean {
   return (
     isAdminTierRole(role) ||
-    isHrRole(role) ||
     isAccountantRole(role) ||
     isHospitalitySpecialistRole(role) ||
     isDirectorRole(role)
@@ -181,7 +180,6 @@ export function canViewClientProfiles(role: string | null | undefined): boolean 
 export function canViewStaffOnlyClientNotes(role: string | null | undefined): boolean {
   return (
     isAdminTierRole(role) ||
-    isHrRole(role) ||
     isHospitalitySpecialistRole(role) ||
     isSupervisorRole(role) ||
     isFieldSpecialistRole(role) ||
@@ -203,11 +201,11 @@ export function canEditStaffOnlyDisabilityHistory(role: string | null | undefine
 
 /**
  * Intake → service-start ops (Referral Queue / Intake Calls / Start Client).
- * HR Director inherits Hospitality intake work; Admins can execute and oversee.
+ * Admin tier (including legacy `hr`) and Team Hospitality accounts can execute.
  * Weekly/partner check-ins are separate — see canLogHospitalityCheckIns.
  */
 export function canExecuteHospitalityIntakeOps(role: string | null | undefined): boolean {
-  return isHospitalitySpecialistRole(role) || isHrRole(role) || isAdminTierRole(role);
+  return isHospitalitySpecialistRole(role) || isAdminTierRole(role);
 }
 
 export function canWriteStaffOnlyClientNotes(role: string | null | undefined): boolean {
@@ -216,7 +214,7 @@ export function canWriteStaffOnlyClientNotes(role: string | null | undefined): b
   return canExecuteHospitalityIntakeOps(role) || isSupervisorRole(role);
 }
 
-/** Weekly client / partner check-in logging (not HR — intake-only for HR). */
+/** Weekly client / partner check-in logging (Team Hospitality + admin tier). */
 export function canLogHospitalityCheckIns(role: string | null | undefined): boolean {
   return isHospitalitySpecialistRole(role) || isAdminTierRole(role);
 }
@@ -243,9 +241,9 @@ export function canViewHospitalityWorkspace(role: string | null | undefined): bo
   return isHospitalitySpecialistRole(role) || isAdminTierRole(role);
 }
 
-/** Formal report submissions oversight (Admin / Super Admin / HR) on any client profile. */
+/** Formal report submissions oversight (admin tier) on any client profile. */
 export function canOverseeFormalReportSubmissions(role: string | null | undefined): boolean {
-  return isAdminTierRole(role) || isHrRole(role);
+  return isAdminTierRole(role);
 }
 
 /** Joshua Tree Service Group teammates shown in Team Directory / celebrations. */
@@ -270,9 +268,9 @@ export function isTeamDirectoryMemberRole(role: string | null | undefined): bool
   return (TEAM_DIRECTORY_ROLES as readonly string[]).includes(r);
 }
 
-/** Admin tier or legacy HR may edit team directory celebration fields / Admin titles. */
+/** Admin tier may edit team directory celebration fields / Admin titles. */
 export function canManageTeamDirectory(role: string | null | undefined): boolean {
-  return isAdminTierRole(role) || isHrRole(role);
+  return isAdminTierRole(role);
 }
 
 export function isAssignableStaffRole(
@@ -307,16 +305,25 @@ export function canActorAssignStaffRole(
   return isAdminTierRole(actorRole);
 }
 
-/** Super admin, org admin, or Operations Specialist. */
+/**
+ * Super admin, org admin, Operations Specialist, or legacy `hr`.
+ * Legacy HR accounts are mapped to admin-tier access until Bryan reassigns them —
+ * locking them out would break the remaining holder; ops already owns every HR capability.
+ */
 export function isAdminTierRole(role: string | null | undefined): boolean {
   const r = normalizeRole(role);
-  return r === "super_admin" || r === "admin" || r === "operations_specialist";
+  return (
+    r === "super_admin" ||
+    r === "admin" ||
+    r === "operations_specialist" ||
+    r === "hr"
+  );
 }
 
 /**
  * Staff who may create a `clients` row or activate / convert a referral into active service.
- * Same set as admin tier — not HR, Accounts, hospitality, field, or directors.
- * Public inbound referral forms are separate (no staff role); accepting those still needs this.
+ * Admin tier only (legacy `hr` included via isAdminTierRole). Not Accounts, hospitality,
+ * field, or directors. Public inbound referral forms are separate (no staff role).
  */
 export function canCreateOrActivateClients(role: string | null | undefined): boolean {
   return isAdminTierRole(role);
@@ -329,6 +336,7 @@ export function isSupervisorTierRole(role: string | null | undefined): boolean {
     r === "super_admin" ||
     r === "admin" ||
     r === "operations_specialist" ||
+    r === "hr" ||
     r === "supervisor"
   );
 }
@@ -352,10 +360,9 @@ export function staffHomePath(role: string | null | undefined): string {
   if (r === "counselor") return "/dashboard/counselor";
   if (r === "gvra_supervisor") return "/dashboard/gvra-supervisor";
   if (r === "super_admin") return "/dashboard/super-admin";
-  if (r === "admin" || r === "operations_specialist") return "/dashboard/admin";
+  if (r === "admin" || r === "operations_specialist" || r === "hr") return "/dashboard/admin";
   if (r === "supervisor") return "/dashboard/supervisor";
   if (r === "accountant") return "/dashboard/intake-billing";
-  if (r === "hr") return "/dashboard/hr";
   if (r === "hospitality_specialist") return "/dashboard/hospitality";
   // Legacy `wrt_admin` accounts route to Clients (role no longer assignable from UI).
   if (r === "wrt_admin") return "/dashboard/clients";
@@ -384,8 +391,8 @@ export function roleDisplayName(role: string | null | undefined): string {
     client: "Client",
     support: "Natural Support",
     accountant: "Accounts Specialist",
-    hr: "HR Director",
-    hospitality_specialist: "Hospitality Specialist",
+    hr: "Operations (legacy)",
+    hospitality_specialist: "Team Hospitality",
     operations_specialist: "Operations Specialist",
     wrt_admin: "WRT Admin",
     instructor: "Transition Instructor",

@@ -168,7 +168,7 @@ export async function PATCH(request: NextRequest) {
   }
 }
 
-/** Soft-remove (or permanently delete) Admin / Accounts / HR / Hospitality accounts. */
+/** Soft-remove (or permanently delete) Admin / Accounts / legacy ops / Team Hospitality accounts. */
 export async function DELETE(request: NextRequest) {
   try {
     const hard = request.nextUrl.searchParams.get("hard") === "1";
@@ -195,7 +195,7 @@ export async function DELETE(request: NextRequest) {
       return Response.json(
         {
           error:
-            "Only Admin, Operations Specialist, Accounts Specialist, or legacy HR / Hospitality accounts can be removed here.",
+            "Only Admin, Operations Specialist, Accounts Specialist, legacy operations, or Team Hospitality accounts can be removed here.",
         },
         { status: 400 }
       );

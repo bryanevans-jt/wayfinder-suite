@@ -3,7 +3,6 @@ import { getAppSession } from "@wayfinder/supabase/preview-server";
 import {
   isAdminTierRole,
   isHospitalitySpecialistRole,
-  isHrRole,
   staffHomePath,
 } from "@wayfinder/supabase/roles";
 import { redirect } from "next/navigation";
@@ -13,7 +12,7 @@ export default async function IntakeCallsPage() {
   const role = session?.effectiveRole ?? null;
   if (
     !session ||
-    (!isHospitalitySpecialistRole(role) && !isHrRole(role) && !isAdminTierRole(role))
+    (!isHospitalitySpecialistRole(role) && !isAdminTierRole(role))
   ) {
     redirect(staffHomePath(role));
   }

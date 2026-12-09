@@ -3,11 +3,7 @@ import { minutesToDecimalHours } from "@wayfinder/supabase/es-time-tracking";
 import { fetchAllPostgrestRows } from "@wayfinder/supabase/postgrest-fetch-all";
 import { resolvePayPeriod, type PayrollSettingsRow } from "@wayfinder/supabase/payroll-period";
 import { getAppSession } from "@wayfinder/supabase/preview-server";
-import {
-  isAdminTierRole,
-  isHrRole,
-  isSupervisorRole,
-} from "@wayfinder/supabase/roles";
+import { isAdminTierRole, isSupervisorRole } from "@wayfinder/supabase/roles";
 import { respondWithLoggedError } from "@wayfinder/supabase/error-log";
 import { loadStaffNameById } from "@/lib/operations-data";
 import { loadClientDisplayNameById } from "@/lib/client-display-names";
@@ -17,10 +13,7 @@ import { NextResponse } from "next/server";
 
 function canExportBillable(role: string | null | undefined): boolean {
   return (
-    isSupervisorRole(role) ||
-    isAdminTierRole(role) ||
-    isHrRole(role) ||
-    role === "accountant"
+    isSupervisorRole(role) || isAdminTierRole(role) || role === "accountant"
   );
 }
 

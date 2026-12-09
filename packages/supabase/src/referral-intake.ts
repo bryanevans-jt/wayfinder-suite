@@ -17,11 +17,8 @@ import {
   referralStageLabel,
 } from "./referral-labels";
 import {
-  isAdminRole,
   isAdminTierRole,
   isHospitalitySpecialistRole,
-  isHrRole,
-  isSuperAdminRole,
 } from "./roles";
 import {
   assignReferralFieldSpecialist,
@@ -201,7 +198,7 @@ export async function loadHospitalityIntakeRecipientUserIds(
 }
 
 export function canManageReferrals(role: string | null | undefined): boolean {
-  return isHrRole(role) || isAdminRole(role) || isSuperAdminRole(role) || isAdminTierRole(role);
+  return isAdminTierRole(role);
 }
 
 /**
@@ -210,9 +207,9 @@ export function canManageReferrals(role: string | null | undefined): boolean {
  */
 export { canCreateOrActivateClients } from "./roles";
 
-/** Admin / Super Admin assign ES or TS on Referral Queue when direct assign is enabled. */
+/** Admin tier assign ES or TS on Referral Queue when direct assign is enabled. */
 export function canAssignReferralFieldSpecialist(role: string | null | undefined): boolean {
-  return isAdminRole(role) || isSuperAdminRole(role) || isAdminTierRole(role);
+  return isAdminTierRole(role);
 }
 
 /** Align with ES caseload: null/empty intake is treated as active roster. */

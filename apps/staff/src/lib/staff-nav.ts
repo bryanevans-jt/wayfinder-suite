@@ -1,7 +1,6 @@
 import {
   canAccessFormalReporting,
   canEditOwnStaffProfile,
-  isAdminRole,
   isAdminTierRole,
   isCounselorRole,
   isDirectorRole,
@@ -9,7 +8,6 @@ import {
   isEsRole,
   isFieldSpecialistRole,
   isHospitalitySpecialistRole,
-  isHrRole,
   isInstructorRole,
   isOperationsSpecialistRole,
   isSuperAdminRole,
@@ -460,7 +458,7 @@ export function staffNavSectionsForRole(
     );
   }
 
-  if (isAdminRole(staffRole) || isOperationsSpecialistRole(staffRole)) {
+  if (isAdminTierRole(staffRole) && !isSuperAdminRole(staffRole)) {
     return withHelpAndProfile(
       [
         {
@@ -505,6 +503,7 @@ export function staffNavSectionsForRole(
                   billableHoursNav,
                   reportingNav,
                   ...(hideIntake ? [] : [intakeCallsNav]),
+                  dataExportsNav,
                   communityPartnersNav,
                 ],
                 staffRole
@@ -587,36 +586,6 @@ export function staffNavSectionsForRole(
         {
           label: "Reference",
           items: withTraining(maybePartners([communityPartnersNav], showCp)),
-        },
-      ],
-      staffRole
-    );
-  }
-
-  if (isHrRole(staffRole)) {
-    return withHelpAndProfile(
-      [
-        {
-          label: "HR",
-          items: withPreEtsNav(
-            withPtoNav(
-              [
-                {
-                  href: "/dashboard/hr",
-                  label: "HR Dashboard",
-                  match: (p) => p.startsWith("/dashboard/hr"),
-                },
-                referralQueueNav,
-                ...(hideIntake ? [] : [intakeCallsNav]),
-                intakeBillingNav,
-                billableHoursNav,
-                analyticsNav,
-                dataExportsNav,
-              ],
-              staffRole
-            ),
-            showPreEtsNav
-          ),
         },
       ],
       staffRole
@@ -835,7 +804,7 @@ export function isPreEtsInstructorBlockedStaffPath(pathname: string): boolean {
 
 export function portalPathForRole(role: string | null | undefined): string | null {
   if (isSuperAdminRole(role)) return "/dashboard/super-admin";
-  if (isAdminRole(role) || isOperationsSpecialistRole(role)) return "/dashboard/admin";
+  if (isAdminTierRole(role) && !isSuperAdminRole(role)) return "/dashboard/admin";
   if (role === "supervisor") return "/dashboard/supervisor";
   return null;
 }
@@ -890,7 +859,6 @@ export function staffWorkspaceLabel(staffRole: string | null): string {
   if (isTransitionSpecialistRole(staffRole)) return "Transition Specialist";
   if (isEsRole(staffRole)) return "Employment Specialist";
   if (staffRole === "accountant") return "Accounts Specialist";
-  if (isHrRole(staffRole)) return "HR Director Workspace";
-  if (isHospitalitySpecialistRole(staffRole)) return "Hospitality Workspace";
+  if (isHospitalitySpecialistRole(staffRole)) return "Team Hospitality Workspace";
   return "Team Member Workspace";
 }

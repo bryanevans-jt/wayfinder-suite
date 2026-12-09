@@ -33,7 +33,7 @@ export default async function HospitalityPartnerCheckInsPage() {
       <p className="mt-2 max-w-2xl text-sm text-brand-black/75">
         {canWrite
           ? "Contact every Community Partner at least once each calendar month (Eastern Time). Use Community Partners for the full directory and map."
-          : "Review monthly Community Partner outreach. Logging is available to Operations Specialists, legacy Hospitality Specialists, and Admins."}
+          : "Review monthly Community Partner outreach. Logging is available to Operations Specialists, legacy Team Hospitality accounts, and Admins."}
       </p>
       <HospitalityPartnerCheckInsWorkspace canWrite={canWrite} />
     </main>

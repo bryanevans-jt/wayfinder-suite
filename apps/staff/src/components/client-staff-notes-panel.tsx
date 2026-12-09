@@ -89,7 +89,8 @@ export function ClientStaffNotesPanel({ clientId, canWrite }: Props) {
         Internal staff notes
       </h2>
       <p className="mt-1 text-xs text-brand-black/60">
-        Visible to Super Admin, Admin, HR, Hospitality, Supervisors, and Employment Specialists.
+        Visible to Super Admin, Admin, Operations Specialists, Team Hospitality, Supervisors, and
+        Employment Specialists.
         Not shown to clients, natural supports, or counselors.
       </p>
 

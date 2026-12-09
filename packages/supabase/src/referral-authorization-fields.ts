@@ -7,18 +7,15 @@ import { isIndividualJobPlacementServiceName } from "@wayfinder/branding";
 import {
   canViewClientProfiles,
   isAccountantRole,
-  isAdminRole,
   isAdminTierRole,
   isFieldSpecialistRole,
-  isHrRole,
-  isSuperAdminRole,
   isSupervisorRole,
   isSupervisorTierRole,
 } from "./roles";
 
 /** Same set as canManageReferrals — kept local to avoid a circular import. */
 function isReferralManagerRole(role: string | null | undefined): boolean {
-  return isHrRole(role) || isAdminRole(role) || isSuperAdminRole(role) || isAdminTierRole(role);
+  return isAdminTierRole(role);
 }
 
 /**

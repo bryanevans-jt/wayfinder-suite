@@ -8,7 +8,6 @@ import {
   canEditClientIntakeAppointment,
   isAdminTierRole,
   isFieldSpecialistRole,
-  isHrRole,
   isHospitalitySpecialistRole,
   isSupervisorRole,
 } from "@wayfinder/supabase/roles";
@@ -26,7 +25,7 @@ async function assertCanEditIntakeAppointment(clientId: string) {
 
   const role = session.effectiveRole;
   const orgWide =
-    isHospitalitySpecialistRole(role) || isHrRole(role) || isAdminTierRole(role);
+    isHospitalitySpecialistRole(role) || isAdminTierRole(role);
   if (!orgWide && (isFieldSpecialistRole(role) || isSupervisorRole(role))) {
     const ok = await requireStaffClientAccess(session, clientId);
     if (!ok) {
