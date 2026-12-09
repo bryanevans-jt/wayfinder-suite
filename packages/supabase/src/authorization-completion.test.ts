@@ -9,6 +9,8 @@ import {
   roleMayCorrectAuthorizationEndDate,
   selectAuthorizationsForAutoComplete,
   serviceCompleteBadgeLabel,
+  shouldClearAutoCompletionAfterEndDateCorrection,
+  validateAuthorizationEndDateCorrection,
 } from "./authorization-completion";
 import { addCalendarDaysYmd } from "./authorization-completion-dates";
 import {
@@ -128,6 +130,73 @@ describe("roleMayCorrectAuthorizationEndDate", () => {
     assert.equal(roleMayCorrectAuthorizationEndDate("es"), false);
     assert.equal(roleMayCorrectAuthorizationEndDate("supervisor"), false);
     assert.equal(roleMayCorrectAuthorizationEndDate("vocational_director"), false);
+  });
+});
+
+describe("validateAuthorizationEndDateCorrection", () => {
+  it("requires end on/after start and rejects inverted ranges", () => {
+    assert.deepEqual(
+      validateAuthorizationEndDateCorrection({
+        startDate: "2026-01-01",
+        endDate: "2026-01-31",
+      }),
+      { ok: true, endDate: "2026-01-31" }
+    );
+    assert.equal(
+      validateAuthorizationEndDateCorrection({
+        startDate: "2026-01-01",
+        endDate: "2026-01-01",
+      }).ok,
+      true
+    );
+    const bad = validateAuthorizationEndDateCorrection({
+      startDate: "2026-02-01",
+      endDate: "2026-01-15",
+    });
+    assert.equal(bad.ok, false);
+    if (!bad.ok) {
+      assert.match(bad.error, /on or after/i);
+    }
+    const missing = validateAuthorizationEndDateCorrection({
+      startDate: "2026-01-01",
+      endDate: null,
+    });
+    assert.equal(missing.ok, false);
+  });
+});
+
+describe("shouldClearAutoCompletionAfterEndDateCorrection", () => {
+  it("clears auto completion when the new end date is no longer past grace", () => {
+    assert.equal(
+      shouldClearAutoCompletionAfterEndDateCorrection({
+        completionSource: "auto",
+        completedAt: "2026-02-20T00:00:00Z",
+        newEndDate: "2026-03-15",
+        todayYmd: "2026-03-01",
+        hasLaterOrFutureAuthorization: false,
+      }),
+      true
+    );
+    assert.equal(
+      shouldClearAutoCompletionAfterEndDateCorrection({
+        completionSource: "auto",
+        completedAt: "2026-02-20T00:00:00Z",
+        newEndDate: "2026-01-10",
+        todayYmd: "2026-03-01",
+        hasLaterOrFutureAuthorization: false,
+      }),
+      false
+    );
+    assert.equal(
+      shouldClearAutoCompletionAfterEndDateCorrection({
+        completionSource: "manual",
+        completedAt: "2026-02-20T00:00:00Z",
+        newEndDate: "2026-03-15",
+        todayYmd: "2026-03-01",
+        hasLaterOrFutureAuthorization: false,
+      }),
+      false
+    );
   });
 });
 

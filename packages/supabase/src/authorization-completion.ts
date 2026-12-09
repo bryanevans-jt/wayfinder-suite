@@ -40,6 +40,50 @@ export function roleMayCorrectAuthorizationEndDate(role: string | null | undefin
   return isAdminTierRole(role);
 }
 
+/** Validate corrected end_date >= start_date (YYYY-MM-DD). */
+export function validateAuthorizationEndDateCorrection(opts: {
+  startDate: string | null | undefined;
+  endDate: string | null | undefined;
+}): { ok: true; endDate: string } | { ok: false; error: string } {
+  const start = normalizeAuthYmd(opts.startDate);
+  const end = normalizeAuthYmd(opts.endDate);
+  if (!end) {
+    return { ok: false, error: "Authorization end date is required." };
+  }
+  if (!start) {
+    return { ok: false, error: "Authorization start date is missing." };
+  }
+  if (end < start) {
+    return { ok: false, error: "End date must be on or after the start date." };
+  }
+  return { ok: true, endDate: end };
+}
+
+/**
+ * After an admin typo-fix on end_date: clear auto completion when the row would
+ * no longer be eligible for auto-complete (e.g. end moved into the future or inside grace).
+ * Manual completions are left alone.
+ */
+export function shouldClearAutoCompletionAfterEndDateCorrection(opts: {
+  completionSource: string | null | undefined;
+  completedAt: string | null | undefined;
+  newEndDate: string | null | undefined;
+  todayYmd: string;
+  hasLaterOrFutureAuthorization: boolean;
+  graceDays?: number;
+}): boolean {
+  if (!authorizationIsComplete({ completed_at: opts.completedAt ?? null })) return false;
+  if ((opts.completionSource ?? "").trim().toLowerCase() !== "auto") return false;
+  const stillEligible = authorizationEligibleForAutoComplete({
+    endDate: opts.newEndDate,
+    completedAt: null,
+    todayYmd: opts.todayYmd,
+    hasLaterOrFutureAuthorization: opts.hasLaterOrFutureAuthorization,
+    graceDays: opts.graceDays,
+  });
+  return !stillEligible;
+}
+
 export function authorizationIsComplete(
   row: { completed_at?: string | null } | null | undefined
 ): boolean {

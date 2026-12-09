@@ -27,6 +27,8 @@ type Props = {
   canWrite: boolean;
   /** Accounts / admin tier — mark or undo service complete. */
   canManageCompletion?: boolean;
+  /** Admin tier only — typo-fix end date (same as auth_user_is_admin_tier). */
+  canCorrectEndDate?: boolean;
 };
 
 export function ClientAuthorizationsPanel({
@@ -36,6 +38,7 @@ export function ClientAuthorizationsPanel({
   initialAuthorizations,
   canWrite,
   canManageCompletion = false,
+  canCorrectEndDate = false,
 }: Props) {
   const router = useRouter();
   const [authorizations, setAuthorizations] = useState(initialAuthorizations);
@@ -47,6 +50,9 @@ export function ClientAuthorizationsPanel({
   const [notes, setNotes] = useState("");
   const [busy, setBusy] = useState(false);
   const [completionBusyId, setCompletionBusyId] = useState<string | null>(null);
+  const [editingEndDateId, setEditingEndDateId] = useState<string | null>(null);
+  const [editEndDateValue, setEditEndDateValue] = useState("");
+  const [endDateBusyId, setEndDateBusyId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
 
@@ -122,6 +128,69 @@ export function ClientAuthorizationsPanel({
     }
   }
 
+  function beginEditEndDate(a: ClientAuthorizationListItem) {
+    setError(null);
+    setEditingEndDateId(a.id);
+    setEditEndDateValue((a.endDate ?? "").toString().slice(0, 10));
+  }
+
+  async function saveEndDate(authId: string, startDateYmd: string) {
+    if (!canCorrectEndDate) return;
+    const next = editEndDateValue.trim();
+    if (!next) {
+      setError("Authorization end date is required.");
+      return;
+    }
+    if (next < startDateYmd.slice(0, 10)) {
+      setError("End date must be on or after the start date.");
+      return;
+    }
+    const confirmed = window.confirm(
+      "Only correct typos. A new or extended authorization must be added as a new authorization."
+    );
+    if (!confirmed) return;
+
+    setEndDateBusyId(authId);
+    setError(null);
+    try {
+      const res = await fetch(
+        `/api/clients/${encodeURIComponent(clientId)}/authorizations/${encodeURIComponent(authId)}`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ endDate: next }),
+        }
+      );
+      const data = (await res.json()) as {
+        error?: string;
+        endDate?: string;
+        clearedAutoCompletion?: boolean;
+      };
+      if (!res.ok) {
+        throw new Error(data.error ?? USER_FACING_SYSTEM_ERROR);
+      }
+      setAuthorizations((prev) =>
+        prev.map((a) =>
+          a.id === authId
+            ? {
+                ...a,
+                endDate: data.endDate ?? next,
+                ...(data.clearedAutoCompletion
+                  ? { completedAt: null, completionSource: null }
+                  : {}),
+              }
+            : a
+        )
+      );
+      setEditingEndDateId(null);
+      router.refresh();
+    } catch (err) {
+      setError(friendlyClientError(err));
+    } finally {
+      setEndDateBusyId(null);
+    }
+  }
+
   return (
     <section className="space-y-4 rounded-xl border border-neutral-200 bg-white p-4">
       <div>
@@ -162,9 +231,50 @@ export function ClientAuthorizationsPanel({
                 {a.notes?.trim() ? (
                   <p className="mt-1 text-xs text-brand-black/50">{a.notes}</p>
                 ) : null}
-                {canManageCompletion && a.endDate ? (
-                  <div className="mt-2">
-                    {complete ? (
+                <div className="mt-2 flex flex-wrap items-center gap-3">
+                  {canCorrectEndDate ? (
+                    editingEndDateId === a.id ? (
+                      <div className="flex flex-wrap items-end gap-2">
+                        <label className="block text-xs">
+                          <span className="font-medium text-brand-black/70">End date</span>
+                          <input
+                            type="date"
+                            value={editEndDateValue}
+                            min={a.startDate.slice(0, 10)}
+                            onChange={(e) => setEditEndDateValue(e.target.value)}
+                            disabled={endDateBusyId === a.id}
+                            className="mt-1 block rounded-lg border border-neutral-200 px-2 py-1 text-sm"
+                          />
+                        </label>
+                        <button
+                          type="button"
+                          disabled={endDateBusyId === a.id}
+                          onClick={() => void saveEndDate(a.id, a.startDate)}
+                          className="rounded-lg bg-brand-green px-2.5 py-1 text-xs font-semibold text-white hover:bg-brand-green/90 disabled:opacity-50"
+                        >
+                          {endDateBusyId === a.id ? "Saving…" : "Save"}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={endDateBusyId === a.id}
+                          onClick={() => setEditingEndDateId(null)}
+                          className="text-xs font-semibold text-brand-black/60 hover:underline disabled:opacity-50"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => beginEditEndDate(a)}
+                        className="text-xs font-semibold text-brand-green hover:underline"
+                      >
+                        Edit end date
+                      </button>
+                    )
+                  ) : null}
+                  {canManageCompletion && a.endDate ? (
+                    complete ? (
                       <button
                         type="button"
                         disabled={completionBusyId === a.id}
@@ -182,9 +292,9 @@ export function ClientAuthorizationsPanel({
                       >
                         {completionBusyId === a.id ? "Working…" : "Mark service complete"}
                       </button>
-                    )}
-                  </div>
-                ) : null}
+                    )
+                  ) : null}
+                </div>
               </li>
             );
           })}

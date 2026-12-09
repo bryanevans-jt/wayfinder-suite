@@ -56,6 +56,7 @@ import { ClientStaffNotesPanel } from "@/components/client-staff-notes-panel";
 import {
   authorizationIsComplete,
   canManageAuthorizationCompletion,
+  roleMayCorrectAuthorizationEndDate,
 } from "@wayfinder/supabase/authorization-completion";
 import { syncClientAuthorizationWarnings } from "@wayfinder/supabase/authorization-warnings";
 import {
@@ -566,6 +567,8 @@ export default async function EsClientDetailPage({ params, searchParams }: PageP
   const canAddAuthorization = canAddClientAuthorization(role) && canWriteCasework;
   const canManageAuthCompletion =
     canManageAuthorizationCompletion(role) && !session.isPreviewing;
+  const canCorrectAuthEndDate =
+    roleMayCorrectAuthorizationEndDate(role) && !session.isPreviewing;
   const canWriteNotes = canWriteStaffOnlyClientNotes(role) && !session.isPreviewing;
   const showCheckIns = canLogHospitalityCheckIns(role) || showStaffNotes;
   // Assigned specialists keep formal-report history + launch even when archive locks casework.
@@ -837,6 +840,7 @@ export default async function EsClientDetailPage({ params, searchParams }: PageP
               initialAuthorizations={authorizationList}
               canWrite={canAddAuthorization}
               canManageCompletion={canManageAuthCompletion}
+              canCorrectEndDate={canCorrectAuthEndDate}
             />
           </>
         ) : null}
