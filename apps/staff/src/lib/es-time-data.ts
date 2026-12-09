@@ -923,7 +923,7 @@ export async function loadStaffEsPickerOptions(
     return loadSupervisedEsOptions(admin, userId);
   }
 
-  if (isAdminTierRole(role) || role === "accountant" || role === "hr") {
+  if (isAdminTierRole(role) || role === "accountant") {
     return loadOrgBillableHoursStaffPicker(admin);
   }
 

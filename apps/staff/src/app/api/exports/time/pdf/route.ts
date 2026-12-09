@@ -36,7 +36,6 @@ async function assertTimesheetExportAccess(
     isFieldSpecialistRole(role) ||
     isSupervisorRole(role) ||
     role === "accountant" ||
-    role === "hr" ||
     isAdminTierRole(role);
 
   if (!canAccess) {

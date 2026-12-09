@@ -101,7 +101,7 @@ function sectionsForRole(role: string | null): Section[] {
     ];
   }
 
-  if (isAdminRole(role) || isOperationsSpecialistRole(role)) {
+  if ((isAdminRole(role) || isOperationsSpecialistRole(role)) && !isHrRole(role)) {
     const opsLabel = isOperationsSpecialistRole(role) && !isAdminRole(role) ? "Operations Specialist" : "Admin";
     return [
       {

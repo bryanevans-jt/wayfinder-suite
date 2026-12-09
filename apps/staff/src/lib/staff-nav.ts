@@ -602,7 +602,7 @@ export function staffNavSectionsForRole(
               [
                 {
                   href: "/dashboard/hospitality",
-                  label: "Hospitality Dashboard",
+                  label: "Team Hospitality Dashboard",
                   match: (p) => p === "/dashboard/hospitality",
                 },
                 ...(hideIntake ? [] : [intakeCallsNav]),

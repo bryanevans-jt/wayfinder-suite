@@ -27,8 +27,16 @@ const enabledSettings = {
 };
 
 describe("Pre-ETS Accounts Specialist post-finalization permissions", () => {
-  it("allows Accounts Specialist, Admin, and Super Admin to edit roster after authorization", () => {
-    for (const role of ["accountant", "admin", "super_admin", "Accountant", " Admin "]) {
+  it("allows Accounts Specialist and admin tier to edit roster after authorization", () => {
+    for (const role of [
+      "accountant",
+      "admin",
+      "super_admin",
+      "operations_specialist",
+      "hr",
+      "Accountant",
+      " Admin ",
+    ]) {
       assert.equal(
         canEditPreEtsRosterAfterAuthorization(role),
         true,
@@ -47,7 +55,6 @@ describe("Pre-ETS Accounts Specialist post-finalization permissions", () => {
       "es",
       "transition_specialist",
       "supervisor",
-      "hr",
       "hospitality_specialist",
       "counselor",
       "gvra_supervisor",
@@ -79,7 +86,8 @@ describe("Pre-ETS Accounts Specialist post-finalization permissions", () => {
     assert.equal(canUploadPreEtsWorksheets("admin", enabledSettings), true);
     assert.equal(canUploadPreEtsWorksheets("supervisor", enabledSettings), false);
     assert.equal(canUploadPreEtsWorksheets("es", enabledSettings), false);
-    assert.equal(canUploadPreEtsWorksheets("hr", enabledSettings), false);
+    assert.equal(canUploadPreEtsWorksheets("operations_specialist", enabledSettings), true);
+    assert.equal(canUploadPreEtsWorksheets("hr", enabledSettings), true);
     assert.equal(canUploadPreEtsWorksheets("transition_specialist", enabledSettings), false);
 
     const overrideOn = { ...enabledSettings, worksheet_testing_override_enabled: true };
@@ -90,6 +98,7 @@ describe("Pre-ETS Accounts Specialist post-finalization permissions", () => {
   it("uses planning upload for Admin/Super Admin; Accounts uses auth_match; supervisors cannot", () => {
     assert.equal(usesPreEtsPlanningWorksheetUpload("super_admin"), true);
     assert.equal(usesPreEtsPlanningWorksheetUpload("admin"), true);
+    assert.equal(usesPreEtsPlanningWorksheetUpload("operations_specialist"), true);
     assert.equal(usesPreEtsPlanningWorksheetUpload("accountant"), false);
     assert.equal(usesPreEtsPlanningWorksheetUpload("supervisor"), false);
 

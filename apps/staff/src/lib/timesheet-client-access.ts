@@ -119,7 +119,7 @@ export async function resolveTimesheetPriorClientViewAccess(
     const scope = await loadSupervisorScope(admin, viewerId);
     if (!esUserAllowedForSupervisor(scope, requestedEs)) return denied;
     sourceEsUserId = requestedEs;
-  } else if (isAdminTierRole(role) || role === "hr" || role === "accountant") {
+  } else if (isAdminTierRole(role) || role === "accountant") {
     // These roles already have org-wide profile view; prior-service path is unused.
     return denied;
   } else {

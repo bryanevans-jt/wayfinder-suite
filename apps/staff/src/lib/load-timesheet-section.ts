@@ -57,7 +57,6 @@ export function canAccessWeeklyTimesheetSection(role: string | null | undefined)
     isFieldSpecialistRole(role) ||
     isSupervisorRole(role) ||
     role === "accountant" ||
-    role === "hr" ||
     isAdminTierRole(role)
   );
 }
@@ -104,8 +103,7 @@ export async function loadTimesheetSection(
   const canPickEs =
     isSupervisorRole(role) ||
     isAdminTierRole(role) ||
-    role === "accountant" ||
-    role === "hr";
+    role === "accountant";
 
   const esPickerOptions =
     canPickEs && !isFieldSpecialistRole(role)

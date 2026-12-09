@@ -5,7 +5,7 @@ import {
 } from "./pre-ets-settings";
 import {
   isAccountantRole,
-  isAdminRole,
+  isAdminTierRole,
   isSuperAdminRole,
   isSupervisorRole,
   normalizeRole,
@@ -27,20 +27,20 @@ export function worksheetUploadBypassesDistrictScope(
   return (
     preEtsWorksheetTestingOverrideActive(
       settings ?? { worksheet_testing_override_enabled: false }
-    ) && isAdminRole(r)
+    ) && isAdminTierRole(r)
   );
 }
 
 /**
  * May upload district CSV / workbook.
- * Admin, Accounts Specialist, and Super Admin only — Regional Supervisors cannot.
+ * Admin tier and Accounts Specialist only — Regional Supervisors cannot.
  */
 export function canUploadPreEtsWorksheets(
   role: string | null | undefined,
   settings?: Pick<PreEtsSettingsRow, "worksheet_testing_override_enabled">
 ): boolean {
   const r = normalizeRole(role);
-  if (isSuperAdminRole(r) || isAccountantRole(r) || isAdminRole(r)) return true;
+  if (isSuperAdminRole(r) || isAccountantRole(r) || isAdminTierRole(r)) return true;
   void settings;
   return false;
 }
@@ -116,7 +116,7 @@ export async function loadPreEtsAssignedSchoolIds(
   role: string | null | undefined
 ): Promise<string[] | null> {
   const r = normalizeRole(role);
-  if (isSuperAdminRole(r) || isAccountantRole(r) || isAdminRole(r)) {
+  if (isSuperAdminRole(r) || isAccountantRole(r) || isAdminTierRole(r)) {
     return null;
   }
   if (isSupervisorRole(r)) {
@@ -143,7 +143,7 @@ export async function assertPlanningWorksheetDistrictAllowed(
   }
 
   const r = normalizeRole(role);
-  if (!isAdminRole(r)) {
+  if (!isAdminTierRole(r)) {
     return { ok: false, error: "You do not have permission to upload planning worksheets." };
   }
 
@@ -174,9 +174,7 @@ export async function assertPlanningWorksheetDistrictAllowed(
   return { ok: true };
 }
 
-/** Planning upload + auto-commit (Super Admin or Admin). Accounts Specialist uses auth_match. */
+/** Planning upload + auto-commit (admin tier). Accounts Specialist uses auth_match. */
 export function usesPreEtsPlanningWorksheetUpload(role: string | null | undefined): boolean {
-  const r = normalizeRole(role);
-  if (isSuperAdminRole(r) || isAdminRole(r)) return true;
-  return false;
+  return isAdminTierRole(role);
 }

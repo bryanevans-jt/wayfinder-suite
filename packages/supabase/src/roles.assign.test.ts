@@ -8,7 +8,6 @@ import {
   isAssignableStaffRole,
   isSuperAdminOnlyAssignableRole,
 } from "./roles";
-import { canManageReferrals } from "./referral-intake";
 
 describe("staff role assignment gates", () => {
   it("hides hr from assignable staff roles (enum role remains elsewhere)", () => {
@@ -55,7 +54,7 @@ describe("staff role assignment gates", () => {
     assert.equal(canActorAssignStaffRole("supervisor", "es"), false);
   });
 
-  it("lets Admin tier manage Team Directory (legacy HR Director retired)", () => {
+  it("lets Admin tier manage Team Directory (legacy hr maps to admin tier)", () => {
     assert.equal(canManageTeamDirectory("admin"), true);
     assert.equal(canManageTeamDirectory("super_admin"), true);
     assert.equal(canManageTeamDirectory("operations_specialist"), true);
@@ -65,15 +64,11 @@ describe("staff role assignment gates", () => {
 });
 
 describe("canCreateOrActivateClients", () => {
-  it("allows only super_admin, admin, and operations_specialist", () => {
+  it("allows admin tier including legacy hr mapping", () => {
     assert.equal(canCreateOrActivateClients("super_admin"), true);
     assert.equal(canCreateOrActivateClients("admin"), true);
     assert.equal(canCreateOrActivateClients("operations_specialist"), true);
-  });
-
-  it("denies HR even though HR can still view the referral queue", () => {
-    assert.equal(canManageReferrals("hr"), true);
-    assert.equal(canCreateOrActivateClients("hr"), false);
+    assert.equal(canCreateOrActivateClients("hr"), true);
   });
 
   it("denies Accounts, hospitality, field, supervisors, and directors", () => {
