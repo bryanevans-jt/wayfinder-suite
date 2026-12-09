@@ -11,6 +11,7 @@ import { previewMayViewClient } from "@wayfinder/supabase/preview-policy";
 import { canManageReferrals } from "@wayfinder/supabase/referral-intake";
 import {
   canViewClientProfiles,
+  isAccountantRole,
   isAdminTierRole,
   isDirectorRole,
   isFieldSpecialistRole,
@@ -70,7 +71,13 @@ export async function assertClientProfileAccess(clientId: string, forMutation = 
     }
   } else if (isDirectorRole(role)) {
     allowed = await directorCanAccessClient(admin, role, clientId);
-  } else if (isAdminTierRole(role) || isHrRole(role) || canManageReferrals(role)) {
+  } else if (
+    isAdminTierRole(role) ||
+    isHrRole(role) ||
+    canManageReferrals(role) ||
+    // Accounts may renew authorizations / link earlier enrollments on client profiles.
+    isAccountantRole(role)
+  ) {
     allowed = true;
   } else if (!forMutation && canViewClientProfiles(role)) {
     allowed = true;

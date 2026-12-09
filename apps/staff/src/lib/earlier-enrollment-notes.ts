@@ -1,7 +1,8 @@
 /**
  * Read-only earlier enrollment contact notes for a client's profile.
- * Walks prior_client_id and participant sibling enrollments; never grants write
- * access and never unarchives. Excludes demo and discarded rows.
+ * Walks the full prior_client_id chain (A → B → C) with a depth cap, plus
+ * earlier participant siblings. Never grants write access and never unarchives.
+ * Excludes demo and discarded rows. Billing/exports stay on the current client_id only.
  */
 
 import {
@@ -10,7 +11,13 @@ import {
 } from "@wayfinder/branding";
 import { buildClientActivityFkIds } from "@wayfinder/supabase/client-activity-fk";
 import { listContactLogsForClientIds } from "@wayfinder/supabase/contact-logs-query";
+import {
+  EARLIER_ENROLLMENT_CHAIN_DEPTH_CAP,
+  walkPriorClientIdChain,
+} from "@wayfinder/supabase/prior-enrollment-link";
 import type { SupabaseClient } from "@supabase/supabase-js";
+
+export { EARLIER_ENROLLMENT_CHAIN_DEPTH_CAP, walkPriorClientIdChain };
 
 export type EarlierEnrollmentNotesBlock = {
   clientId: string;
@@ -26,10 +33,12 @@ type EnrollmentRow = {
   profile_id?: string | null;
   participant_id?: string | null;
   prior_client_id?: string | null;
+  current_service_id?: string | null;
   intake_status?: string | null;
   is_demo?: boolean | null;
   archived_at?: string | null;
   created_at?: string | null;
+  service_name?: string | null;
 };
 
 function enrollmentExcluded(row: EnrollmentRow): boolean {
@@ -45,16 +54,18 @@ async function loadEnrollmentRow(
   const full = await admin
     .from("clients")
     .select(
-      "id, full_name, contact_email, user_id, profile_id, participant_id, prior_client_id, intake_status, is_demo, archived_at, created_at"
+      "id, full_name, contact_email, user_id, profile_id, participant_id, prior_client_id, current_service_id, intake_status, is_demo, archived_at, created_at"
     )
     .eq("id", clientId)
     .maybeSingle();
-  if (!full.error && full.data) return full.data as EnrollmentRow;
+  if (!full.error && full.data) {
+    return { ...(full.data as EnrollmentRow), service_name: null };
+  }
 
   const core = await admin
     .from("clients")
     .select(
-      "id, full_name, contact_email, user_id, profile_id, prior_client_id, intake_status, archived_at, created_at"
+      "id, full_name, contact_email, user_id, profile_id, prior_client_id, current_service_id, intake_status, archived_at, created_at"
     )
     .eq("id", clientId)
     .maybeSingle();
@@ -63,27 +74,68 @@ async function loadEnrollmentRow(
     ...(core.data as EnrollmentRow),
     participant_id: null,
     is_demo: null,
+    service_name: null,
   };
 }
 
+async function attachServiceNames(
+  admin: SupabaseClient,
+  rows: EnrollmentRow[]
+): Promise<EnrollmentRow[]> {
+  const serviceIds = [
+    ...new Set(
+      rows
+        .map((r) => (r.current_service_id ?? "").trim())
+        .filter(Boolean)
+    ),
+  ];
+  if (serviceIds.length === 0) return rows;
+  const { data } = await admin.from("services").select("id, name").in("id", serviceIds);
+  const names = new Map(
+    (data ?? []).map((s) => [s.id as string, (s.name as string | null) ?? null])
+  );
+  return rows.map((r) => ({
+    ...r,
+    service_name: r.current_service_id ? names.get(r.current_service_id) ?? null : null,
+  }));
+}
+
 /**
- * Collect earlier enrollment client ids (prior chain + same participant, earlier created_at).
+ * Collect earlier enrollment client ids (full prior_client_id chain + same participant, earlier created_at).
  */
 export async function resolveEarlierEnrollmentClientIds(
   admin: SupabaseClient,
   current: EnrollmentRow
 ): Promise<EnrollmentRow[]> {
   const byId = new Map<string, EnrollmentRow>();
+  const priorById: Record<string, string | null | undefined> = {
+    [current.id]: current.prior_client_id ?? null,
+  };
 
-  let priorId = (current.prior_client_id ?? "").trim();
+  // Prefetch chain hop-by-hop so walkPriorClientIdChain can order the ids.
+  let probe = (current.prior_client_id ?? "").trim();
   let guard = 0;
-  while (priorId && guard < 8) {
+  while (probe && guard < EARLIER_ENROLLMENT_CHAIN_DEPTH_CAP) {
     guard += 1;
-    if (priorId === current.id || byId.has(priorId)) break;
-    const row = await loadEnrollmentRow(admin, priorId);
+    if (probe === current.id || byId.has(probe)) break;
+    const row = await loadEnrollmentRow(admin, probe);
     if (!row || enrollmentExcluded(row)) break;
     byId.set(row.id, row);
-    priorId = (row.prior_client_id ?? "").trim();
+    priorById[row.id] = row.prior_client_id ?? null;
+    probe = (row.prior_client_id ?? "").trim();
+  }
+
+  const chainIds = walkPriorClientIdChain({
+    currentId: current.id,
+    startPriorId: current.prior_client_id,
+    priorById,
+    depthCap: EARLIER_ENROLLMENT_CHAIN_DEPTH_CAP,
+  });
+  // Keep only chain rows that loaded successfully (order preserved by chainIds).
+  const ordered: EnrollmentRow[] = [];
+  for (const id of chainIds) {
+    const row = byId.get(id);
+    if (row) ordered.push(row);
   }
 
   const participantId = (current.participant_id ?? "").trim();
@@ -91,7 +143,7 @@ export async function resolveEarlierEnrollmentClientIds(
     const siblings = await admin
       .from("clients")
       .select(
-        "id, full_name, contact_email, user_id, profile_id, participant_id, prior_client_id, intake_status, is_demo, archived_at, created_at"
+        "id, full_name, contact_email, user_id, profile_id, participant_id, prior_client_id, current_service_id, intake_status, is_demo, archived_at, created_at"
       )
       .eq("participant_id", participantId)
       .neq("id", current.id)
@@ -101,14 +153,25 @@ export async function resolveEarlierEnrollmentClientIds(
       for (const row of (siblings.data ?? []) as EnrollmentRow[]) {
         if (enrollmentExcluded(row)) continue;
         if (currentCreated && (row.created_at ?? "") >= currentCreated) continue;
+        if (byId.has(row.id)) continue;
         byId.set(row.id, row);
+        ordered.push(row);
       }
     }
   }
 
-  return [...byId.values()].sort((a, b) =>
+  const sorted = ordered.sort((a, b) =>
     String(b.created_at ?? "").localeCompare(String(a.created_at ?? ""))
   );
+  return attachServiceNames(admin, sorted);
+}
+
+function enrollmentLabel(row: EnrollmentRow): string {
+  const name =
+    row.full_name?.trim() || row.contact_email || `Enrollment ${row.id.slice(0, 8)}`;
+  const service = (row.service_name ?? "").trim();
+  if (service) return `${name} · ${service}`;
+  return name;
 }
 
 export async function loadEarlierEnrollmentNotesBlocks(
@@ -158,10 +221,7 @@ export async function loadEarlierEnrollmentNotesBlocks(
 
     blocks.push({
       clientId: row.id,
-      label:
-        row.full_name?.trim() ||
-        row.contact_email ||
-        `Earlier enrollment ${row.id.slice(0, 8)}`,
+      label: enrollmentLabel(row),
       feed,
     });
   }

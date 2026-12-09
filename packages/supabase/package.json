@@ -69,6 +69,7 @@
     "./client-authorizations": "./src/client-authorizations.ts",
     "./authorization-completion": "./src/authorization-completion.ts",
     "./prior-enrollment-search": "./src/prior-enrollment-search.ts",
+    "./prior-enrollment-link": "./src/prior-enrollment-link.ts",
     "./referral-field-specialists": "./src/referral-field-specialists.ts",
     "./caseload-assignee": "./src/caseload-assignee.ts",
     "./referral-services": "./src/referral-services.ts",

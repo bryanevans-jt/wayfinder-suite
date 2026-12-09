@@ -1324,43 +1324,19 @@ export async function linkReferralPriorEnrollment(
   admin: SupabaseClient,
   opts: { clientId: string; priorClientId: string | null; actorUserId: string }
 ): Promise<{ ok: true } | { error: string }> {
-  if (opts.priorClientId) {
-    if (opts.priorClientId === opts.clientId) {
-      return { error: "Cannot link a referral to itself." };
-    }
-    const { data: prior, error: priorErr } = await admin
-      .from("clients")
-      .select("id, archived_at")
-      .eq("id", opts.priorClientId)
-      .maybeSingle();
-    if (priorErr) return { error: priorErr.message };
-    if (!prior) return { error: "Previous enrollment not found." };
-    const closure = await isPriorEnrollmentClosed(admin, opts.priorClientId);
-    if (!closure.closed) {
-      return { error: closure.error };
-    }
-  }
-
-  const { error } = await admin
-    .from("clients")
-    .update({ prior_client_id: opts.priorClientId })
-    .eq("id", opts.clientId);
-  if (error) {
-    if (error.message.includes("prior_client_id")) {
-      return {
-        error:
-          "Previous enrollment linking is not available yet. Apply the latest database migration.",
-      };
-    }
-    return { error: error.message };
-  }
-
-  await admin.from("client_intake_events").insert({
-    client_id: opts.clientId,
-    actor_user_id: opts.actorUserId,
-    event_type: "prior_enrollment_linked",
-    to_value: opts.priorClientId,
+  const { setClientPriorEnrollmentLink } = await import("./prior-enrollment-link");
+  const result = await setClientPriorEnrollmentLink(admin, {
+    clientId: opts.clientId,
+    priorClientId: opts.priorClientId,
+    actorUserId: opts.actorUserId,
+    requireClosedPrior: true,
+    isPriorClosed: async (priorClientId) => {
+      const closure = await isPriorEnrollmentClosed(admin, priorClientId);
+      if (closure.closed) return { closed: true };
+      return { closed: false, error: closure.error };
+    },
   });
+  if ("error" in result) return { error: result.error };
   return { ok: true };
 }
 

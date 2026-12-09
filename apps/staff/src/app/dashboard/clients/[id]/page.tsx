@@ -92,6 +92,8 @@ import { loadIjpSignatureUiStatus } from "@/lib/ijp-attestation-status";
 import { ServiceEpisodeBadges } from "@/components/service-episode-badges";
 import { VocationalServiceRenderedExportPanel } from "@/components/vocational-service-rendered-export-panel";
 import { loadEarlierEnrollmentNotesBlocks } from "@/lib/earlier-enrollment-notes";
+import { ClientPriorEnrollmentPanel } from "@/components/client-prior-enrollment-panel";
+import { canLinkPriorEnrollment } from "@wayfinder/supabase/prior-enrollment-link";
 import { loadClientEpisodeContext } from "@/lib/client-episode-data";
 import { resolveTimesheetPriorClientViewAccess } from "@/lib/timesheet-client-access";
 import { monthLabelFromKey } from "@/lib/es-time-data";
@@ -554,6 +556,17 @@ export default async function EsClientDetailPage({ params, searchParams }: PageP
     canManageAuthorizationCompletion(role) && !session.isPreviewing;
   const canCorrectAuthEndDate =
     roleMayCorrectAuthorizationEndDate(role) && !session.isPreviewing;
+  const canEditPriorEnrollmentLink =
+    canLinkPriorEnrollment(role) && !session.isPreviewing;
+  const linkedPriorRow = client.prior_client_id
+    ? await loadClientDetailRow(admin, client.prior_client_id)
+    : null;
+  const linkedPriorForPanel = client.prior_client_id
+    ? {
+        id: client.prior_client_id,
+        fullName: linkedPriorRow?.full_name ?? null,
+      }
+    : null;
   const canWriteNotes = canWriteStaffOnlyClientNotes(role) && !session.isPreviewing;
   const showCheckIns = canLogHospitalityCheckIns(role) || showStaffNotes;
   // Assigned specialists keep formal-report history + launch even when archive locks casework.
@@ -836,6 +849,14 @@ export default async function EsClientDetailPage({ params, searchParams }: PageP
           </>
         ) : null}
 
+        {canEditPriorEnrollmentLink || client.prior_client_id ? (
+          <ClientPriorEnrollmentPanel
+            clientId={client.id as string}
+            canWrite={canEditPriorEnrollmentLink}
+            linkedPrior={linkedPriorForPanel}
+          />
+        ) : null}
+
         {showDisabilityHistory ? (
           <ClientDisabilityHistoryPanel
             clientId={client.id as string}
@@ -981,8 +1002,10 @@ export default async function EsClientDetailPage({ params, searchParams }: PageP
               </span>
             </summary>
             <p className="mt-2 text-sm text-brand-black/70">
-              Contact notes from earlier enrollments for this person. Visible to anyone who can view
-              this client. Read-only — does not open write access to the old record or unarchive it.
+              Contact notes from the full earlier enrollment chain (and earlier participant
+              enrollments) for this person. Visible to anyone who can view this client, including
+              the assigned specialist. Read-only — does not open write access to old records or
+              unarchive them, and does not affect this enrollment&apos;s billing or exports.
             </p>
             <div className="mt-4 space-y-6">
               {earlierEnrollmentBlocks.map((block) => (

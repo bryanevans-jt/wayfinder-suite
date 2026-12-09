@@ -933,6 +933,11 @@ export function ReferralQueueWorkspace() {
                               <button
                                 type="button"
                                 disabled={busyId === c.id}
+                                title={
+                                  linked
+                                    ? "Clear the earlier enrollment link"
+                                    : "Keep this referral as its own record and point prior_client_id at the archived enrollment (does not reactivate or merge)"
+                                }
                                 className="rounded border border-amber-300 bg-white px-2 py-0.5 text-xs font-medium hover:bg-amber-100 disabled:opacity-50"
                                 onClick={() =>
                                   void runAction(c.id, "link_prior", {
@@ -940,7 +945,7 @@ export function ReferralQueueWorkspace() {
                                   })
                                 }
                               >
-                                {linked ? "Clear link" : "Link previous enrollment"}
+                                {linked ? "Clear earlier enrollment link" : "Link to earlier enrollment"}
                               </button>
                             </>
                           ) : canAddAuthorizationToExisting ? (
