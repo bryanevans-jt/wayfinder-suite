@@ -83,7 +83,21 @@ export const DIRECTOR_BLOCKED_PATH_PREFIXES = [
   "/api/exports",
 ] as const;
 
+/** Assigned-caseload exception: vocational directors may hit this one export route only. */
+export const DIRECTOR_ASSIGNED_CASELOAD_EXPORT_PATH =
+  "/api/exports/client-activity-report" as const;
+
+export function isDirectorAssignedCaseloadExportPath(pathname: string): boolean {
+  return (
+    pathname === DIRECTOR_ASSIGNED_CASELOAD_EXPORT_PATH ||
+    pathname.startsWith(`${DIRECTOR_ASSIGNED_CASELOAD_EXPORT_PATH}/`)
+  );
+}
+
 export function isDirectorBlockedStaffPath(pathname: string): boolean {
+  if (isDirectorAssignedCaseloadExportPath(pathname)) {
+    return false;
+  }
   return DIRECTOR_BLOCKED_PATH_PREFIXES.some(
     (p) => pathname === p || pathname.startsWith(`${p}/`)
   );
@@ -118,6 +132,7 @@ export const DIRECTOR_ALLOWED_PATH_PREFIXES = [
   "/api/billable-hours",
   "/api/hospitality/client-es",
   "/api/portal/assignments",
+  "/api/exports/client-activity-report",
   "/api/auth",
   "/api/preview",
   "/api/health",

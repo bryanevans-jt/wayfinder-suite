@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { buildRendezvousAppUrl } from "@wayfinder/branding";
+import { createServiceRoleClient } from "@wayfinder/supabase/admin-server";
 import { getAppSession } from "@wayfinder/supabase/preview-server";
 import {
   isDirectorRole,
@@ -10,6 +11,8 @@ import {
 } from "@wayfinder/supabase/roles";
 import { directorVisibleStaffRoles } from "@wayfinder/supabase/director-scope";
 import { redirect } from "next/navigation";
+import { DirectorMyCaseload } from "@/components/director-my-caseload";
+import { loadDirectorAssignedCaseload } from "@/lib/director-my-caseload-data";
 
 export default async function DirectorHomePage() {
   const session = await getAppSession();
@@ -21,6 +24,16 @@ export default async function DirectorHomePage() {
 
   const scopeRoles = directorVisibleStaffRoles(role);
   const scopeLabels = scopeRoles.map((r) => roleDisplayName(r)).join(", ");
+
+  let myCaseload: Awaited<ReturnType<typeof loadDirectorAssignedCaseload>> = [];
+  if (isVocationalDirectorRole(role)) {
+    try {
+      const admin = createServiceRoleClient();
+      myCaseload = await loadDirectorAssignedCaseload(admin, session.effectiveUserId);
+    } catch {
+      myCaseload = [];
+    }
+  }
 
   return (
     <main className="mx-auto max-w-3xl space-y-8 px-4 py-10 sm:px-6">
@@ -38,6 +51,8 @@ export default async function DirectorHomePage() {
           . Admin, user management, and Accounts-only authorization edits stay blocked.
         </p>
       </div>
+
+      {isVocationalDirectorRole(role) ? <DirectorMyCaseload clients={myCaseload} /> : null}
 
       <ul className="space-y-3">
         <li>
@@ -70,7 +85,8 @@ export default async function DirectorHomePage() {
           <li className="rounded-2xl border border-dashed border-brand-green/25 bg-brand-green/5 px-5 py-4 text-sm text-brand-black/65">
             Vocational services in scope: supported employment, IJP, WRT, and job coaching via client
             and billable-hour views. You can reassign specialists and supervisor links for your
-            division.
+            division. Assigned clients above also unlock contact logs, IJP attestations, and the
+            client activity report for those cases.
           </li>
         ) : null}
         <li>

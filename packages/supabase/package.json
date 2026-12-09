@@ -69,6 +69,7 @@
     "./client-authorizations": "./src/client-authorizations.ts",
     "./prior-enrollment-search": "./src/prior-enrollment-search.ts",
     "./referral-field-specialists": "./src/referral-field-specialists.ts",
+    "./caseload-assignee": "./src/caseload-assignee.ts",
     "./referral-services": "./src/referral-services.ts",
     "./referral-labels": "./src/referral-labels.ts",
     "./counselor-dedupe": "./src/counselor-dedupe.ts",

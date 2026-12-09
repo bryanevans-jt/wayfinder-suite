@@ -16,7 +16,10 @@ import {
 } from "@wayfinder/supabase";
 import { isAdminTierRole } from "@wayfinder/supabase/roles";
 import { recordEsClientAssignmentEvent } from "@wayfinder/supabase/es-client-assignment-events";
-import { isCaseloadAssigneeRole } from "@/lib/caseload-assignee";
+import {
+  caseloadAssigneeBypassesSupervisorTeamLink,
+  isCaseloadAssigneeRole,
+} from "@/lib/caseload-assignee";
 import { NextRequest } from "next/server";
 
 export const dynamic = "force-dynamic";
@@ -95,9 +98,20 @@ async function resolveEsUserId(
       return "That caseload assignee account was not found.";
     }
     if (!isCaseloadAssigneeRole(profile.role as string)) {
-      return "Caseload can only be assigned to an Employment Specialist, Transition Specialist, or supervisor.";
+      return "Caseload can only be assigned to an Employment Specialist, Transition Specialist, supervisor, or vocational director.";
     }
     return null;
+  }
+
+  async function assigneeAllowedInSupervisorScope(
+    userId: string,
+    targetRole: string | null | undefined
+  ): Promise<boolean> {
+    if (!scope) return true;
+    if (caseloadAssigneeBypassesSupervisorTeamLink(targetRole)) return true;
+    return clientId
+      ? esUserAllowedForSupervisorClient(admin, scope, userId, clientId)
+      : Promise.resolve(esUserAllowedForSupervisor(scope, userId));
   }
 
   if (esEmail?.trim()) {
@@ -105,34 +119,34 @@ async function resolveEsUserId(
     if (!resolved) {
       return { error: "No Wayfinder account found for that Employment Specialist email." };
     }
+    const { data: assigneeProfile } = await admin
+      .from("profiles")
+      .select("role")
+      .eq("id", resolved)
+      .maybeSingle();
     const assigneeErr = await validateCaseloadAssignee(resolved);
     if (assigneeErr) {
       return { error: assigneeErr };
     }
-    if (scope) {
-      const allowed = clientId
-        ? await esUserAllowedForSupervisorClient(admin, scope, resolved, clientId)
-        : esUserAllowedForSupervisor(scope, resolved);
-      if (!allowed) {
-        return { error: "That team member is outside your supervisor scope." };
-      }
+    if (!(await assigneeAllowedInSupervisorScope(resolved, assigneeProfile?.role as string))) {
+      return { error: "That team member is outside your supervisor scope." };
     }
     return { esUserId: resolved };
   }
 
   if (esUserId?.trim()) {
     const id = esUserId.trim();
+    const { data: assigneeProfile } = await admin
+      .from("profiles")
+      .select("role")
+      .eq("id", id)
+      .maybeSingle();
     const assigneeErr = await validateCaseloadAssignee(id);
     if (assigneeErr) {
       return { error: assigneeErr };
     }
-    if (scope) {
-      const allowed = clientId
-        ? await esUserAllowedForSupervisorClient(admin, scope, id, clientId)
-        : esUserAllowedForSupervisor(scope, id);
-      if (!allowed) {
-        return { error: "That team member is outside your supervisor scope." };
-      }
+    if (!(await assigneeAllowedInSupervisorScope(id, assigneeProfile?.role as string))) {
+      return { error: "That team member is outside your supervisor scope." };
     }
     return { esUserId: id };
   }

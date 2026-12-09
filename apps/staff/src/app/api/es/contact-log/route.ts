@@ -2,10 +2,12 @@ import { saveClientContactLog } from "@/lib/save-client-contact-log";
 import { recordContactLogEvent } from "@/lib/contact-log-events";
 import { clientInSupervisorScope, loadSupervisorScope } from "@/lib/supervisor-client-scope";
 import { esIsAssignedToClient } from "@/lib/es-caseload-data";
+import { roleMayWorkAssignedCaseload } from "@wayfinder/supabase/caseload-assignee";
 import {
   createServerClient,
   isFieldSpecialistRole,
   isSupervisorRole,
+  isVocationalDirectorRole,
 } from "@wayfinder/supabase";
 import { createServiceRoleClient } from "@wayfinder/supabase/admin-server";
 import {
@@ -67,10 +69,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: false, error: USER_FACING_AUTH_REQUIRED }, { status: 401 });
   }
 
-  if (
-    !isFieldSpecialistRole(session.effectiveRole) &&
-    !isSupervisorRole(session.effectiveRole)
-  ) {
+  if (!roleMayWorkAssignedCaseload(session.effectiveRole)) {
     return NextResponse.json({ ok: false, error: USER_FACING_FORBIDDEN }, { status: 403 });
   }
 
@@ -101,7 +100,7 @@ export async function POST(request: Request) {
   }
 
   let allowed = false;
-  if (isFieldSpecialistRole(session.effectiveRole)) {
+  if (isFieldSpecialistRole(session.effectiveRole) || isVocationalDirectorRole(session.effectiveRole)) {
     allowed = await esIsAssignedToClient(session.effectiveUserId, clientId);
   } else if (isSupervisorRole(session.effectiveRole)) {
     const scope = await loadSupervisorScope(admin, session.effectiveUserId);
@@ -189,10 +188,7 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ ok: false, error: USER_FACING_AUTH_REQUIRED }, { status: 401 });
   }
 
-  if (
-    !isFieldSpecialistRole(session.effectiveRole) &&
-    !isSupervisorRole(session.effectiveRole)
-  ) {
+  if (!roleMayWorkAssignedCaseload(session.effectiveRole)) {
     return NextResponse.json({ ok: false, error: USER_FACING_FORBIDDEN }, { status: 403 });
   }
 
@@ -228,7 +224,7 @@ export async function PATCH(request: Request) {
   }
 
   let allowed = false;
-  if (isFieldSpecialistRole(session.effectiveRole)) {
+  if (isFieldSpecialistRole(session.effectiveRole) || isVocationalDirectorRole(session.effectiveRole)) {
     allowed = await esIsAssignedToClient(session.effectiveUserId, clientId);
   } else if (isSupervisorRole(session.effectiveRole)) {
     const scope = await loadSupervisorScope(admin, session.effectiveUserId);

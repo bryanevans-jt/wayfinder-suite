@@ -1,21 +1,20 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import {
+  CASELOAD_ASSIGNEE_ROLES,
+  caseloadAssigneePickerLabel,
+  isCaseloadAssigneeRole,
+  type CaseloadAssigneeRole,
+} from "./caseload-assignee";
 import { recordEsClientAssignmentEvent } from "./es-client-assignment-events";
-import { isFieldSpecialistRole, isSupervisorRole } from "./roles";
-
-function isCaseloadAssigneeRole(role: string): boolean {
-  return isFieldSpecialistRole(role) || isSupervisorRole(role);
-}
 
 export type FieldSpecialistOptionGroup = "office_es" | "office_ts" | "other";
 
 export type FieldSpecialistOption = {
   userId: string;
   fullName: string;
-  role: "es" | "transition_specialist" | "supervisor";
+  role: CaseloadAssigneeRole;
   group: FieldSpecialistOptionGroup;
 };
-
-const ASSIGNEE_ROLES = ["es", "transition_specialist", "supervisor"] as const;
 
 function displayName(fullName: string | null | undefined, email: string | null | undefined): string {
   const name = (fullName ?? "").trim();
@@ -26,7 +25,8 @@ function displayName(fullName: string | null | undefined, email: string | null |
 function roleSortRank(role: string): number {
   if (role === "es") return 0;
   if (role === "transition_specialist") return 1;
-  return 2;
+  if (role === "supervisor") return 2;
+  return 3;
 }
 
 /** Staff pickers for Referral Queue: office ES, office TS, then all other field specialists + supervisors. */
@@ -37,7 +37,7 @@ export async function loadReferralFieldSpecialistOptions(
   const { data: profiles, error } = await admin
     .from("profiles")
     .select("id, full_name, role, is_active")
-    .in("role", [...ASSIGNEE_ROLES])
+    .in("role", [...CASELOAD_ASSIGNEE_ROLES])
     .eq("is_active", true);
 
   if (error) {
@@ -69,9 +69,13 @@ export async function loadReferralFieldSpecialistOptions(
     if (inOffice && role === "es") group = "office_es";
     else if (inOffice && role === "transition_specialist") group = "office_ts";
 
+    const fullName = displayName(row.full_name as string | null, null);
     options.push({
       userId,
-      fullName: displayName(row.full_name as string | null, null),
+      fullName:
+        role === "vocational_director"
+          ? caseloadAssigneePickerLabel(fullName, role)
+          : fullName,
       role: role as FieldSpecialistOption["role"],
       group,
     });
@@ -177,8 +181,8 @@ export async function assignReferralFieldSpecialist(
   }
 
   const role = String(profile.role ?? "").toLowerCase();
-  if (!isFieldSpecialistRole(role) && !isSupervisorRole(role)) {
-    return { error: "Caseload can only be assigned to an ES, TS, or supervisor." };
+  if (!isCaseloadAssigneeRole(role)) {
+    return { error: "Caseload can only be assigned to an ES, TS, supervisor, or vocational director." };
   }
 
   const { data: client } = await admin

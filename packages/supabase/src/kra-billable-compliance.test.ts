@@ -9,11 +9,12 @@ import { KRA_ROSTER_ROLES } from "./kra-billable-compliance";
 import { POSTGREST_DEFAULT_PAGE_SIZE } from "./postgrest-fetch-all";
 
 describe("KRA roster roles", () => {
-  it("includes supervisors alongside ES and transition specialists", () => {
+  it("includes supervisors and vocational directors alongside ES and transition specialists", () => {
     assert.deepEqual([...KRA_ROSTER_ROLES].sort(), [
       "es",
       "supervisor",
       "transition_specialist",
+      "vocational_director",
     ]);
   });
 });

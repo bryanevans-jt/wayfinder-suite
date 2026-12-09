@@ -6,12 +6,15 @@ import { useRouter } from "next/navigation";
 export type ClientEsOption = {
   id: string;
   name: string;
-  role?: "es" | "transition_specialist" | "supervisor";
+  role?: "es" | "transition_specialist" | "supervisor" | "vocational_director";
 };
 
 function roleSuffix(role: ClientEsOption["role"]): string {
   if (role === "transition_specialist") return "TS";
   if (role === "supervisor") return "Supervisor";
+  if (role === "vocational_director") {
+    return "Director of Development & Vocational Services";
+  }
   return "ES";
 }
 

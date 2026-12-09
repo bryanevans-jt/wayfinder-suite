@@ -1,11 +1,8 @@
 import { createServiceRoleClient } from "@wayfinder/supabase/admin-server";
 import { recordEsClientAssignmentEvent } from "@wayfinder/supabase/es-client-assignment-events";
 import { getAppSession, assertNotPreviewMutation } from "@wayfinder/supabase/preview-server";
-import {
-  canAssignClientEs,
-  isDirectorRole,
-  isFieldSpecialistRole,
-} from "@wayfinder/supabase/roles";
+import { isCaseloadAssigneeRole } from "@wayfinder/supabase/caseload-assignee";
+import { canAssignClientEs, isDirectorRole } from "@wayfinder/supabase/roles";
 import {
   clientAssignmentLockedByArchive,
   directorCanAccessClient,
@@ -83,11 +80,11 @@ export async function PATCH(request: Request) {
       );
     }
     const role = String(profile.role ?? "").toLowerCase();
-    if (!isFieldSpecialistRole(role) && role !== "supervisor") {
+    if (!isCaseloadAssigneeRole(role)) {
       return NextResponse.json(
         {
           error:
-            "Caseload can only be assigned to an Employment Specialist, Transition Specialist, or supervisor.",
+            "Caseload can only be assigned to an Employment Specialist, Transition Specialist, supervisor, or vocational director.",
         },
         { status: 400 }
       );

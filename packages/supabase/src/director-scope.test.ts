@@ -67,6 +67,9 @@ describe("director role helpers", () => {
     assert.equal(isDirectorBlockedStaffPath("/dashboard/super-admin/users"), true);
     assert.equal(isDirectorBlockedStaffPath("/dashboard/ijp-billing"), true);
     assert.equal(isDirectorBlockedStaffPath("/dashboard/exports"), true);
+    assert.equal(isDirectorBlockedStaffPath("/api/exports"), true);
+    assert.equal(isDirectorBlockedStaffPath("/api/exports/billable"), true);
+    assert.equal(isDirectorBlockedStaffPath("/api/exports/client-activity-report"), false);
     assert.equal(isDirectorBlockedStaffPath("/api/portal/users"), true);
     assert.equal(
       isDirectorAllowedStaffPath("/dashboard/clients", "transition_director"),
@@ -87,6 +90,14 @@ describe("director role helpers", () => {
     assert.equal(
       isDirectorAllowedStaffPath("/api/portal/assignments", "vocational_director"),
       true
+    );
+    assert.equal(
+      isDirectorAllowedStaffPath("/api/exports/client-activity-report", "vocational_director"),
+      true
+    );
+    assert.equal(
+      isDirectorAllowedStaffPath("/api/exports/billable", "vocational_director"),
+      false
     );
   });
 

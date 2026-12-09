@@ -97,14 +97,14 @@ export type PortalBootstrap = {
     display_name: string;
     office_ids: string[];
   }[];
-  /** ES, Transition Specialists, and supervisors eligible for direct client caseload assignment. */
+  /** ES, Transition Specialists, supervisors, and vocational directors eligible for caseload assignment. */
   caseloadAssignees: {
     id: string;
     email: string;
     full_name: string | null;
     display_name: string;
     office_ids: string[];
-    role: "es" | "transition_specialist" | "supervisor";
+    role: "es" | "transition_specialist" | "supervisor" | "vocational_director";
     is_active: boolean;
   }[];
   esStaff: {
@@ -887,7 +887,8 @@ export async function loadPortalBootstrap(
         (p) =>
           (p.role === "es" ||
             p.role === "transition_specialist" ||
-            p.role === "supervisor") &&
+            p.role === "supervisor" ||
+            p.role === "vocational_director") &&
           p.is_active !== false
       );
 
@@ -898,6 +899,7 @@ export async function loadPortalBootstrap(
         assigneeProfiles = assigneeProfiles.filter((p) => {
           const id = p.id as string;
           if (id === scope.supervisorUserId) return true;
+          if (p.role === "vocational_director") return true;
           if (p.role === "supervisor") return false;
           return (
             esSet.has(id) ||
@@ -910,20 +912,27 @@ export async function loadPortalBootstrap(
         .map((p) => {
           const id = p.id as string;
           const profile = profileById.get(id);
-          const isSupervisor = p.role === "supervisor";
-          const isTs = p.role === "transition_specialist";
+          const role = p.role as
+            | "es"
+            | "transition_specialist"
+            | "supervisor"
+            | "vocational_director";
           const name = staffNameFor(id);
+          const display_name =
+            role === "supervisor"
+              ? `${name} (Regional Supervisor)`
+              : role === "transition_specialist"
+                ? `${name} (Transition Specialist)`
+                : role === "vocational_director"
+                  ? `${name} (Director of Development & Vocational Services)`
+                  : name;
           return {
             id,
             email: emailById.get(id) ?? "",
             full_name: profile?.full_name ?? null,
-            display_name: isSupervisor
-              ? `${name} (Regional Supervisor)`
-              : isTs
-                ? `${name} (Transition Specialist)`
-                : name,
+            display_name,
             office_ids: staffOfficeByUser.get(id) ?? [],
-            role: p.role as "es" | "transition_specialist" | "supervisor",
+            role,
             is_active: true,
           };
         })

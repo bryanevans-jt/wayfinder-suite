@@ -1,4 +1,8 @@
 import type { createServiceRoleClient } from "@wayfinder/supabase/admin-server";
+import {
+  CASELOAD_ASSIGNEE_ROLES,
+  type CaseloadAssigneeRole,
+} from "@wayfinder/supabase/caseload-assignee";
 import { loadStaffNameById } from "@/lib/staff-names";
 import {
   filterSunsetCounselors,
@@ -30,7 +34,7 @@ export type HospitalityCounselorOption = {
 export type HospitalityEsOption = {
   id: string;
   name: string;
-  role: "es" | "transition_specialist" | "supervisor";
+  role: CaseloadAssigneeRole;
 };
 
 export async function loadHospitalityIntakeOptions(admin: Admin): Promise<{
@@ -56,7 +60,7 @@ export async function loadHospitalityIntakeOptions(admin: Admin): Promise<{
       admin
         .from("profiles")
         .select("id, role")
-        .in("role", ["es", "transition_specialist", "supervisor"])
+        .in("role", [...CASELOAD_ASSIGNEE_ROLES])
         .eq("is_active", true),
     ]);
 
@@ -95,18 +99,18 @@ export async function loadHospitalityIntakeOptions(admin: Admin): Promise<{
 
   const esUsers: HospitalityEsOption[] = (esRows ?? [])
     .map((r) => {
-      const role = String(r.role ?? "es").toLowerCase();
-      const mappedRole =
+      const role = String(r.role ?? "es").toLowerCase() as CaseloadAssigneeRole;
+      const mappedRole: CaseloadAssigneeRole =
         role === "supervisor"
-          ? ("supervisor" as const)
+          ? "supervisor"
           : role === "transition_specialist"
-            ? ("transition_specialist" as const)
-            : ("es" as const);
-      const fallbackName =
-        mappedRole === "transition_specialist" ? "Transition Specialist" : "Employment Specialist";
+            ? "transition_specialist"
+            : role === "vocational_director"
+              ? "vocational_director"
+              : "es";
       return {
         id: r.id as string,
-        name: nameById.get(r.id as string) ?? fallbackName,
+        name: nameById.get(r.id as string) ?? "Staff",
         role: mappedRole,
       };
     })

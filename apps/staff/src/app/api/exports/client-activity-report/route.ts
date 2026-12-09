@@ -1,22 +1,21 @@
 import { assertStaffExportSession } from "@/lib/export-access";
 import { formatClientActivityReportText } from "@/lib/client-activity-report";
 import { requireStaffClientAccess } from "@/lib/app-session";
+import { esIsAssignedToClient } from "@/lib/es-caseload-data";
 import { activityLogsToCsv, loadActivityLogs } from "@/lib/portal-data";
 import { createServiceRoleClient } from "@wayfinder/supabase/admin-server";
 import {
   respondWithLoggedError,
+  USER_FACING_AUTH_REQUIRED,
   USER_FACING_FORBIDDEN,
 } from "@wayfinder/supabase/error-log";
 import { getAppSession } from "@wayfinder/supabase/preview-server";
+import { isVocationalDirectorRole } from "@wayfinder/supabase/roles";
 import { resolveTimesheetPriorClientViewAccess } from "@/lib/timesheet-client-access";
 import { NextResponse } from "next/server";
 
 export async function GET(request: Request) {
   const route = "api/exports/client-activity-report";
-  const auth = await assertStaffExportSession(["es", "supervisor"]);
-  if (auth.error) {
-    return auth.error;
-  }
 
   const url = new URL(request.url);
   const clientId = url.searchParams.get("client");
@@ -31,27 +30,54 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: "from and to dates are required" }, { status: 400 });
   }
 
-  const actor = { userId: auth.user.id, userRole: auth.role };
+  const session = await getAppSession();
+  if (!session) {
+    return NextResponse.json({ error: USER_FACING_AUTH_REQUIRED }, { status: 401 });
+  }
 
-  try {
-    const session = await getAppSession();
-    if (!session) {
-      return NextResponse.json({ error: "Please sign in again to continue." }, { status: 401 });
-    }
-    const admin = createServiceRoleClient();
-    const caseworkAllowed = await requireStaffClientAccess(session, clientId);
-    const priorView = await resolveTimesheetPriorClientViewAccess(admin, session, clientId, {
-      month: url.searchParams.get("month"),
-      es: url.searchParams.get("es"),
-    });
-    if (!caseworkAllowed && !priorView.allowed) {
+  let userId = session.effectiveUserId;
+  let exportRole: "es" | "supervisor" | "vocational_director" = "es";
+  /** When true, only return activity rows logged by this user (field ES behavior). */
+  let filterToOwnEsRows = false;
+
+  if (isVocationalDirectorRole(session.effectiveRole)) {
+    // Directors may use this one export route only for clients they own via es_client_assignments.
+    const assigned = await esIsAssignedToClient(session.effectiveUserId, clientId);
+    if (!assigned) {
       return NextResponse.json({ error: USER_FACING_FORBIDDEN }, { status: 403 });
     }
+    exportRole = "vocational_director";
+    // Full client timeline for assigned casework (same as supervisor).
+    filterToOwnEsRows = false;
+  } else {
+    const auth = await assertStaffExportSession(["es", "supervisor"]);
+    if (auth.error) {
+      return auth.error;
+    }
+    userId = auth.user.id;
+    exportRole = auth.role;
+    filterToOwnEsRows = auth.role === "es";
+  }
+
+  const actor = { userId, userRole: exportRole };
+
+  try {
+    const admin = createServiceRoleClient();
+    if (!isVocationalDirectorRole(session.effectiveRole)) {
+      const caseworkAllowed = await requireStaffClientAccess(session, clientId);
+      const priorView = await resolveTimesheetPriorClientViewAccess(admin, session, clientId, {
+        month: url.searchParams.get("month"),
+        es: url.searchParams.get("es"),
+      });
+      if (!caseworkAllowed && !priorView.allowed) {
+        return NextResponse.json({ error: USER_FACING_FORBIDDEN }, { status: 403 });
+      }
+    }
+
     const rows = await loadActivityLogs(
       admin,
       {
-        // Supervisors need the full client timeline, not only rows where they are the ES.
-        ...(auth.role === "es" ? { esUserId: auth.user.id } : {}),
+        ...(filterToOwnEsRows ? { esUserId: userId } : {}),
         clientId,
         dateFrom,
         dateTo,
@@ -64,12 +90,16 @@ export async function GET(request: Request) {
       const { data: profile } = await admin
         .from("profiles")
         .select("full_name")
-        .eq("id", auth.user.id)
+        .eq("id", userId)
         .maybeSingle();
 
       const esName =
         (profile?.full_name as string | null)?.trim() ||
-        (auth.role === "supervisor" ? "Supervisor" : "Employment Specialist");
+        (exportRole === "supervisor"
+          ? "Supervisor"
+          : exportRole === "vocational_director"
+            ? "Vocational Director"
+            : "Employment Specialist");
 
       const { data: clientRow } = await admin
         .from("clients")

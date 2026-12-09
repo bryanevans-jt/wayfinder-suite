@@ -11,7 +11,11 @@ import {
   loadSupervisorScope,
   type SupervisorScope,
 } from "@/lib/supervisor-client-scope";
-import { isCaseloadAssigneeRole } from "@/lib/caseload-assignee";
+import {
+  caseloadAssigneeBypassesSupervisorTeamLink,
+  caseloadAssigneeMutationGates,
+  isCaseloadAssigneeRole,
+} from "@/lib/caseload-assignee";
 import {
   isAdminTierRole,
   isDirectorRole,
@@ -57,7 +61,7 @@ async function assertSupervisedEsTarget(
     return "That specialist account was not found.";
   }
   if (!isCaseloadAssigneeRole(profile.role as string)) {
-    return "Caseload can only be assigned to an Employment Specialist, Transition Specialist, or supervisor.";
+    return "Caseload can only be assigned to an Employment Specialist, Transition Specialist, supervisor, or vocational director.";
   }
   if (profile.is_active === false) {
     return "That specialist account is inactive.";
@@ -72,14 +76,30 @@ async function assertEsClientMutationAllowed(
   esUserId: string,
   clientId: string
 ): Promise<Response | null> {
-  if (isDirectorRole(role)) {
-    const allowed = await directorCanAccessClient(admin, role, clientId);
-    if (!allowed) {
-      return Response.json({ error: "Client not found in your director scope." }, { status: 403 });
-    }
+  const { data: targetProfile } = await admin
+    .from("profiles")
+    .select("role")
+    .eq("id", esUserId)
+    .maybeSingle();
+  const targetRole = (targetProfile?.role as string | null) ?? null;
+  const gates = caseloadAssigneeMutationGates({
+    callerRole: role,
+    hasSupervisorScope: Boolean(scope),
+    targetRole,
+  });
+
+  // Always validate assignee role — admin/director scope=null must not bypass this.
+  if (gates.checkAssigneeRole) {
     const esErr = await assertSupervisedEsTarget(admin, esUserId);
     if (esErr) {
       return Response.json({ error: esErr }, { status: 400 });
+    }
+  }
+
+  if (gates.checkDirectorClientScope) {
+    const allowed = await directorCanAccessClient(admin, role, clientId);
+    if (!allowed) {
+      return Response.json({ error: "Client not found in your director scope." }, { status: 403 });
     }
     return null;
   }
@@ -88,20 +108,21 @@ async function assertEsClientMutationAllowed(
     return null;
   }
 
-  if (!(await clientInSupervisorScope(admin, scope, clientId))) {
-    return Response.json({ error: "Client not found in your supervisor scope." }, { status: 403 });
+  if (gates.checkSupervisorClientScope) {
+    if (!(await clientInSupervisorScope(admin, scope, clientId))) {
+      return Response.json({ error: "Client not found in your supervisor scope." }, { status: 403 });
+    }
   }
 
-  if (!esUserAllowedForSupervisor(scope, esUserId)) {
+  if (
+    gates.checkSupervisorTeamLink &&
+    !esUserAllowedForSupervisor(scope, esUserId) &&
+    !caseloadAssigneeBypassesSupervisorTeamLink(targetRole)
+  ) {
     return Response.json(
       { error: "That team member is outside your supervisor scope." },
       { status: 403 }
     );
-  }
-
-  const esErr = await assertSupervisedEsTarget(admin, esUserId);
-  if (esErr) {
-    return Response.json({ error: esErr }, { status: 400 });
   }
 
   return null;

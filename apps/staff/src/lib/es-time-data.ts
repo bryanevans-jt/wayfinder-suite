@@ -858,6 +858,7 @@ export async function loadSupervisedEsOptions(
 function roleSuffixLabel(role: string | null | undefined): string {
   if (role === "supervisor") return " (Supervisor)";
   if (role === "transition_specialist") return " (TS)";
+  if (role === "vocational_director") return " (Vocational Director)";
   if (role === "admin" || role === "super_admin" || role === "operations_specialist") {
     return role === "operations_specialist" ? " (Operations)" : " (Admin)";
   }
@@ -867,7 +868,7 @@ function roleSuffixLabel(role: string | null | undefined): string {
 export async function loadOrgBillableHoursStaffPicker(
   admin: ReturnType<typeof createServiceRoleClient>
 ): Promise<SupervisedEsOption[]> {
-  const fieldRoles = ["es", "transition_specialist", "supervisor"] as const;
+  const fieldRoles = ["es", "transition_specialist", "supervisor", "vocational_director"] as const;
 
   const [{ data: fieldProfiles }, { data: assignmentRows }] = await Promise.all([
     admin

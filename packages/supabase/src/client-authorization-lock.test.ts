@@ -100,6 +100,25 @@ describe("contactLogSaveBlockedForRole", () => {
     );
   });
 
+  it("applies the same authorization pause to vocational directors as field specialists", () => {
+    assert.equal(
+      contactLogSaveBlockedForRole({
+        role: "vocational_director",
+        lock: endedLock,
+        serviceDateYmd: "2026-12-05",
+      }).blocked,
+      true
+    );
+    assert.equal(
+      contactLogSaveBlockedForRole({
+        role: "vocational_director",
+        lock: endedLock,
+        serviceDateYmd: "2026-04-10",
+      }).blocked,
+      false
+    );
+  });
+
   it("allows catch-up inside authorization period for field specialists", () => {
     assert.equal(
       contactLogSaveBlockedForRole({ role: "es", lock: endedLock, serviceDateYmd: "2026-04-10" })

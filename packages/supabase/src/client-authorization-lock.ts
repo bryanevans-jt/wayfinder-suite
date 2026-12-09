@@ -8,6 +8,7 @@ import {
   isFieldSpecialistRole,
   isSupervisorRole,
   isAdminTierRole,
+  isVocationalDirectorRole,
 } from "./roles";
 
 export type ClientAuthorizationPeriod = {
@@ -177,7 +178,8 @@ export function fieldSpecialistContactLogLocked(
 ): boolean {
   if (!lock.locked) return false;
   if (isAdminTierRole(role) || isSupervisorRole(role)) return false;
-  return isFieldSpecialistRole(role);
+  // Vocational directors working assigned cases follow the same pause rules as field specialists.
+  return isFieldSpecialistRole(role) || isVocationalDirectorRole(role);
 }
 
 export function contactLogSaveBlockedForRole(opts: {

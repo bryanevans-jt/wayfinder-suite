@@ -29,7 +29,12 @@ import { fetchAllPostgrestRows, fetchAllPostgrestRowsByIn } from "./postgrest-fe
 import { isStaffRole } from "./roles";
 
 /** Roles that appear on the KRA roster (active profiles). */
-export const KRA_ROSTER_ROLES = ["es", "transition_specialist", "supervisor"] as const;
+export const KRA_ROSTER_ROLES = [
+  "es",
+  "transition_specialist",
+  "supervisor",
+  "vocational_director",
+] as const;
 
 export type KraClientComplianceRow = {
   clientId: string;

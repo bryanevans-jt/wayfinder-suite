@@ -1,26 +1,39 @@
-import { isFieldSpecialistRole, isSupervisorRole } from "@wayfinder/supabase/roles";
+import {
+  CASELOAD_ASSIGNEE_ROLES,
+  caseloadAssigneeBypassesSupervisorTeamLink,
+  caseloadAssigneeMutationGates,
+  caseloadAssigneePickerLabel,
+  caseloadAssigneeRoleLabel,
+  isCaseloadAssigneeRole,
+  roleMayWorkAssignedCaseload,
+  type CaseloadAssigneeRole,
+} from "@wayfinder/supabase/caseload-assignee";
+import { isVocationalDirectorRole } from "@wayfinder/supabase/roles";
 import { esIsAssignedToClient } from "@/lib/es-caseload-data";
+import { isFieldSpecialistRole, isSupervisorRole } from "@wayfinder/supabase/roles";
 
-export const CASELOAD_ASSIGNEE_ROLES = ["es", "transition_specialist", "supervisor"] as const;
+export {
+  CASELOAD_ASSIGNEE_ROLES,
+  caseloadAssigneeBypassesSupervisorTeamLink,
+  caseloadAssigneeMutationGates,
+  caseloadAssigneePickerLabel,
+  caseloadAssigneeRoleLabel,
+  isCaseloadAssigneeRole,
+  roleMayWorkAssignedCaseload,
+  type CaseloadAssigneeRole,
+};
 
-export type CaseloadAssigneeRole = (typeof CASELOAD_ASSIGNEE_ROLES)[number];
-
-export function isCaseloadAssigneeRole(role: string | null | undefined): role is CaseloadAssigneeRole {
-  const normalized = role?.trim().toLowerCase();
-  return (
-    normalized === "es" ||
-    normalized === "transition_specialist" ||
-    normalized === "supervisor"
-  );
-}
-
-/** Direct caseload assignment via es_client_assignments (field specialist or supervisor acting as ES). */
+/** Direct caseload assignment via es_client_assignments (field, supervisor, or vocational director). */
 export async function staffActsAsEsForClient(
   userId: string,
   role: string | null | undefined,
   clientId: string
 ): Promise<boolean> {
-  if (!isFieldSpecialistRole(role) && !isSupervisorRole(role)) {
+  if (
+    !isFieldSpecialistRole(role) &&
+    !isSupervisorRole(role) &&
+    !isVocationalDirectorRole(role)
+  ) {
     return false;
   }
   return esIsAssignedToClient(userId, clientId);
