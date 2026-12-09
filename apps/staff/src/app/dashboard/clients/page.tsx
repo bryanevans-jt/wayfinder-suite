@@ -36,6 +36,7 @@ import {
 import { fetchEsCaseloadClients, getEsCaseloadAdmin } from "@/lib/es-caseload-data";
 import { filterSunsetServices, loadSunsetKeepIds } from "@/lib/sunset-tn";
 import { loadIjpSignatureUiStatusesBatched } from "@/lib/ijp-attestation-status";
+import { loadCurrentAuthorizationCompletionByClient } from "@wayfinder/supabase/authorization-completion";
 import {
   authorizationWarningListFlag,
   syncAuthorizationWarningsForClients,
@@ -323,23 +324,29 @@ export default async function EsClientsPage({ searchParams }: PageProps) {
 
   const authorizationWarningsByClient = new Map<string, AuthorizationWarningListFlag>();
   if (admin && sortedClients.length > 0) {
-    const evaluations = await syncAuthorizationWarningsForClients(
-      admin,
-      sortedClients.map((c) => ({
-        id: c.id,
-        authorized_hours:
-          c.authorized_hours == null ? null : Number(c.authorized_hours),
-        authorization_end_date: c.authorization_end_date ?? null,
-        serviceName: c.current_service_id
-          ? (serviceCatalogName.get(c.current_service_id) ?? null)
-          : null,
-        displayName: c.displayName,
-      })),
-      // Soft notify assigned ES/TS when thresholds first cross; cheap on caseload load.
-      { notify: !session.isPreviewing }
-    );
+    const clientIds = sortedClients.map((c) => c.id);
+    const [evaluations, completionByClient] = await Promise.all([
+      syncAuthorizationWarningsForClients(
+        admin,
+        sortedClients.map((c) => ({
+          id: c.id,
+          authorized_hours:
+            c.authorized_hours == null ? null : Number(c.authorized_hours),
+          authorization_end_date: c.authorization_end_date ?? null,
+          serviceName: c.current_service_id
+            ? (serviceCatalogName.get(c.current_service_id) ?? null)
+            : null,
+          displayName: c.displayName,
+        })),
+        // Soft notify assigned ES/TS when thresholds first cross; cheap on caseload load.
+        { notify: !session.isPreviewing }
+      ),
+      loadCurrentAuthorizationCompletionByClient(admin, clientIds),
+    ]);
     for (const [clientId, evaluation] of evaluations) {
-      const flag = authorizationWarningListFlag(evaluation);
+      const flag = authorizationWarningListFlag(evaluation, {
+        serviceComplete: completionByClient.get(clientId) === true,
+      });
       if (flag) authorizationWarningsByClient.set(clientId, flag);
     }
   }

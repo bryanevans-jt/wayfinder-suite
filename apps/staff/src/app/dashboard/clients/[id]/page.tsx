@@ -53,6 +53,10 @@ import {
 } from "@/components/client-authorizations-panel";
 import { ClientAuthorizationWarningBanner } from "@/components/client-authorization-warning-banner";
 import { ClientStaffNotesPanel } from "@/components/client-staff-notes-panel";
+import {
+  authorizationIsComplete,
+  canManageAuthorizationCompletion,
+} from "@wayfinder/supabase/authorization-completion";
 import { syncClientAuthorizationWarnings } from "@wayfinder/supabase/authorization-warnings";
 import {
   AUTHORIZED_HOURS_SERVICE_NAMES,
@@ -560,6 +564,8 @@ export default async function EsClientDetailPage({ params, searchParams }: PageP
     canViewClientAuthorizedHoursFields(role) &&
     serviceSupportsAuthorizedHoursFields(service?.name ?? null);
   const canAddAuthorization = canAddClientAuthorization(role) && canWriteCasework;
+  const canManageAuthCompletion =
+    canManageAuthorizationCompletion(role) && !session.isPreviewing;
   const canWriteNotes = canWriteStaffOnlyClientNotes(role) && !session.isPreviewing;
   const showCheckIns = canLogHospitalityCheckIns(role) || showStaffNotes;
   // Assigned specialists keep formal-report history + launch even when archive locks casework.
@@ -588,7 +594,10 @@ export default async function EsClientDetailPage({ params, searchParams }: PageP
     endDate: r.end_date,
     authorizedHours: r.authorized_hours == null ? null : Number(r.authorized_hours),
     notes: r.notes,
+    completedAt: r.completed_at ?? null,
+    completionSource: r.completion_source ?? null,
   }));
+  const currentAuthComplete = authorizationIsComplete(currentAuthRow);
 
   const todayYmd = localDateStringInTz(new Date(), STAFF_CLOCK_TIMEZONE);
   const authPeriods =
@@ -664,6 +673,11 @@ export default async function EsClientDetailPage({ params, searchParams }: PageP
           ) : clientPendingArchive ? (
             <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-semibold uppercase tracking-wide text-amber-900">
               Closing
+            </span>
+          ) : null}
+          {currentAuthComplete ? (
+            <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-semibold uppercase tracking-wide text-emerald-900">
+              Service complete
             </span>
           ) : null}
         </div>
@@ -822,6 +836,7 @@ export default async function EsClientDetailPage({ params, searchParams }: PageP
               }))}
               initialAuthorizations={authorizationList}
               canWrite={canAddAuthorization}
+              canManageCompletion={canManageAuthCompletion}
             />
           </>
         ) : null}

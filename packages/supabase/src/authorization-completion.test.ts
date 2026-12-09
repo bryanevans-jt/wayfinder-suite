@@ -1,0 +1,192 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import {
+  AUTHORIZATION_AUTO_COMPLETE_GRACE_DAYS,
+  authorizationEligibleForAutoComplete,
+  canManageAuthorizationCompletion,
+  clientHasLaterOrFutureAuthorization,
+  referralMaySetClientAuthorizationFields,
+  selectAuthorizationsForAutoComplete,
+  serviceCompleteBadgeLabel,
+} from "./authorization-completion";
+import { addCalendarDaysYmd } from "./authorization-completion-dates";
+import {
+  contactLogSaveBlockedForRole,
+  evaluateClientContactLogLock,
+} from "./client-authorization-lock";
+
+describe("AUTHORIZATION_AUTO_COMPLETE_GRACE_DAYS", () => {
+  it("is the single named 14-day constant", () => {
+    assert.equal(AUTHORIZATION_AUTO_COMPLETE_GRACE_DAYS, 14);
+  });
+});
+
+describe("addCalendarDaysYmd", () => {
+  it("adds calendar days across month boundaries", () => {
+    assert.equal(addCalendarDaysYmd("2026-01-20", 14), "2026-02-03");
+    assert.equal(addCalendarDaysYmd("2026-02-20", 14), "2026-03-06");
+  });
+});
+
+describe("authorizationEligibleForAutoComplete / selectAuthorizationsForAutoComplete", () => {
+  const base = {
+    id: "a1",
+    client_id: "c1",
+    authorization_number: "N-1",
+    service_id: "s1",
+    start_date: "2026-01-01",
+    end_date: "2026-01-31",
+    authorized_hours: 40,
+    notes: null,
+    created_at: "2026-01-01T00:00:00Z",
+    completed_at: null,
+    completed_by: null,
+    completion_source: null,
+  };
+
+  it("selects on the 14-day boundary and not before", () => {
+    // end 2026-01-31 + 14 = 2026-02-14
+    assert.equal(
+      authorizationEligibleForAutoComplete({
+        endDate: "2026-01-31",
+        completedAt: null,
+        todayYmd: "2026-02-13",
+        hasLaterOrFutureAuthorization: false,
+      }),
+      false
+    );
+    assert.equal(
+      authorizationEligibleForAutoComplete({
+        endDate: "2026-01-31",
+        completedAt: null,
+        todayYmd: "2026-02-14",
+        hasLaterOrFutureAuthorization: false,
+      }),
+      true
+    );
+  });
+
+  it("denies when a newer authorization is present", () => {
+    const newer = {
+      ...base,
+      id: "a2",
+      start_date: "2026-02-01",
+      end_date: "2026-06-30",
+    };
+    assert.equal(
+      clientHasLaterOrFutureAuthorization({
+        candidate: base,
+        all: [base, newer],
+        todayYmd: "2026-03-01",
+      }),
+      true
+    );
+    const selected = selectAuthorizationsForAutoComplete({
+      rows: [base, newer],
+      todayYmd: "2026-03-01",
+    });
+    assert.equal(selected.length, 0);
+  });
+
+  it("selects the ended auth when it is alone past the grace window", () => {
+    const selected = selectAuthorizationsForAutoComplete({
+      rows: [base],
+      todayYmd: "2026-02-20",
+    });
+    assert.equal(selected.length, 1);
+    assert.equal(selected[0]?.id, "a1");
+  });
+
+  it("skips already-complete rows", () => {
+    const selected = selectAuthorizationsForAutoComplete({
+      rows: [{ ...base, completed_at: "2026-02-15T12:00:00Z", completion_source: "auto" }],
+      todayYmd: "2026-03-01",
+    });
+    assert.equal(selected.length, 0);
+  });
+});
+
+describe("canManageAuthorizationCompletion", () => {
+  it("allows Accounts and admin tier only", () => {
+    assert.equal(canManageAuthorizationCompletion("accountant"), true);
+    assert.equal(canManageAuthorizationCompletion("admin"), true);
+    assert.equal(canManageAuthorizationCompletion("super_admin"), true);
+    assert.equal(canManageAuthorizationCompletion("operations_specialist"), true);
+    assert.equal(canManageAuthorizationCompletion("es"), false);
+    assert.equal(canManageAuthorizationCompletion("supervisor"), false);
+    assert.equal(canManageAuthorizationCompletion("vocational_director"), false);
+  });
+});
+
+describe("catch-up when service complete", () => {
+  it("still allows in-period catch-up logs after auth ended (completion does not tighten pause)", () => {
+    const lock = evaluateClientContactLogLock({
+      authorizations: [{ startDate: "2026-01-01", endDate: "2026-01-31" }],
+      serviceName: "Job Coaching",
+      todayYmd: "2026-03-01",
+    });
+    assert.equal(lock.locked, true);
+    assert.equal(
+      contactLogSaveBlockedForRole({
+        role: "es",
+        lock,
+        serviceDateYmd: "2026-01-15",
+      }).blocked,
+      false
+    );
+    assert.equal(
+      contactLogSaveBlockedForRole({
+        role: "es",
+        lock,
+        serviceDateYmd: "2026-03-01",
+      }).blocked,
+      true
+    );
+    // Badge helper is independent of the lock.
+    assert.equal(serviceCompleteBadgeLabel(true), "Service complete");
+    assert.equal(serviceCompleteBadgeLabel(false), null);
+  });
+});
+
+describe("referralMaySetClientAuthorizationFields", () => {
+  it("allows brand-new referral intake without history", () => {
+    assert.equal(
+      referralMaySetClientAuthorizationFields({
+        intakeStatus: "new_referral",
+        hasAuthorizationHistory: false,
+      }),
+      true
+    );
+    assert.equal(
+      referralMaySetClientAuthorizationFields({
+        intakeStatus: "pending_authorization",
+        hasAuthorizationHistory: false,
+      }),
+      true
+    );
+  });
+
+  it("blocks existing clients and any client with authorization history", () => {
+    assert.equal(
+      referralMaySetClientAuthorizationFields({
+        intakeStatus: "active",
+        hasAuthorizationHistory: false,
+      }),
+      false
+    );
+    assert.equal(
+      referralMaySetClientAuthorizationFields({
+        intakeStatus: "new_referral",
+        hasAuthorizationHistory: true,
+      }),
+      false
+    );
+    assert.equal(
+      referralMaySetClientAuthorizationFields({
+        intakeStatus: "pending_authorization",
+        hasAuthorizationHistory: true,
+      }),
+      false
+    );
+  });
+});

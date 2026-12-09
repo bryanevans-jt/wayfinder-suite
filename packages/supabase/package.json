@@ -67,6 +67,7 @@
     "./authorization-billed-hours": "./src/authorization-billed-hours.ts",
     "./client-authorization-lock": "./src/client-authorization-lock.ts",
     "./client-authorizations": "./src/client-authorizations.ts",
+    "./authorization-completion": "./src/authorization-completion.ts",
     "./prior-enrollment-search": "./src/prior-enrollment-search.ts",
     "./referral-field-specialists": "./src/referral-field-specialists.ts",
     "./caseload-assignee": "./src/caseload-assignee.ts",

@@ -13,6 +13,8 @@ export type ClientAuthorizationListItem = {
   endDate: string | null;
   authorizedHours: number | null;
   notes: string | null;
+  completedAt?: string | null;
+  completionSource?: "auto" | "manual" | null;
 };
 
 type ServiceOption = { id: string; name: string };
@@ -23,6 +25,8 @@ type Props = {
   serviceOptions: ServiceOption[];
   initialAuthorizations: ClientAuthorizationListItem[];
   canWrite: boolean;
+  /** Accounts / admin tier — mark or undo service complete. */
+  canManageCompletion?: boolean;
 };
 
 export function ClientAuthorizationsPanel({
@@ -31,9 +35,10 @@ export function ClientAuthorizationsPanel({
   serviceOptions,
   initialAuthorizations,
   canWrite,
+  canManageCompletion = false,
 }: Props) {
   const router = useRouter();
-  const [authorizations] = useState(initialAuthorizations);
+  const [authorizations, setAuthorizations] = useState(initialAuthorizations);
   const [authorizationNumber, setAuthorizationNumber] = useState("");
   const [serviceId, setServiceId] = useState(defaultServiceId ?? serviceOptions[0]?.id ?? "");
   const [startDate, setStartDate] = useState("");
@@ -41,6 +46,7 @@ export function ClientAuthorizationsPanel({
   const [authorizedHours, setAuthorizedHours] = useState("");
   const [notes, setNotes] = useState("");
   const [busy, setBusy] = useState(false);
+  const [completionBusyId, setCompletionBusyId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
 
@@ -80,37 +86,108 @@ export function ClientAuthorizationsPanel({
     }
   }
 
+  async function setCompletion(authId: string, action: "complete" | "undo") {
+    if (!canManageCompletion) return;
+    setCompletionBusyId(authId);
+    setError(null);
+    try {
+      const res = await fetch(
+        `/api/clients/${encodeURIComponent(clientId)}/authorizations/${encodeURIComponent(authId)}/complete`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action }),
+        }
+      );
+      const data = (await res.json()) as { error?: string; migrationRequired?: boolean };
+      if (!res.ok) {
+        throw new Error(data.error ?? USER_FACING_SYSTEM_ERROR);
+      }
+      setAuthorizations((prev) =>
+        prev.map((a) =>
+          a.id === authId
+            ? {
+                ...a,
+                completedAt: action === "complete" ? new Date().toISOString() : null,
+                completionSource: action === "complete" ? "manual" : null,
+              }
+            : a
+        )
+      );
+      router.refresh();
+    } catch (err) {
+      setError(friendlyClientError(err));
+    } finally {
+      setCompletionBusyId(null);
+    }
+  }
+
   return (
     <section className="space-y-4 rounded-xl border border-neutral-200 bg-white p-4">
       <div>
         <h3 className="text-sm font-semibold text-brand-black">Authorization history</h3>
         <p className="mt-1 text-xs text-brand-black/60">
           Each authorization period is stored separately. The latest start date syncs to the
-          client profile fields team members see elsewhere.
+          client profile fields team members see elsewhere. Marking service complete does not
+          archive the client or remove assignments.
         </p>
       </div>
 
       {authorizations.length > 0 ? (
         <ul className="divide-y divide-neutral-100 rounded-lg border border-neutral-100">
-          {authorizations.map((a) => (
-            <li key={a.id} className="px-3 py-2 text-sm">
-              <div className="flex flex-wrap items-baseline justify-between gap-2">
-                <span className="font-medium text-brand-black">
-                  {a.authorizationNumber?.trim() || "No auth #"}
-                </span>
-                <span className="text-xs text-brand-black/55">
-                  {a.startDate.slice(0, 10)} – {(a.endDate ?? "open").toString().slice(0, 10)}
-                </span>
-              </div>
-              <p className="text-xs text-brand-black/65">
-                {displayServiceCatalogName(a.serviceName) || "Service"}
-                {a.authorizedHours != null ? ` · ${a.authorizedHours} hrs authorized` : ""}
-              </p>
-              {a.notes?.trim() ? (
-                <p className="mt-1 text-xs text-brand-black/50">{a.notes}</p>
-              ) : null}
-            </li>
-          ))}
+          {authorizations.map((a) => {
+            const complete = Boolean(a.completedAt);
+            return (
+              <li key={a.id} className="px-3 py-2 text-sm">
+                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                  <span className="font-medium text-brand-black">
+                    {a.authorizationNumber?.trim() || "No auth #"}
+                    {complete ? (
+                      <span className="ml-2 rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-semibold text-emerald-900">
+                        Service complete
+                      </span>
+                    ) : null}
+                  </span>
+                  <span className="text-xs text-brand-black/55">
+                    {a.startDate.slice(0, 10)} – {(a.endDate ?? "open").toString().slice(0, 10)}
+                  </span>
+                </div>
+                <p className="text-xs text-brand-black/65">
+                  {displayServiceCatalogName(a.serviceName) || "Service"}
+                  {a.authorizedHours != null ? ` · ${a.authorizedHours} hrs authorized` : ""}
+                  {complete && a.completionSource
+                    ? ` · marked ${a.completionSource === "auto" ? "automatically" : "manually"}`
+                    : ""}
+                </p>
+                {a.notes?.trim() ? (
+                  <p className="mt-1 text-xs text-brand-black/50">{a.notes}</p>
+                ) : null}
+                {canManageCompletion && a.endDate ? (
+                  <div className="mt-2">
+                    {complete ? (
+                      <button
+                        type="button"
+                        disabled={completionBusyId === a.id}
+                        onClick={() => void setCompletion(a.id, "undo")}
+                        className="text-xs font-semibold text-brand-green hover:underline disabled:opacity-50"
+                      >
+                        {completionBusyId === a.id ? "Working…" : "Undo service complete"}
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={completionBusyId === a.id}
+                        onClick={() => void setCompletion(a.id, "complete")}
+                        className="text-xs font-semibold text-brand-green hover:underline disabled:opacity-50"
+                      >
+                        {completionBusyId === a.id ? "Working…" : "Mark service complete"}
+                      </button>
+                    )}
+                  </div>
+                ) : null}
+              </li>
+            );
+          })}
         </ul>
       ) : (
         <p className="text-sm text-brand-black/60">No authorization periods recorded yet.</p>
@@ -203,6 +280,10 @@ export function ClientAuthorizationsPanel({
             {busy ? "Saving…" : "Add authorization"}
           </button>
         </form>
+      ) : error ? (
+        <p className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-900">
+          {error}
+        </p>
       ) : null}
     </section>
   );

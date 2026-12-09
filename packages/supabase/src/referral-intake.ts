@@ -31,11 +31,13 @@ import {
   GA_REFERRAL_SERVICE_LABELS,
   GA_WEBSITE_REFERRAL_SERVICES,
 } from "./referral-services";
+import { referralMaySetClientAuthorizationFields } from "./authorization-completion";
 import {
   canEditReferralAuthorizationFields,
   parseAuthorizationEndDate,
   parseAuthorizedHours,
 } from "./referral-authorization-fields";
+import { isMissingSchemaError } from "./schema-fallback";
 import {
   loadActiveAdminTierUserEmails,
   parseReferralNotifyEmails,
@@ -1845,7 +1847,7 @@ export async function updateReferralClientInfo(
 ): Promise<{ ok: true } | { error: string }> {
   const { data: existing, error: loadErr } = await admin
     .from("clients")
-    .select("id, referral_state, current_service_id, counselor_id")
+    .select("id, referral_state, current_service_id, counselor_id, intake_status")
     .eq("id", opts.clientId)
     .maybeSingle();
   if (loadErr || !existing) {
@@ -1908,6 +1910,28 @@ export async function updateReferralClientInfo(
     return {
       error: "Your role cannot edit authorization number, hours, or end date.",
     };
+  }
+  if (authFieldPatch) {
+    let hasAuthorizationHistory = false;
+    const { count, error: histErr } = await admin
+      .from("client_authorizations")
+      .select("id", { count: "exact", head: true })
+      .eq("client_id", opts.clientId);
+    if (histErr && !isMissingSchemaError(histErr.message)) {
+      return { error: histErr.message };
+    }
+    hasAuthorizationHistory = (count ?? 0) > 0;
+    if (
+      !referralMaySetClientAuthorizationFields({
+        intakeStatus: (existing as { intake_status?: string | null }).intake_status,
+        hasAuthorizationHistory,
+      })
+    ) {
+      return {
+        error:
+          "Authorization number, hours, and end date for existing clients must be changed by adding a new authorization in Authorization history — not by editing the referral form.",
+      };
+    }
   }
   if (p.authorizationNumber !== undefined) {
     update.authorization_number = (p.authorizationNumber ?? "").trim() || null;

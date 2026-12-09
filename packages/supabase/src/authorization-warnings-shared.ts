@@ -158,14 +158,19 @@ export function evaluateAuthorizationWarnings(input: {
 }
 
 export function authorizationWarningListLabel(
-  evaluation: Pick<AuthorizationWarningEvaluation, "hoursLevel" | "endDatePassed" | "applicable">
+  evaluation: Pick<AuthorizationWarningEvaluation, "hoursLevel" | "endDatePassed" | "applicable">,
+  opts?: { serviceComplete?: boolean }
 ): string | null {
   if (!evaluation.applicable) return null;
   const parts: string[] = [];
   if (evaluation.hoursLevel === "exceeded") parts.push("Auth hours exceeded");
   else if (evaluation.hoursLevel === "approaching") parts.push("Auth hours nearly used");
   else if (evaluation.hoursLevel === "early") parts.push("Auth hours watch");
-  if (evaluation.endDatePassed) parts.push("Auth ended – logs paused");
+  if (evaluation.endDatePassed) {
+    parts.push(opts?.serviceComplete ? "Service complete" : "Auth ended – logs paused");
+  } else if (opts?.serviceComplete) {
+    parts.push("Service complete");
+  }
   return parts.length ? parts.join(" · ") : null;
 }
 
@@ -180,11 +185,16 @@ export function authorizationWarningTone(
 }
 
 export function authorizationWarningListFlag(
-  evaluation: AuthorizationWarningEvaluation
+  evaluation: AuthorizationWarningEvaluation,
+  opts?: { serviceComplete?: boolean }
 ): AuthorizationWarningListFlag | null {
-  const label = authorizationWarningListLabel(evaluation);
+  const label = authorizationWarningListLabel(evaluation, opts);
   if (!label) return null;
-  return { label, tone: authorizationWarningTone(evaluation) };
+  const tone =
+    opts?.serviceComplete && evaluation.endDatePassed
+      ? ("info" as const)
+      : authorizationWarningTone(evaluation);
+  return { label, tone };
 }
 
 export function authorizationWarningBannerCopy(evaluation: AuthorizationWarningEvaluation): {
@@ -216,7 +226,7 @@ export function authorizationWarningBannerCopy(evaluation: AuthorizationWarningE
   }
   if (evaluation.endDatePassed && evaluation.authorizationEndDate) {
     lines.push(
-      `Authorization end date ${evaluation.authorizationEndDate} has passed (America/New_York). New contact logs are paused for assigned specialists until a new authorization is added.`
+      `Authorization end date ${evaluation.authorizationEndDate} has passed (America/New_York). New contact logs are paused for assigned specialists until a new authorization is added. Catch-up logs dated inside the authorization period are still allowed.`
     );
   }
   const title =
@@ -226,4 +236,17 @@ export function authorizationWarningBannerCopy(evaluation: AuthorizationWarningE
         ? "Authorization nearly used"
         : "Authorization watch";
   return { title, body: lines.join(" ") };
+}
+
+/** Banner title/body when the current authorization is marked service complete. */
+export function serviceCompleteBannerCopy(evaluation: AuthorizationWarningEvaluation): {
+  title: string;
+  body: string;
+} | null {
+  if (!evaluation.applicable || !evaluation.endDatePassed) return null;
+  return {
+    title: "Service complete",
+    body:
+      "This authorization is marked service complete. Specialists keep access to notes and reports. Catch-up contact logs dated inside the authorization period are still allowed; out-of-period logs stay paused until a new authorization is added.",
+  };
 }

@@ -57,6 +57,10 @@ describe("evaluateAuthorizationWarnings", () => {
     assert.equal(result.endDatePassed, true);
     assert.ok(result.activeKinds.includes("end_date_passed"));
     assert.equal(authorizationWarningListLabel(result), "Auth ended – logs paused");
+    assert.equal(
+      authorizationWarningListLabel(result, { serviceComplete: true }),
+      "Service complete"
+    );
   });
 
   it("shows no active warnings when authorized_hours is null and end date has not passed", () => {

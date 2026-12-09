@@ -43,6 +43,10 @@ export type ClientAuthorizationRow = {
   authorized_hours: number | null;
   notes: string | null;
   created_at: string;
+  /** Present after migration 20261209220000; null/omitted when incomplete or pre-migration. */
+  completed_at?: string | null;
+  completed_by?: string | null;
+  completion_source?: "auto" | "manual" | null;
   services?: { name?: string | null } | { name?: string | null }[] | null;
 };
 
@@ -71,20 +75,39 @@ export async function loadClientAuthorizations(
   admin: SupabaseClient,
   clientId: string
 ): Promise<ClientAuthorizationRow[]> {
-  const { data, error } = await admin
+  const withCompletion =
+    "id, client_id, authorization_number, service_id, start_date, end_date, authorized_hours, notes, created_at, completed_at, completed_by, completion_source, services ( name )";
+  const withoutCompletion =
+    "id, client_id, authorization_number, service_id, start_date, end_date, authorized_hours, notes, created_at, services ( name )";
+
+  const first = await admin
     .from("client_authorizations")
-    .select(
-      "id, client_id, authorization_number, service_id, start_date, end_date, authorized_hours, notes, created_at, services ( name )"
-    )
+    .select(withCompletion)
     .eq("client_id", clientId)
     .order("start_date", { ascending: false })
     .order("created_at", { ascending: false });
 
-  if (error) {
-    if (isMissingSchemaError(error.message)) return [];
-    throw new Error(error.message);
+  if (!first.error) {
+    return (first.data ?? []) as ClientAuthorizationRow[];
   }
-  return (data ?? []) as ClientAuthorizationRow[];
+  if (isMissingSchemaError(first.error.message)) {
+    // Pre-migration: either table missing, or completion columns not present yet.
+    if (/completed_at|completed_by|completion_source/i.test(first.error.message)) {
+      const second = await admin
+        .from("client_authorizations")
+        .select(withoutCompletion)
+        .eq("client_id", clientId)
+        .order("start_date", { ascending: false })
+        .order("created_at", { ascending: false });
+      if (second.error) {
+        if (isMissingSchemaError(second.error.message)) return [];
+        throw new Error(second.error.message);
+      }
+      return (second.data ?? []) as ClientAuthorizationRow[];
+    }
+    return [];
+  }
+  throw new Error(first.error.message);
 }
 
 type TimeEntryRow = ClientBillableEntry & {

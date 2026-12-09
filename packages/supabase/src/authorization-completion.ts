@@ -1,0 +1,436 @@
+/**
+ * Service-complete for client_authorizations — pure helpers + selection rules.
+ * Catch-up contact logs inside the authorization period remain allowed when complete.
+ */
+
+import type { SupabaseClient } from "@supabase/supabase-js";
+import {
+  clientExcludedFromAuthorizationActiveSurfaces,
+  type ClientAuthorizationRow,
+} from "./client-authorizations";
+import { normalizeAuthYmd } from "./client-authorization-lock";
+import { isAccountantRole, isAdminTierRole } from "./roles";
+import { isMissingSchemaError } from "./schema-fallback";
+import { addCalendarDaysYmd } from "./authorization-completion-dates";
+
+/** Days after end_date before an ended auth with no successor is auto-marked complete. */
+export const AUTHORIZATION_AUTO_COMPLETE_GRACE_DAYS = 14;
+
+export type AuthorizationCompletionSource = "auto" | "manual";
+
+export type ClientAuthorizationCompletionFields = {
+  completed_at: string | null;
+  completed_by: string | null;
+  completion_source: AuthorizationCompletionSource | null;
+};
+
+export type ClientAuthorizationRowWithCompletion = ClientAuthorizationRow &
+  Partial<ClientAuthorizationCompletionFields>;
+
+export function canManageAuthorizationCompletion(role: string | null | undefined): boolean {
+  return isAdminTierRole(role) || isAccountantRole(role);
+}
+
+export function authorizationIsComplete(
+  row: { completed_at?: string | null } | null | undefined
+): boolean {
+  return Boolean((row?.completed_at ?? "").trim());
+}
+
+/**
+ * Whether this ended authorization is ready for auto-complete on todayYmd.
+ * Requires end_date + grace days elapsed, not already complete, and no later/future auth.
+ */
+export function authorizationEligibleForAutoComplete(opts: {
+  endDate: string | null | undefined;
+  completedAt: string | null | undefined;
+  todayYmd: string;
+  /** True when another auth for the same client has a later start_date or starts on/after today. */
+  hasLaterOrFutureAuthorization: boolean;
+  graceDays?: number;
+}): boolean {
+  if (authorizationIsComplete({ completed_at: opts.completedAt ?? null })) return false;
+  if (opts.hasLaterOrFutureAuthorization) return false;
+  const end = normalizeAuthYmd(opts.endDate);
+  const today = normalizeAuthYmd(opts.todayYmd);
+  if (!end || !today) return false;
+  if (end >= today) return false;
+  const grace = opts.graceDays ?? AUTHORIZATION_AUTO_COMPLETE_GRACE_DAYS;
+  const eligibleOn = addCalendarDaysYmd(end, grace);
+  if (!eligibleOn) return false;
+  return today >= eligibleOn;
+}
+
+/** Later start_date than candidate, or any period that starts on/after today. */
+export function clientHasLaterOrFutureAuthorization(opts: {
+  candidate: Pick<ClientAuthorizationRow, "id" | "start_date">;
+  all: Array<Pick<ClientAuthorizationRow, "id" | "start_date">>;
+  todayYmd: string;
+}): boolean {
+  const today = normalizeAuthYmd(opts.todayYmd) ?? "";
+  const candidateStart = normalizeAuthYmd(opts.candidate.start_date) ?? "";
+  for (const row of opts.all) {
+    if (row.id === opts.candidate.id) continue;
+    const start = normalizeAuthYmd(row.start_date) ?? "";
+    if (!start) continue;
+    if (start > candidateStart) return true;
+    if (today && start >= today) return true;
+  }
+  return false;
+}
+
+export function selectAuthorizationsForAutoComplete(opts: {
+  rows: ClientAuthorizationRowWithCompletion[];
+  todayYmd: string;
+  graceDays?: number;
+}): ClientAuthorizationRowWithCompletion[] {
+  const { rows, todayYmd } = opts;
+  const graceDays = opts.graceDays ?? AUTHORIZATION_AUTO_COMPLETE_GRACE_DAYS;
+  return rows.filter((row) =>
+    authorizationEligibleForAutoComplete({
+      endDate: row.end_date,
+      completedAt: row.completed_at ?? null,
+      todayYmd,
+      hasLaterOrFutureAuthorization: clientHasLaterOrFutureAuthorization({
+        candidate: row,
+        all: rows,
+        todayYmd,
+      }),
+      graceDays,
+    })
+  );
+}
+
+/** Caseload / profile badge when the current authorization is complete. */
+export function serviceCompleteBadgeLabel(complete: boolean): string | null {
+  return complete ? "Service complete" : null;
+}
+
+/**
+ * Referral / intake may set authorization number/hours/end only while the client is
+ * still in referral intake (`new_referral` / `pending_authorization`) and has no
+ * authorization history rows. Existing / activated clients must add a new history row
+ * instead of rewriting clients.authorization_* via referral PATCH.
+ */
+export function referralMaySetClientAuthorizationFields(opts: {
+  intakeStatus: string | null | undefined;
+  hasAuthorizationHistory: boolean;
+}): boolean {
+  if (opts.hasAuthorizationHistory) return false;
+  const status = (opts.intakeStatus ?? "").trim().toLowerCase();
+  return status === "new_referral" || status === "pending_authorization";
+}
+
+export function isAuthorizationCompletionSchemaError(message: string): boolean {
+  return (
+    isMissingSchemaError(message) ||
+    /completed_at|completed_by|completion_source/i.test(message)
+  );
+}
+
+export async function markClientAuthorizationComplete(
+  admin: SupabaseClient,
+  opts: {
+    authorizationId: string;
+    actorUserId: string | null;
+    source: AuthorizationCompletionSource;
+    completedAtIso?: string;
+  }
+): Promise<{ ok: true } | { error: string; migrationRequired?: boolean }> {
+  const payload = {
+    completed_at: opts.completedAtIso ?? new Date().toISOString(),
+    completed_by: opts.source === "manual" ? opts.actorUserId : null,
+    completion_source: opts.source,
+  };
+  const { error } = await admin
+    .from("client_authorizations")
+    .update(payload)
+    .eq("id", opts.authorizationId)
+    .is("completed_at", null);
+  if (error) {
+    if (isAuthorizationCompletionSchemaError(error.message)) {
+      return {
+        error:
+          "Authorization completion requires migration 20261209220000_client_authorization_completion.sql.",
+        migrationRequired: true,
+      };
+    }
+    return { error: error.message };
+  }
+  return { ok: true };
+}
+
+export async function undoClientAuthorizationComplete(
+  admin: SupabaseClient,
+  opts: { authorizationId: string; actorUserId: string }
+): Promise<{ ok: true } | { error: string; migrationRequired?: boolean }> {
+  // Clear completion; keep completed_by as the undo actor for audit (source/timestamp cleared).
+  const { error } = await admin
+    .from("client_authorizations")
+    .update({
+      completed_at: null,
+      completed_by: opts.actorUserId,
+      completion_source: null,
+    })
+    .eq("id", opts.authorizationId)
+    .not("completed_at", "is", null);
+  if (error) {
+    if (isAuthorizationCompletionSchemaError(error.message)) {
+      return {
+        error:
+          "Authorization completion requires migration 20261209220000_client_authorization_completion.sql.",
+        migrationRequired: true,
+      };
+    }
+    return { error: error.message };
+  }
+  return { ok: true };
+}
+
+/** Current (latest start_date) authorization completion by client id. Migration-safe. */
+export async function loadCurrentAuthorizationCompletionByClient(
+  admin: SupabaseClient,
+  clientIds: string[]
+): Promise<Map<string, boolean>> {
+  const out = new Map<string, boolean>();
+  const ids = [...new Set(clientIds.filter(Boolean))];
+  for (const id of ids) out.set(id, false);
+  if (ids.length === 0) return out;
+
+  const { data, error } = await admin
+    .from("client_authorizations")
+    .select("id, client_id, start_date, created_at, completed_at")
+    .in("client_id", ids)
+    .order("start_date", { ascending: false })
+    .order("created_at", { ascending: false });
+
+  if (error) {
+    if (isAuthorizationCompletionSchemaError(error.message)) return out;
+    console.error("loadCurrentAuthorizationCompletionByClient:", error.message);
+    return out;
+  }
+
+  const seen = new Set<string>();
+  for (const row of data ?? []) {
+    const clientId = row.client_id as string;
+    if (seen.has(clientId)) continue;
+    seen.add(clientId);
+    out.set(clientId, Boolean((row.completed_at as string | null)?.trim()));
+  }
+  return out;
+}
+
+export type AutoCompleteRunResult = {
+  scanned: number;
+  marked: number;
+  legacySeeded: number;
+  skippedMissingSchema: boolean;
+  errors: string[];
+};
+
+/**
+ * Daily job: mark ended authorizations complete after the grace period when no successor exists.
+ * Also seeds a history row for clients that only have clients.authorization_end_date.
+ */
+export async function runAuthorizationAutoComplete(
+  admin: SupabaseClient,
+  opts: { todayYmd: string; graceDays?: number }
+): Promise<AutoCompleteRunResult> {
+  const result: AutoCompleteRunResult = {
+    scanned: 0,
+    marked: 0,
+    legacySeeded: 0,
+    skippedMissingSchema: false,
+    errors: [],
+  };
+  const graceDays = opts.graceDays ?? AUTHORIZATION_AUTO_COMPLETE_GRACE_DAYS;
+  const today = opts.todayYmd;
+
+  const { data: authRows, error: authErr } = await admin
+    .from("client_authorizations")
+    .select(
+      "id, client_id, authorization_number, service_id, start_date, end_date, authorized_hours, notes, created_at, completed_at, completed_by, completion_source"
+    )
+    .is("completed_at", null)
+    .not("end_date", "is", null);
+
+  if (authErr) {
+    if (isAuthorizationCompletionSchemaError(authErr.message)) {
+      result.skippedMissingSchema = true;
+      return result;
+    }
+    result.errors.push(authErr.message);
+    return result;
+  }
+
+  const byClient = new Map<string, ClientAuthorizationRowWithCompletion[]>();
+  for (const row of (authRows ?? []) as ClientAuthorizationRowWithCompletion[]) {
+    const list = byClient.get(row.client_id) ?? [];
+    list.push(row);
+    byClient.set(row.client_id, list);
+  }
+
+  // Load all rows per client (including already-complete) for successor checks.
+  const clientIds = [...byClient.keys()];
+  const allByClient = new Map<string, ClientAuthorizationRowWithCompletion[]>();
+  if (clientIds.length > 0) {
+    const { data: allRows, error: allErr } = await admin
+      .from("client_authorizations")
+      .select(
+        "id, client_id, authorization_number, service_id, start_date, end_date, authorized_hours, notes, created_at, completed_at, completed_by, completion_source"
+      )
+      .in("client_id", clientIds);
+    if (allErr) {
+      if (isAuthorizationCompletionSchemaError(allErr.message)) {
+        result.skippedMissingSchema = true;
+        return result;
+      }
+      result.errors.push(allErr.message);
+      return result;
+    }
+    for (const row of (allRows ?? []) as ClientAuthorizationRowWithCompletion[]) {
+      const list = allByClient.get(row.client_id) ?? [];
+      list.push(row);
+      allByClient.set(row.client_id, list);
+    }
+  }
+
+  const { data: clientMeta } = clientIds.length
+    ? await admin
+        .from("clients")
+        .select("id, archived_at, intake_status, is_demo")
+        .in("id", clientIds)
+    : { data: [] as { id: string; archived_at: string | null; intake_status: string | null; is_demo: boolean | null }[] };
+
+  const excluded = new Set(
+    (clientMeta ?? [])
+      .filter((c) =>
+        clientExcludedFromAuthorizationActiveSurfaces({
+          archivedAt: c.archived_at,
+          intakeStatus: c.intake_status,
+          isDemo: c.is_demo,
+        })
+      )
+      .map((c) => c.id as string)
+  );
+
+  for (const [clientId, incomplete] of byClient) {
+    if (excluded.has(clientId)) continue;
+    const all = allByClient.get(clientId) ?? incomplete;
+    result.scanned += incomplete.length;
+    const eligible = selectAuthorizationsForAutoComplete({
+      rows: all,
+      todayYmd: today,
+      graceDays,
+    }).filter((r) => incomplete.some((i) => i.id === r.id));
+
+    for (const row of eligible) {
+      const marked = await markClientAuthorizationComplete(admin, {
+        authorizationId: row.id,
+        actorUserId: null,
+        source: "auto",
+      });
+      if ("error" in marked) {
+        if (marked.migrationRequired) {
+          result.skippedMissingSchema = true;
+          return result;
+        }
+        result.errors.push(`${row.id}: ${marked.error}`);
+      } else {
+        result.marked += 1;
+      }
+    }
+  }
+
+  // Legacy: clients with denormalized end date only (no history rows).
+  const { data: legacyClients, error: legacyErr } = await admin
+    .from("clients")
+    .select(
+      "id, authorization_number, authorized_hours, authorization_end_date, current_service_id, created_at, archived_at, intake_status, is_demo"
+    )
+    .not("authorization_end_date", "is", null)
+    .not("current_service_id", "is", null);
+
+  if (legacyErr) {
+    result.errors.push(legacyErr.message);
+    return result;
+  }
+
+  for (const client of legacyClients ?? []) {
+    if (
+      clientExcludedFromAuthorizationActiveSurfaces({
+        archivedAt: client.archived_at as string | null,
+        intakeStatus: client.intake_status as string | null,
+        isDemo: client.is_demo as boolean | null,
+      })
+    ) {
+      continue;
+    }
+    const clientId = client.id as string;
+    const { count, error: countErr } = await admin
+      .from("client_authorizations")
+      .select("id", { count: "exact", head: true })
+      .eq("client_id", clientId);
+    if (countErr) {
+      if (isAuthorizationCompletionSchemaError(countErr.message)) {
+        result.skippedMissingSchema = true;
+        return result;
+      }
+      result.errors.push(countErr.message);
+      continue;
+    }
+    if ((count ?? 0) > 0) continue;
+
+    const endDate = normalizeAuthYmd(client.authorization_end_date as string);
+    if (
+      !authorizationEligibleForAutoComplete({
+        endDate,
+        completedAt: null,
+        todayYmd: today,
+        hasLaterOrFutureAuthorization: false,
+        graceDays,
+      })
+    ) {
+      continue;
+    }
+
+    const startDate =
+      normalizeAuthYmd(
+        client.created_at
+          ? String(client.created_at).slice(0, 10)
+          : endDate
+      ) ?? endDate!;
+
+    const { data: inserted, error: insertErr } = await admin
+      .from("client_authorizations")
+      .insert({
+        client_id: clientId,
+        authorization_number: (client.authorization_number as string | null) ?? null,
+        service_id: client.current_service_id as string,
+        start_date: startDate,
+        end_date: endDate,
+        authorized_hours: client.authorized_hours as number | null,
+        notes: "Seeded for auto service-complete (legacy clients.authorization_end_date only)",
+        completed_at: new Date().toISOString(),
+        completed_by: null,
+        completion_source: "auto",
+      })
+      .select("id")
+      .maybeSingle();
+
+    if (insertErr) {
+      if (isAuthorizationCompletionSchemaError(insertErr.message)) {
+        result.skippedMissingSchema = true;
+        return result;
+      }
+      result.errors.push(`${clientId}: ${insertErr.message}`);
+      continue;
+    }
+    if (inserted?.id) {
+      result.legacySeeded += 1;
+      result.marked += 1;
+    }
+  }
+
+  return result;
+}
