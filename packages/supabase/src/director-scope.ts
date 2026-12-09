@@ -83,14 +83,24 @@ export const DIRECTOR_BLOCKED_PATH_PREFIXES = [
   "/api/exports",
 ] as const;
 
-/** Assigned-caseload exception: vocational directors may hit this one export route only. */
+/**
+ * Assigned-caseload export exceptions: vocational directors may hit these
+ * `/api/exports/*` routes only when assigned via es_client_assignments
+ * (enforced in each route handler).
+ */
+export const DIRECTOR_ASSIGNED_CASELOAD_EXPORT_PATHS = [
+  "/api/exports/client-activity-report",
+  "/api/exports/contact-logs-daily",
+  "/api/exports/vocational-service-rendered",
+] as const;
+
+/** @deprecated Prefer DIRECTOR_ASSIGNED_CASELOAD_EXPORT_PATHS. */
 export const DIRECTOR_ASSIGNED_CASELOAD_EXPORT_PATH =
-  "/api/exports/client-activity-report" as const;
+  DIRECTOR_ASSIGNED_CASELOAD_EXPORT_PATHS[0];
 
 export function isDirectorAssignedCaseloadExportPath(pathname: string): boolean {
-  return (
-    pathname === DIRECTOR_ASSIGNED_CASELOAD_EXPORT_PATH ||
-    pathname.startsWith(`${DIRECTOR_ASSIGNED_CASELOAD_EXPORT_PATH}/`)
+  return DIRECTOR_ASSIGNED_CASELOAD_EXPORT_PATHS.some(
+    (p) => pathname === p || pathname.startsWith(`${p}/`)
   );
 }
 
@@ -101,6 +111,18 @@ export function isDirectorBlockedStaffPath(pathname: string): boolean {
   return DIRECTOR_BLOCKED_PATH_PREFIXES.some(
     (p) => pathname === p || pathname.startsWith(`${p}/`)
   );
+}
+
+/**
+ * Route-level gate shared by contact-logs-daily, VPR, vocational-service-rendered,
+ * and client-activity-report: vocational directors only when assigned to the client.
+ */
+export function vocationalDirectorAssignedClientAccess(opts: {
+  role: string | null | undefined;
+  assignedToClient: boolean;
+}): "allow" | "deny" | "not_applicable" {
+  if (!isVocationalDirectorRole(opts.role)) return "not_applicable";
+  return opts.assignedToClient ? "allow" : "deny";
 }
 
 /** Paths directors may open (GET). Anything else under /dashboard or /api is blocked. */
@@ -133,6 +155,8 @@ export const DIRECTOR_ALLOWED_PATH_PREFIXES = [
   "/api/hospitality/client-es",
   "/api/portal/assignments",
   "/api/exports/client-activity-report",
+  "/api/exports/contact-logs-daily",
+  "/api/exports/vocational-service-rendered",
   "/api/auth",
   "/api/preview",
   "/api/health",

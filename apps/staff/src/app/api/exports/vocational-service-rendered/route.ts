@@ -1,12 +1,15 @@
 import { createServiceRoleClient } from "@wayfinder/supabase/admin-server";
+import { vocationalDirectorAssignedClientAccess } from "@wayfinder/supabase/director-scope";
 import { displayServiceTimes } from "@wayfinder/supabase/es-time-tracking";
 import {
   isAdminTierRole,
   isFieldSpecialistRole,
   isHrRole,
   isSupervisorRole,
+  isVocationalDirectorRole,
 } from "@wayfinder/supabase/roles";
 import { getAppSession } from "@wayfinder/supabase/preview-server";
+import { esIsAssignedToClient } from "@/lib/es-caseload-data";
 import { loadClientDisplayNameById } from "@/lib/client-display-names";
 import { loadStaffNameById } from "@/lib/staff-names";
 import {
@@ -30,7 +33,7 @@ function canExport(role: string | null | undefined): boolean {
 export async function GET(request: Request) {
   const session = await getAppSession();
   const role = session?.effectiveRole ?? null;
-  if (!session || !canExport(role)) {
+  if (!session) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
@@ -45,6 +48,19 @@ export async function GET(request: Request) {
 
   if (!clientId || !episodeId || !from || !to) {
     return NextResponse.json({ error: "Missing required parameters." }, { status: 400 });
+  }
+
+  const vdGate = vocationalDirectorAssignedClientAccess({
+    role,
+    assignedToClient: isVocationalDirectorRole(role)
+      ? await esIsAssignedToClient(session.effectiveUserId, clientId)
+      : false,
+  });
+  if (vdGate === "deny") {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
+  if (vdGate === "not_applicable" && !canExport(role)) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
   const admin = createServiceRoleClient();

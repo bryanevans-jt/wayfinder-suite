@@ -6,21 +6,21 @@ import {
   loadContactLogsForEasternDay,
 } from "@/lib/contact-log-daily-copy";
 import { requireStaffClientAccess } from "@/lib/app-session";
+import { esIsAssignedToClient } from "@/lib/es-caseload-data";
 import { createServiceRoleClient } from "@wayfinder/supabase/admin-server";
 import { formatBillableHours } from "@wayfinder/supabase/client-billable";
+import { vocationalDirectorAssignedClientAccess } from "@wayfinder/supabase/director-scope";
 import {
   respondWithLoggedError,
+  USER_FACING_AUTH_REQUIRED,
   USER_FACING_FORBIDDEN,
 } from "@wayfinder/supabase/error-log";
 import { getAppSession } from "@wayfinder/supabase/preview-server";
+import { isVocationalDirectorRole } from "@wayfinder/supabase/roles";
 import { NextResponse } from "next/server";
 
 export async function GET(request: Request) {
   const route = "api/exports/contact-logs-daily";
-  const auth = await assertStaffExportSession(["es", "supervisor"]);
-  if (auth.error) {
-    return auth.error;
-  }
 
   const url = new URL(request.url);
   const clientId = url.searchParams.get("client")?.trim();
@@ -33,18 +33,42 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: "date is required (YYYY-MM-DD)" }, { status: 400 });
   }
 
-  const actor = { userId: auth.user.id, userRole: auth.role };
+  const session = await getAppSession();
+  if (!session) {
+    return NextResponse.json({ error: USER_FACING_AUTH_REQUIRED }, { status: 401 });
+  }
 
-  try {
-    const session = await getAppSession();
-    if (!session) {
-      return NextResponse.json({ error: "Please sign in again to continue." }, { status: 401 });
+  let userId = session.effectiveUserId;
+  let exportRole: "es" | "supervisor" | "vocational_director" = "es";
+
+  const vdGate = vocationalDirectorAssignedClientAccess({
+    role: session.effectiveRole,
+    assignedToClient: isVocationalDirectorRole(session.effectiveRole)
+      ? await esIsAssignedToClient(session.effectiveUserId, clientId)
+      : false,
+  });
+  if (vdGate === "deny") {
+    return NextResponse.json({ error: USER_FACING_FORBIDDEN }, { status: 403 });
+  }
+  if (vdGate === "allow") {
+    exportRole = "vocational_director";
+  } else {
+    const auth = await assertStaffExportSession(["es", "supervisor"]);
+    if (auth.error) {
+      return auth.error;
     }
+    userId = auth.user.id;
+    exportRole = auth.role;
+
     const allowed = await requireStaffClientAccess(session, clientId);
     if (!allowed) {
       return NextResponse.json({ error: USER_FACING_FORBIDDEN }, { status: 403 });
     }
+  }
 
+  const actor = { userId, userRole: exportRole };
+
+  try {
     const admin = createServiceRoleClient();
     const [rows, totalBillableMinutes] = await Promise.all([
       loadContactLogsForEasternDay(admin, clientId, date),

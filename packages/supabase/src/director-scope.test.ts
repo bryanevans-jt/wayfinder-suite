@@ -1,14 +1,17 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  DIRECTOR_ASSIGNED_CASELOAD_EXPORT_PATHS,
   directorCanMutateCasework,
   directorMayEditClientCasework,
   directorVisibleStaffRoles,
   isDirectorAllowedStaffPath,
+  isDirectorAssignedCaseloadExportPath,
   isDirectorBlockedStaffPath,
   isDirectorMutationAllowedPath,
   isDirectorVisibleStaffRole,
   isReadOnlySafeHttpMethod,
+  vocationalDirectorAssignedClientAccess,
   vocationalDirectorMaySeeClient,
 } from "./director-scope";
 import {
@@ -69,7 +72,12 @@ describe("director role helpers", () => {
     assert.equal(isDirectorBlockedStaffPath("/dashboard/exports"), true);
     assert.equal(isDirectorBlockedStaffPath("/api/exports"), true);
     assert.equal(isDirectorBlockedStaffPath("/api/exports/billable"), true);
+    assert.equal(isDirectorBlockedStaffPath("/api/exports/caseload"), true);
+    assert.equal(isDirectorBlockedStaffPath("/api/exports/activity"), true);
+    assert.equal(isDirectorBlockedStaffPath("/api/exports/applications"), true);
     assert.equal(isDirectorBlockedStaffPath("/api/exports/client-activity-report"), false);
+    assert.equal(isDirectorBlockedStaffPath("/api/exports/contact-logs-daily"), false);
+    assert.equal(isDirectorBlockedStaffPath("/api/exports/vocational-service-rendered"), false);
     assert.equal(isDirectorBlockedStaffPath("/api/portal/users"), true);
     assert.equal(
       isDirectorAllowedStaffPath("/dashboard/clients", "transition_director"),
@@ -96,9 +104,34 @@ describe("director role helpers", () => {
       true
     );
     assert.equal(
+      isDirectorAllowedStaffPath("/api/exports/contact-logs-daily", "vocational_director"),
+      true
+    );
+    assert.equal(
+      isDirectorAllowedStaffPath(
+        "/api/exports/vocational-service-rendered",
+        "vocational_director"
+      ),
+      true
+    );
+    assert.equal(
       isDirectorAllowedStaffPath("/api/exports/billable", "vocational_director"),
       false
     );
+  });
+
+  it("lists only the three assigned-caseload export middleware exceptions", () => {
+    assert.deepEqual([...DIRECTOR_ASSIGNED_CASELOAD_EXPORT_PATHS], [
+      "/api/exports/client-activity-report",
+      "/api/exports/contact-logs-daily",
+      "/api/exports/vocational-service-rendered",
+    ]);
+    for (const path of DIRECTOR_ASSIGNED_CASELOAD_EXPORT_PATHS) {
+      assert.equal(isDirectorAssignedCaseloadExportPath(path), true);
+      assert.equal(isDirectorBlockedStaffPath(path), false);
+    }
+    assert.equal(isDirectorAssignedCaseloadExportPath("/api/exports/caseload"), false);
+    assert.equal(isDirectorAssignedCaseloadExportPath("/api/exports/billable"), false);
   });
 
   it("uses division-aware mutation allow-lists", () => {
@@ -217,3 +250,59 @@ describe("director role helpers", () => {
     );
   });
 });
+
+describe("vocationalDirectorAssignedClientAccess (progress-report routes)", () => {
+  const routes = [
+    "api/exports/contact-logs-daily",
+    "api/clients/[id]/vpr",
+    "api/exports/vocational-service-rendered",
+    "api/exports/client-activity-report",
+  ] as const;
+
+  for (const route of routes) {
+    it(`${route}: allows assigned vocational director`, () => {
+      assert.equal(
+        vocationalDirectorAssignedClientAccess({
+          role: "vocational_director",
+          assignedToClient: true,
+        }),
+        "allow"
+      );
+    });
+
+    it(`${route}: denies unassigned vocational director`, () => {
+      assert.equal(
+        vocationalDirectorAssignedClientAccess({
+          role: "vocational_director",
+          assignedToClient: false,
+        }),
+        "deny"
+      );
+    });
+
+    it(`${route}: leaves non-director roles to their existing gates`, () => {
+      assert.equal(
+        vocationalDirectorAssignedClientAccess({
+          role: "es",
+          assignedToClient: true,
+        }),
+        "not_applicable"
+      );
+      assert.equal(
+        vocationalDirectorAssignedClientAccess({
+          role: "transition_director",
+          assignedToClient: true,
+        }),
+        "not_applicable"
+      );
+      assert.equal(
+        vocationalDirectorAssignedClientAccess({
+          role: "supervisor",
+          assignedToClient: false,
+        }),
+        "not_applicable"
+      );
+    });
+  }
+});
+

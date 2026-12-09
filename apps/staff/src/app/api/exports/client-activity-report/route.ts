@@ -9,6 +9,7 @@ import {
   USER_FACING_AUTH_REQUIRED,
   USER_FACING_FORBIDDEN,
 } from "@wayfinder/supabase/error-log";
+import { vocationalDirectorAssignedClientAccess } from "@wayfinder/supabase/director-scope";
 import { getAppSession } from "@wayfinder/supabase/preview-server";
 import { isVocationalDirectorRole } from "@wayfinder/supabase/roles";
 import { resolveTimesheetPriorClientViewAccess } from "@/lib/timesheet-client-access";
@@ -40,12 +41,16 @@ export async function GET(request: Request) {
   /** When true, only return activity rows logged by this user (field ES behavior). */
   let filterToOwnEsRows = false;
 
-  if (isVocationalDirectorRole(session.effectiveRole)) {
-    // Directors may use this one export route only for clients they own via es_client_assignments.
-    const assigned = await esIsAssignedToClient(session.effectiveUserId, clientId);
-    if (!assigned) {
-      return NextResponse.json({ error: USER_FACING_FORBIDDEN }, { status: 403 });
-    }
+  const vdGate = vocationalDirectorAssignedClientAccess({
+    role: session.effectiveRole,
+    assignedToClient: isVocationalDirectorRole(session.effectiveRole)
+      ? await esIsAssignedToClient(session.effectiveUserId, clientId)
+      : false,
+  });
+  if (vdGate === "deny") {
+    return NextResponse.json({ error: USER_FACING_FORBIDDEN }, { status: 403 });
+  }
+  if (vdGate === "allow") {
     exportRole = "vocational_director";
     // Full client timeline for assigned casework (same as supervisor).
     filterToOwnEsRows = false;

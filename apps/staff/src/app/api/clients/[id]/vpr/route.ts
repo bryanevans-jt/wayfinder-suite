@@ -1,8 +1,14 @@
 import { createServiceRoleClient } from "@wayfinder/supabase/admin-server";
 import { createServerClient } from "@wayfinder/supabase";
-import { isFieldSpecialistRole, isSupervisorRole } from "@wayfinder/supabase/roles";
+import { vocationalDirectorAssignedClientAccess } from "@wayfinder/supabase/director-scope";
+import {
+  isFieldSpecialistRole,
+  isSupervisorRole,
+  isVocationalDirectorRole,
+} from "@wayfinder/supabase/roles";
 import { getAppSession, assertNotPreviewMutation } from "@wayfinder/supabase/preview-server";
 import { requireStaffClientAccess } from "@/lib/app-session";
+import { esIsAssignedToClient } from "@/lib/es-caseload-data";
 import { loadClientDisplayNameById } from "@/lib/client-display-names";
 import { loadStaffNameById } from "@/lib/staff-names";
 import {
@@ -32,8 +38,21 @@ export async function POST(request: Request, context: RouteContext) {
   }
 
   const role = session.effectiveRole;
-  if (!isFieldSpecialistRole(role) && !isSupervisorRole(role)) {
+  const { id: clientId } = await context.params;
+
+  const vdGate = vocationalDirectorAssignedClientAccess({
+    role,
+    assignedToClient: isVocationalDirectorRole(role)
+      ? await esIsAssignedToClient(session.effectiveUserId, clientId)
+      : false,
+  });
+  if (vdGate === "deny") {
     return NextResponse.json({ error: USER_FACING_FORBIDDEN }, { status: 403 });
+  }
+  if (vdGate === "not_applicable") {
+    if (!isFieldSpecialistRole(role) && !isSupervisorRole(role)) {
+      return NextResponse.json({ error: USER_FACING_FORBIDDEN }, { status: 403 });
+    }
   }
 
   try {
@@ -45,10 +64,12 @@ export async function POST(request: Request, context: RouteContext) {
     );
   }
 
-  const { id: clientId } = await context.params;
-  const allowed = await requireStaffClientAccess(session, clientId);
-  if (!allowed) {
-    return NextResponse.json({ error: USER_FACING_FORBIDDEN }, { status: 403 });
+  // Vocational directors already passed assigned-caseload gate; other roles use normal scope.
+  if (vdGate !== "allow") {
+    const allowed = await requireStaffClientAccess(session, clientId);
+    if (!allowed) {
+      return NextResponse.json({ error: USER_FACING_FORBIDDEN }, { status: 403 });
+    }
   }
 
   const actor = { userId: session.actorUserId, userRole: session.actorRole };
