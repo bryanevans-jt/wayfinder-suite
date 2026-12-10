@@ -9,7 +9,7 @@ const inter = Inter({ subsets: ['latin'] });
 
 export const metadata: Metadata = {
   title: REPORTS_APP_PRODUCT_NAME,
-  description: 'Employee report submission portal',
+  description: 'Team member report submission portal',
   robots: { index: false, follow: false },
   icons: {
     icon: [{ url: WAYFINDER_FAVICON_PATH, type: 'image/png' }],

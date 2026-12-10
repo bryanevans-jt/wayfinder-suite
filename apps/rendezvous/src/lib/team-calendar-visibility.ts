@@ -141,13 +141,55 @@ export async function loadDirectorTeamCalendarStaffUserIds(
 }
 
 /**
+ * Keep IDs whose profiles are active (`is_active !== false`).
+ * Degrades to pass-through when the `is_active` column is missing.
+ * Always retains `alwaysKeep` (viewer self) even if inactive.
+ */
+export async function retainActiveProfileStaffUserIds(
+  admin: SupabaseClient,
+  staffUserIds: string[],
+  opts?: { alwaysKeep?: string | null }
+): Promise<string[]> {
+  const unique = Array.from(new Set(staffUserIds.filter(Boolean)));
+  const alwaysKeep = opts?.alwaysKeep?.trim() || "";
+  if (unique.length === 0) {
+    return alwaysKeep ? [alwaysKeep] : [];
+  }
+  const full = await admin
+    .from("profiles")
+    .select("id, is_active")
+    .in("id", unique);
+  if (full.error?.message.includes("is_active")) {
+    return alwaysKeep && !unique.includes(alwaysKeep)
+      ? [...unique, alwaysKeep]
+      : unique;
+  }
+  if (full.error) {
+    throw new Error(`profiles read failed: ${full.error.message}`);
+  }
+  const active = new Set(
+    (full.data ?? [])
+      .filter((row) => (row as { is_active?: boolean | null }).is_active !== false)
+      .map((row) => row.id as string)
+      .filter(Boolean)
+  );
+  const retained = unique.filter((id) => active.has(id) || id === alwaysKeep);
+  if (alwaysKeep && !retained.includes(alwaysKeep)) {
+    retained.push(alwaysKeep);
+  }
+  return retained;
+}
+
+/**
  * Staff with Open (enabled, not soft-removed) schedules — any role.
  * Used for admin-tier / accountant Team Calendar browse.
+ * Inactive profiles are excluded (avoids Google invalid_grant for departed team members).
  */
 export async function loadAdminTeamCalendarStaffUserIds(
   admin: SupabaseClient
 ): Promise<string[]> {
-  return listOpenScheduleStaffUserIds(admin);
+  const openIds = await listOpenScheduleStaffUserIds(admin);
+  return retainActiveProfileStaffUserIds(admin, openIds);
 }
 
 /**
@@ -183,12 +225,21 @@ export async function listTeamCalendarVisibleStaffUserIds(
     candidateIds = [viewer.userId];
   }
 
-  const staffUserIds =
+  const openScopedIds =
     mode === "self"
       ? Array.from(new Set(candidateIds.filter(Boolean)))
       : await retainSelfOrOpenScheduleIds(admin, {
           viewerUserId: viewer.userId,
           candidateIds,
+        });
+
+  // Director path already drops inactive profiles; admin/supervisor Open lists may still
+  // include departed team members with leftover schedules — filter them out.
+  const staffUserIds =
+    mode === "self"
+      ? openScopedIds
+      : await retainActiveProfileStaffUserIds(admin, openScopedIds, {
+          alwaysKeep: viewer.userId,
         });
 
   return { mode, staffUserIds };

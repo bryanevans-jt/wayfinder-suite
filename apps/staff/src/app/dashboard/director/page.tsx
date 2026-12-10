@@ -43,12 +43,26 @@ export default async function DirectorHomePage() {
         </p>
         <h1 className="mt-1 text-3xl font-bold text-brand-green">{roleDisplayName(role)}</h1>
         <p className="mt-3 text-brand-black/70">
-          You can review and edit caseloads, contact logs, time entries, and KRA numbers for{" "}
-          <span className="font-medium text-brand-black">{scopeLabels}</span>
-          {isTransitionDirectorRole(role)
-            ? ", plus Pre-ETS schools, groups, and instructor assignments"
-            : ", including unassigned vocational clients"}
-          . Admin, user management, and Accounts-only authorization edits stay blocked.
+          {isVocationalDirectorRole(role) ? (
+            <>
+              You can see and edit all vocational cases — above supervisors, Transition Specialists,
+              and Employment Specialists — including unassigned clients. Change specialist and
+              supervisor assignments from client profiles. Contact logs, time entries, and KRA
+              numbers for{" "}
+              <span className="font-medium text-brand-black">{scopeLabels}</span> stay in scope.
+              Submit Reports covers any client. Admin, user management, and Accounts-only
+              authorization edits stay blocked.
+            </>
+          ) : (
+            <>
+              You can review and edit caseloads, contact logs, time entries, and KRA numbers for{" "}
+              <span className="font-medium text-brand-black">{scopeLabels}</span>
+              {isTransitionDirectorRole(role)
+                ? ", plus Pre-ETS schools, groups, and instructor assignments"
+                : ""}
+              . Admin, user management, and Accounts-only authorization edits stay blocked.
+            </>
+          )}
         </p>
       </div>
 
@@ -84,8 +98,8 @@ export default async function DirectorHomePage() {
         {isVocationalDirectorRole(role) ? (
           <li className="rounded-2xl border border-dashed border-brand-green/25 bg-brand-green/5 px-5 py-4 text-sm text-brand-black/65">
             Vocational services in scope: supported employment, IJP, WRT, and job coaching via client
-            and billable-hour views. You can reassign specialists and supervisor links for your
-            division. Assigned clients above also unlock contact logs, IJP attestations, and the
+            and billable-hour views. Reassign specialists and supervisor links on any vocational
+            case. Clients assigned to you above also unlock contact logs, IJP attestations, and the
             client activity report for those cases.
           </li>
         ) : null}

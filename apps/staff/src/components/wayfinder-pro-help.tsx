@@ -11,7 +11,9 @@ import {
   isInstructorRole,
   isSuperAdminRole,
   isSupervisorRole,
+  isTransitionDirectorRole,
   isTransitionSpecialistRole,
+  isVocationalDirectorRole,
   isWrtAdminRole,
 } from "@wayfinder/supabase/roles";
 import Link from "next/link";
@@ -319,6 +321,80 @@ function sectionsForRole(role: string | null): Section[] {
     }
 
     return sections;
+  }
+
+  if (isVocationalDirectorRole(role)) {
+    return [
+      {
+        title: "Director Home",
+        body:
+          "As Director of Development & Vocational Services you oversee all vocational cases — above Regional Supervisors, Transition Specialists, and Employment Specialists — including unassigned clients. You can change specialist and supervisor assignments.",
+        steps: [
+          "Director Home → open Clients & caseloads, Billable Hours / KRA, or Rendezvous Team Calendar.",
+          "My caseload lists clients assigned directly to you (contact logs, IJP attestations, and the client activity report for those cases).",
+          "Account → My Profile, Our Team, and Help.",
+        ],
+      },
+      {
+        title: "Clients and assignments",
+        body:
+          "The Clients directory includes archived vocational clients (discarded and demo clients stay hidden). Open any vocational case to review or edit casework and reassign specialists.",
+        steps: [
+          "Clients → open a profile to edit casework, contact logs, and stage.",
+          "Change Employment Specialist / Transition Specialist / supervisor assignments from the client profile.",
+          "Billable Hours / KRA for vocational oversight numbers.",
+        ],
+      },
+      {
+        title: "Submit Reports",
+        body:
+          "Submit Reports opens Joshua Tree Reports for any client — the same org-wide reporting path Admins use for vocational cases.",
+        steps: [
+          "Oversight → Submit Reports, or start from a client workflow when a report is needed.",
+          "Report alerts can surface for clients across the vocational roster.",
+        ],
+      },
+      {
+        title: "PTO and profile",
+        body: "Request your own leave from PTO. Keep your profile current under Account → My Profile.",
+        steps: [
+          "PTO → submit vacation, sick, or other leave (supervisor coverage then HR/admin approval).",
+          "Account → My Profile for name and contact details.",
+        ],
+      },
+    ];
+  }
+
+  if (isTransitionDirectorRole(role)) {
+    return [
+      {
+        title: "Director Home",
+        body:
+          "As Director of Transition Services you oversee Transition Instructors, Transition Specialists, and Regional Supervisors — plus Pre-ETS schools, groups, and instructor assignments. Admin, user management, and Accounts-only authorization edits stay blocked.",
+        steps: [
+          "Director Home → Clients & caseloads, Billable Hours / KRA, Pre-ETS, or Rendezvous Team Calendar.",
+          "Account → My Profile, Our Team, and Help.",
+        ],
+      },
+      {
+        title: "Clients and Pre-ETS",
+        body:
+          "Open clients in your transition scope to review or edit casework. Pre-ETS covers schools, groups, and instructor assignments for your division.",
+        steps: [
+          "Clients → open a profile to review or edit casework in scope.",
+          "Pre-ETS → schools, groups, sessions, and instructor assignments.",
+          "Billable Hours / KRA for numbers in your oversight roles.",
+        ],
+      },
+      {
+        title: "PTO and profile",
+        body: "Request your own leave from PTO. Keep your profile current under Account → My Profile.",
+        steps: [
+          "PTO → submit vacation, sick, or other leave (supervisor coverage then HR/admin approval).",
+          "Account → My Profile for name and contact details.",
+        ],
+      },
+    ];
   }
 
   if (role === "accountant") {

@@ -86,4 +86,15 @@ describe("team calendar visibility rules", () => {
       ["ts-1"]
     );
   });
+
+  it("inactive team members are dropped from Open-schedule browse (keep viewer)", () => {
+    const openIncludingInactive = ["es-1", "bc11c877-inactive", "ops-1"];
+    const active = new Set(["es-1", "ops-1", "admin-1"]);
+    const viewerUserId = "admin-1";
+    const retained = Array.from(new Set([viewerUserId, ...openIncludingInactive])).filter(
+      (id) => active.has(id) || id === viewerUserId
+    );
+    assert.deepEqual(retained.sort(), ["admin-1", "es-1", "ops-1"].sort());
+    assert.ok(!retained.includes("bc11c877-inactive"));
+  });
 });

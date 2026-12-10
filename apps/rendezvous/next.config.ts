@@ -1,7 +1,7 @@
-const { wayfinderSecurityHeaders } = require("@wayfinder/branding/security-headers");
+import { wayfinderSecurityHeaders } from "@wayfinder/branding/security-headers";
+import type { NextConfig } from "next";
 
-/** @type {import('next').NextConfig} */
-const nextConfig = {
+const nextConfig: NextConfig = {
   reactStrictMode: true,
   transpilePackages: ["@wayfinder/auth-ui", "@wayfinder/branding", "@wayfinder/supabase"],
   async headers() {
@@ -14,4 +14,4 @@ const nextConfig = {
   },
 };
 
-module.exports = nextConfig;
+export default nextConfig;

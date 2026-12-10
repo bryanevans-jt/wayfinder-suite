@@ -478,11 +478,6 @@ export function staffNavSectionsForRole(
               label: "Operations Dashboard",
               match: (p) => p.startsWith("/dashboard/hr"),
             },
-            {
-              href: "/dashboard/hospitality",
-              label: "Team Hospitality",
-              match: (p) => p.startsWith("/dashboard/hospitality"),
-            },
           ],
         },
         {
@@ -590,48 +585,6 @@ export function staffNavSectionsForRole(
         {
           label: "Reference",
           items: withTraining(maybePartners([communityPartnersNav], showCp)),
-        },
-      ],
-      staffRole
-    );
-  }
-
-  if (isHospitalitySpecialistRole(staffRole)) {
-    return withHelpAndProfile(
-      [
-        {
-          label: "Hospitality",
-          items: maybePartners(
-            withPtoNav(
-              [
-                {
-                  href: "/dashboard/hospitality",
-                  label: "Team Hospitality Dashboard",
-                  match: (p) => p === "/dashboard/hospitality",
-                },
-                ...(hideIntake ? [] : [intakeCallsNav]),
-                {
-                  href: "/dashboard/hospitality/check-ins",
-                  label: "Weekly Check-ins",
-                  match: (p) => p.startsWith("/dashboard/hospitality/check-ins"),
-                },
-                ...(showCp
-                  ? [
-                      {
-                        href: "/dashboard/hospitality/partner-check-ins",
-                        label: "Partner Check-ins",
-                        match: (p: string) =>
-                          p.startsWith("/dashboard/hospitality/partner-check-ins"),
-                      } satisfies StaffNavItem,
-                      communityPartnersNav,
-                    ]
-                  : []),
-                billableHoursNav,
-              ],
-              staffRole
-            ),
-            showCp
-          ),
         },
       ],
       staffRole

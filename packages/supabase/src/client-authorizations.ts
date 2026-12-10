@@ -18,6 +18,18 @@ import {
 import { isArchivedClient, isPendingArchive } from "./client-archive";
 
 /**
+ * Last calendar day of the month for a `YYYY-MM` or `YYYY-MM-DD` value (UTC).
+ * Avoids invalid dates like `2026-11-31` from naively appending `-31`.
+ */
+export function lastDayOfMonthYmd(yearMonthOrDate: string): string {
+  const [y, m] = yearMonthOrDate.slice(0, 7).split("-").map(Number);
+  const last = new Date(Date.UTC(y, m, 0, 12, 0, 0));
+  return `${last.getUTCFullYear()}-${String(last.getUTCMonth() + 1).padStart(2, "0")}-${String(
+    last.getUTCDate()
+  ).padStart(2, "0")}`;
+}
+
+/**
  * Archived / discarded / demo clients must not be treated as active for auth sync,
  * end notifications, or caseload "Auth ended" badges.
  */
@@ -261,7 +273,7 @@ export async function loadAuthorizationBilledHoursForPeriod(
       .select("service_month")
       .eq("client_id", opts.clientId)
       .gte("service_month", `${start.slice(0, 7)}-01`)
-      .lte("service_month", `${end.slice(0, 7)}-31`);
+      .lte("service_month", lastDayOfMonthYmd(end));
     if (grantErr && !isMissingSchemaError(grantErr.message)) {
       console.error("loadAuthorizationBilledHoursForPeriod grants:", grantErr.message);
     } else if ((grants ?? []).length > 0) {
