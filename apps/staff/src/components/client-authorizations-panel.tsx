@@ -32,11 +32,24 @@ type Props = {
   /** Super Admin only — correct authorization number in place (no new period). */
   canCorrectAuthorizationNumber?: boolean;
   /**
+   * Super Admin only — create the first authorization when history is empty
+   * (org view has no renew form via casework write).
+   */
+  canBootstrapAuthorization?: boolean;
+  /**
    * Archived / pending-archive: hide renew form and point staff to Begin New Service.
    * Renewals never reactivate a closed enrollment.
    */
   showBeginNewServiceHint?: boolean;
 };
+
+function todayLocalYmd(): string {
+  const d = new Date();
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
 
 export function ClientAuthorizationsPanel({
   clientId,
@@ -47,6 +60,7 @@ export function ClientAuthorizationsPanel({
   canManageCompletion = false,
   canCorrectEndDate = false,
   canCorrectAuthorizationNumber = false,
+  canBootstrapAuthorization = false,
   showBeginNewServiceHint = false,
 }: Props) {
   const router = useRouter();
@@ -57,6 +71,11 @@ export function ClientAuthorizationsPanel({
   const [endDate, setEndDate] = useState("");
   const [authorizedHours, setAuthorizedHours] = useState("");
   const [notes, setNotes] = useState("");
+  const [bootstrapAuthNumber, setBootstrapAuthNumber] = useState("");
+  const [bootstrapStartDate, setBootstrapStartDate] = useState(todayLocalYmd);
+  const [bootstrapEndDate, setBootstrapEndDate] = useState("");
+  const [bootstrapHours, setBootstrapHours] = useState("");
+  const [bootstrapBusy, setBootstrapBusy] = useState(false);
   const [busy, setBusy] = useState(false);
   const [completionBusyId, setCompletionBusyId] = useState<string | null>(null);
   const [editingEndDateId, setEditingEndDateId] = useState<string | null>(null);
@@ -105,6 +124,81 @@ export function ClientAuthorizationsPanel({
       setBusy(false);
     }
   }
+
+  async function submitBootstrap(e: React.FormEvent) {
+    e.preventDefault();
+    if (!canBootstrapAuthorization || authorizations.length > 0) return;
+    if (!bootstrapAuthNumber.trim()) {
+      setError("Authorization number is required.");
+      return;
+    }
+    if (!defaultServiceId && !serviceId) {
+      setError("This client has no current service — assign a service before adding authorization.");
+      return;
+    }
+    setBootstrapBusy(true);
+    setError(null);
+    setWarning(null);
+    setSaved(false);
+    try {
+      const res = await fetch(
+        `/api/clients/${encodeURIComponent(clientId)}/authorizations/bootstrap`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            authorizationNumber: bootstrapAuthNumber,
+            serviceId: defaultServiceId ?? serviceId,
+            startDate: bootstrapStartDate || todayLocalYmd(),
+            endDate: bootstrapEndDate,
+            authorizedHours: bootstrapHours,
+          }),
+        }
+      );
+      const data = (await res.json()) as {
+        error?: string;
+        id?: string;
+        authorizationNumber?: string;
+        startDate?: string;
+        endDate?: string | null;
+        authorizedHours?: number | null;
+        duplicateWarning?: string;
+      };
+      if (!res.ok) {
+        throw new Error(data.error ?? USER_FACING_SYSTEM_ERROR);
+      }
+      const serviceName =
+        serviceOptions.find((s) => s.id === (defaultServiceId ?? serviceId))?.name ?? null;
+      setAuthorizations([
+        {
+          id: data.id ?? "new",
+          authorizationNumber: data.authorizationNumber ?? bootstrapAuthNumber.trim(),
+          serviceName,
+          startDate: data.startDate ?? bootstrapStartDate,
+          endDate: data.endDate ?? (bootstrapEndDate || null),
+          authorizedHours:
+            data.authorizedHours ??
+            (bootstrapHours.trim() ? Number(bootstrapHours) : null),
+          notes: null,
+        },
+      ]);
+      setBootstrapAuthNumber("");
+      setBootstrapEndDate("");
+      setBootstrapHours("");
+      setSaved(true);
+      if (data.duplicateWarning) {
+        setWarning(data.duplicateWarning);
+      }
+      router.refresh();
+    } catch (err) {
+      setError(friendlyClientError(err));
+    } finally {
+      setBootstrapBusy(false);
+    }
+  }
+
+  const showBootstrapForm =
+    canBootstrapAuthorization && authorizations.length === 0 && !showBeginNewServiceHint;
 
   async function setCompletion(authId: string, action: "complete" | "undo") {
     if (!canManageCompletion) return;
@@ -430,6 +524,77 @@ export function ClientAuthorizationsPanel({
         <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950">
           {warning}
         </p>
+      ) : null}
+
+      {showBootstrapForm ? (
+        <form
+          onSubmit={(e) => void submitBootstrap(e)}
+          className="space-y-3 rounded-lg border border-brand-green/30 bg-brand-green/5 p-4"
+        >
+          <div>
+            <h4 className="text-sm font-semibold text-brand-black">Add authorization</h4>
+            <p className="mt-1 text-xs text-brand-black/65">
+              Super Admin only — creates this client&apos;s first authorization for the current
+              service so the auth # and optional hours/end date sync to the profile and warnings.
+            </p>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className="block text-sm sm:col-span-2">
+              <span className="font-medium text-brand-black/80">Authorization number</span>
+              <input
+                type="text"
+                required
+                value={bootstrapAuthNumber}
+                onChange={(e) => setBootstrapAuthNumber(e.target.value)}
+                disabled={bootstrapBusy}
+                className="mt-1 w-full rounded-lg border border-neutral-200 bg-white px-3 py-2 text-sm"
+              />
+            </label>
+            <label className="block text-sm">
+              <span className="font-medium text-brand-black/80">Start date</span>
+              <input
+                type="date"
+                required
+                value={bootstrapStartDate}
+                onChange={(e) => setBootstrapStartDate(e.target.value)}
+                disabled={bootstrapBusy}
+                className="mt-1 w-full rounded-lg border border-neutral-200 px-3 py-2 text-sm"
+              />
+            </label>
+            <label className="block text-sm">
+              <span className="font-medium text-brand-black/80">End date (optional)</span>
+              <input
+                type="date"
+                value={bootstrapEndDate}
+                onChange={(e) => setBootstrapEndDate(e.target.value)}
+                disabled={bootstrapBusy}
+                className="mt-1 w-full rounded-lg border border-neutral-200 px-3 py-2 text-sm"
+              />
+            </label>
+            <label className="block text-sm sm:col-span-2">
+              <span className="font-medium text-brand-black/80">Authorized hours (optional)</span>
+              <input
+                type="number"
+                min={0}
+                step="any"
+                value={bootstrapHours}
+                onChange={(e) => setBootstrapHours(e.target.value)}
+                disabled={bootstrapBusy}
+                className="mt-1 w-full rounded-lg border border-neutral-200 px-3 py-2 text-sm"
+              />
+            </label>
+          </div>
+          {saved ? (
+            <p className="text-sm font-medium text-brand-green">Authorization added.</p>
+          ) : null}
+          <button
+            type="submit"
+            disabled={bootstrapBusy || (!defaultServiceId && !serviceId)}
+            className="rounded-lg bg-brand-green px-4 py-2 text-sm font-semibold text-white hover:bg-brand-green/90 disabled:opacity-50"
+          >
+            {bootstrapBusy ? "Saving…" : "Add authorization"}
+          </button>
+        </form>
       ) : null}
 
       {showBeginNewServiceHint ? (

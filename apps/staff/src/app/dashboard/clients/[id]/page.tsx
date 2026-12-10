@@ -57,6 +57,7 @@ import {
   authorizationIsComplete,
   canManageAuthorizationCompletion,
   roleMayCorrectAuthorizationEndDate,
+  roleMayBootstrapClientAuthorization,
   roleMayCorrectAuthorizationNumber,
 } from "@wayfinder/supabase/authorization-completion";
 import { syncClientAuthorizationWarnings } from "@wayfinder/supabase/authorization-warnings";
@@ -558,6 +559,8 @@ export default async function EsClientDetailPage({ params, searchParams }: PageP
     roleMayCorrectAuthorizationEndDate(role) && !session.isPreviewing;
   const canCorrectAuthNumber =
     roleMayCorrectAuthorizationNumber(role) && !session.isPreviewing;
+  const canBootstrapAuthorization =
+    roleMayBootstrapClientAuthorization(role) && !session.isPreviewing;
   const canEditPriorEnrollmentLink =
     canLinkPriorEnrollment(role) && !session.isPreviewing;
   const linkedPriorRow = client.prior_client_id
@@ -852,6 +855,7 @@ export default async function EsClientDetailPage({ params, searchParams }: PageP
               canManageCompletion={canManageAuthCompletion}
               canCorrectEndDate={canCorrectAuthEndDate}
               canCorrectAuthorizationNumber={canCorrectAuthNumber}
+              canBootstrapAuthorization={canBootstrapAuthorization}
               showBeginNewServiceHint={archiveLocksCasework}
             />
           </>

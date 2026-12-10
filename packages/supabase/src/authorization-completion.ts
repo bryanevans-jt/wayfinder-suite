@@ -48,6 +48,17 @@ export function roleMayCorrectAuthorizationNumber(role: string | null | undefine
   return isSuperAdminRole(role);
 }
 
+/**
+ * Who may create a client's first authorization history row when none exists
+ * (catch-up / missing auth #). Super Admin only — other roles keep existing renew flows.
+ */
+export function roleMayBootstrapClientAuthorization(role: string | null | undefined): boolean {
+  return isSuperAdminRole(role);
+}
+
+/** Intake audit event when Super Admin creates a missing authorization period. */
+export const AUTHORIZATION_CREATED_BY_SUPER_ADMIN_EVENT = "authorization_created_by_super_admin";
+
 /** Validate corrected end_date >= start_date (YYYY-MM-DD). */
 export function validateAuthorizationEndDateCorrection(opts: {
   startDate: string | null | undefined;

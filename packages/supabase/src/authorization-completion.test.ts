@@ -9,6 +9,7 @@ import {
   duplicateAuthorizationNumberWarning,
   referralMaySetClientAuthorizationFields,
   roleMayCorrectAuthorizationEndDate,
+  roleMayBootstrapClientAuthorization,
   roleMayCorrectAuthorizationNumber,
   selectAuthorizationsForAutoComplete,
   serviceCompleteBadgeLabel,
@@ -147,6 +148,19 @@ describe("roleMayCorrectAuthorizationNumber", () => {
     assert.equal(roleMayCorrectAuthorizationNumber("supervisor"), false);
     assert.equal(roleMayCorrectAuthorizationNumber("hr"), false);
     assert.equal(roleMayCorrectAuthorizationNumber(null), false);
+  });
+});
+
+describe("roleMayBootstrapClientAuthorization", () => {
+  it("allows only super_admin (not admin, accounts, or field roles)", () => {
+    assert.equal(roleMayBootstrapClientAuthorization("super_admin"), true);
+    assert.equal(roleMayBootstrapClientAuthorization("admin"), false);
+    assert.equal(roleMayBootstrapClientAuthorization("operations_specialist"), false);
+    assert.equal(roleMayBootstrapClientAuthorization("accountant"), false);
+    assert.equal(roleMayBootstrapClientAuthorization("es"), false);
+    assert.equal(roleMayBootstrapClientAuthorization("supervisor"), false);
+    assert.equal(roleMayBootstrapClientAuthorization("vocational_director"), false);
+    assert.equal(roleMayBootstrapClientAuthorization(null), false);
   });
 });
 
