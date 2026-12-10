@@ -298,7 +298,7 @@ export const EMAIL_TEMPLATE_CATALOG: EmailTemplateDefinition[] = [
     defaults: {
       subject: "Missing Reports List",
       body:
-        "The following GVRA Monthly Reports are not yet submitted (deadline: 10th at 5:00 PM ET):\n\n{{report_list}}",
+        "The following GVRA Monthly Reports are not yet submitted (on time for KPI by end of the 5th ET; submission open through the 10th):\n\n{{report_list}}",
     },
   },
   {
@@ -311,7 +311,7 @@ export const EMAIL_TEMPLATE_CATALOG: EmailTemplateDefinition[] = [
     defaults: {
       subject: "Overdue GVRA Monthly Reports",
       body:
-        "The following GVRA Monthly Reports are still outstanding (escalated overdue list; GVRA deadline: 10th at 5:00 PM ET):\n\n{{report_list}}",
+        "The following GVRA Monthly Reports are still outstanding (escalated overdue list; on time for KPI by end of the 5th ET; submission open through the 10th):\n\n{{report_list}}",
     },
   },
 ];

@@ -17,6 +17,7 @@ function row(
     stageTitle: null,
     assignedEsName: null,
     supervisorName: null,
+    archivedAt: null,
     ...partial,
   };
 }

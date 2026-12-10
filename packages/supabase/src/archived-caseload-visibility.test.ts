@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  archivedClientIncludedInMonthlyReportList,
   caseloadReportVisibilityMonthKeys,
+  effectiveContactLogServiceDateYmd,
   entryCountsAsServiceOrReportingAllowance,
+  monthHasReportableActivity,
   monthStillOwesMonthlyReport,
   monthlyFormalReportSlugForServiceName,
   reportingMonthFromJtsgVmrFields,
@@ -83,7 +86,7 @@ describe("staysOnDefaultCaseloadDespiteArchive", () => {
 });
 
 describe("monthStillOwesMonthlyReport", () => {
-  it("requires service/allowance without a completed formal report", () => {
+  it("requires service/allowance or a contact log without a completed formal report", () => {
     assert.equal(
       monthStillOwesMonthlyReport({ hadServiceOrAllowance: true, reportCompleted: false }),
       true
@@ -95,6 +98,80 @@ describe("monthStillOwesMonthlyReport", () => {
     assert.equal(
       monthStillOwesMonthlyReport({ hadServiceOrAllowance: false, reportCompleted: false }),
       false
+    );
+    assert.equal(
+      monthStillOwesMonthlyReport({
+        hadServiceOrAllowance: false,
+        hadContactLog: true,
+        reportCompleted: false,
+      }),
+      true
+    );
+    assert.equal(
+      monthStillOwesMonthlyReport({
+        hadServiceOrAllowance: false,
+        hadContactLog: true,
+        reportCompleted: true,
+      }),
+      false
+    );
+  });
+});
+
+describe("archivedClientIncludedInMonthlyReportList", () => {
+  it("includes closed/archived clients with one contact log in the month", () => {
+    assert.equal(
+      archivedClientIncludedInMonthlyReportList({
+        hadServiceOrAllowance: false,
+        hadContactLog: true,
+      }),
+      true
+    );
+  });
+
+  it("does not newly include clients with no logs and no service/allowance in the month", () => {
+    assert.equal(
+      archivedClientIncludedInMonthlyReportList({
+        hadServiceOrAllowance: false,
+        hadContactLog: false,
+      }),
+      false
+    );
+  });
+
+  it("keeps existing service/allowance inclusion", () => {
+    assert.equal(
+      archivedClientIncludedInMonthlyReportList({
+        hadServiceOrAllowance: true,
+        hadContactLog: false,
+      }),
+      true
+    );
+  });
+});
+
+describe("monthHasReportableActivity", () => {
+  it("is true when either contact log or service/allowance is present", () => {
+    assert.equal(
+      monthHasReportableActivity({ hadServiceOrAllowance: false, hadContactLog: false }),
+      false
+    );
+    assert.equal(
+      monthHasReportableActivity({ hadServiceOrAllowance: true, hadContactLog: false }),
+      true
+    );
+    assert.equal(
+      monthHasReportableActivity({ hadServiceOrAllowance: false, hadContactLog: true }),
+      true
+    );
+  });
+});
+
+describe("effectiveContactLogServiceDateYmd", () => {
+  it("prefers linked time-entry service_date over created_at", () => {
+    assert.equal(
+      effectiveContactLogServiceDateYmd("2026-11-01T04:00:00.000Z", "2026-10-15"),
+      "2026-10-15"
     );
   });
 });

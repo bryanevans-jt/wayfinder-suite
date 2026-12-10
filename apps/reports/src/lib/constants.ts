@@ -24,10 +24,21 @@ export const SUPERADMIN_EMAIL = 'bryan.evans@thejoshuatree.org';
 export const ORG_DOMAIN = 'thejoshuatree.org';
 export const FROM_EMAIL = 'noreply@thejoshuatree.org';
 
-// GVRA funder deadline: 5:01pm ET on the 10th = late for compliance status
+/**
+ * Monthly report deadlines (America/New_York), for reporting month M:
+ * - KPI / on-time: end of the 5th of M+1
+ * - Submission still allowed through end of the 10th of M+1 (do not block in that window)
+ * - Missing-report cron: 5th (~3 PM ET); overdue-report cron: 6th (~3 PM ET)
+ */
+export const MONTHLY_REPORT_KPI_ON_TIME_DAY = 5;
+/** Inclusive last calendar day of M+1 when a report for M may still be submitted. */
+export const MONTHLY_REPORT_SUBMISSION_CLOSE_DAY = 10;
+
+/** @deprecated Prefer MONTHLY_REPORT_SUBMISSION_CLOSE_DAY — kept for call sites using the old name. */
+export const GVRA_DEADLINE_DAY = MONTHLY_REPORT_SUBMISSION_CLOSE_DAY;
+/** End-of-day close uses 23:59 ET; legacy 17:01 stamp remains for due_at display continuity. */
 export const GVRA_DEADLINE_HOUR = 17;
 export const GVRA_DEADLINE_MINUTE = 1;
-export const GVRA_DEADLINE_DAY = 10;
 
 /** Internal overdue alert email/notification (vercel cron: 6th at 19:00 UTC ≈ 3:00 PM EDT). */
 export const OVERDUE_ALERT_DAY = 6;

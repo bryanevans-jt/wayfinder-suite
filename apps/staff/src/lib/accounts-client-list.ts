@@ -30,6 +30,8 @@ export type AccountsClientListRow = {
   stageTitle: string | null;
   assignedEsName: string | null;
   supervisorName: string | null;
+  /** ISO timestamp when closed/archived; null for active clients. */
+  archivedAt: string | null;
 };
 
 /** Accounts Clients list: view profiles, but not the ES/TS caseload board. */
@@ -81,6 +83,12 @@ export async function loadAccountsClientsList(
   options?: {
     demoClientsOnly?: boolean;
     /**
+     * Accounts / non–vocational-director directory: when true, include Closed/Archived
+     * clients (clearly labeled in the UI). Default stays active-only.
+     * Read-only — does not grant edit or reactivate powers.
+     */
+    includeArchived?: boolean;
+    /**
      * Vocational director directory: include archived, exclude discarded + demo
      * (unless demoClientsOnly preview, which shows demo rows only and still excludes discarded).
      */
@@ -89,6 +97,7 @@ export async function loadAccountsClientsList(
 ): Promise<AccountsClientListRow[]> {
   const demoClientsOnly = options?.demoClientsOnly === true;
   const vocationalDirectorScope = options?.vocationalDirectorScope === true;
+  const includeArchived = options?.includeArchived === true || vocationalDirectorScope;
   const clientsRaw = await fetchAllPostgrestRows<{
     id: string;
     full_name: string | null;
@@ -117,7 +126,11 @@ export async function loadAccountsClientsList(
           }
           return q.or("is_demo.is.null,is_demo.eq.false");
         }
-        return q.is("archived_at", null).eq("is_demo", demoClientsOnly);
+        let filtered = q.eq("is_demo", demoClientsOnly);
+        if (!includeArchived) {
+          filtered = filtered.is("archived_at", null);
+        }
+        return filtered;
       },
     }
   );
@@ -278,6 +291,7 @@ export async function loadAccountsClientsList(
       supervisorName: supervisorUserId
         ? (staffNames.get(supervisorUserId) ?? "Supervisor")
         : null,
+      archivedAt: (client.archived_at as string | null) ?? null,
     };
   });
 

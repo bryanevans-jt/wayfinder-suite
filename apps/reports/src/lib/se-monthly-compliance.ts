@@ -6,6 +6,8 @@ import {
   GVRA_DEADLINE_DAY,
   GVRA_DEADLINE_HOUR,
   GVRA_DEADLINE_MINUTE,
+  MONTHLY_REPORT_KPI_ON_TIME_DAY,
+  MONTHLY_REPORT_SUBMISSION_CLOSE_DAY,
   OVERDUE_ALERT_DAY,
   OVERDUE_ALERT_HOUR,
   OVERDUE_ALERT_MINUTE,
@@ -23,7 +25,10 @@ export type SeMonthlyCandidate = {
 export type ReportingPeriod = {
   reportingMonth: string;
   priorReportingMonth: string;
+  /** Submission / funder window close stamp (10th of M+1). */
   dueAt: Date;
+  /** KPI on-time cutoff: end of the 5th of M+1 America/New_York. */
+  kpiOnTimeDueAt: Date;
 };
 
 const REPORT_TYPE_SLUG = "seMonthly";
@@ -83,12 +88,68 @@ function dueMonthParts(reportingMonth: string): { dueYear: number; dueMonth: num
   return { dueYear, dueMonth };
 }
 
+function addOneCalendarDay(year: number, month1: number, day: number): {
+  year: number;
+  month: number;
+  day: number;
+} {
+  const dim = new Date(Date.UTC(year, month1, 0)).getUTCDate();
+  let y = year;
+  let m = month1;
+  let d = day + 1;
+  if (d > dim) {
+    d = 1;
+    m += 1;
+    if (m > 12) {
+      m = 1;
+      y += 1;
+    }
+  }
+  return { year: y, month: m, day: d };
+}
+
+/** Submission / display due stamp: 10th of M+1 at 5:01 PM ET (legacy funder close). */
 export function gvraDueAtForReportingMonth(reportingMonth: string): Date {
   const { dueYear, dueMonth } = dueMonthParts(reportingMonth);
   return easternLocalToUtc(dueYear, dueMonth, GVRA_DEADLINE_DAY, GVRA_DEADLINE_HOUR, GVRA_DEADLINE_MINUTE);
 }
 
-/** When the Overdue Reports cron may create alerts (before the official GVRA due stamp). */
+/** KPI on-time: end of the 5th of M+1 America/New_York (inclusive). */
+export function monthlyReportKpiOnTimeDueAt(reportingMonth: string): Date {
+  const { dueYear, dueMonth } = dueMonthParts(reportingMonth);
+  const next = addOneCalendarDay(dueYear, dueMonth, MONTHLY_REPORT_KPI_ON_TIME_DAY);
+  const midnightNext = easternLocalToUtc(next.year, next.month, next.day, 0, 0);
+  return new Date(midnightNext.getTime() - 1);
+}
+
+/** Submission window closes at end of the 10th of M+1 America/New_York (inclusive). */
+export function monthlyReportSubmissionClosesAt(reportingMonth: string): Date {
+  const { dueYear, dueMonth } = dueMonthParts(reportingMonth);
+  const next = addOneCalendarDay(dueYear, dueMonth, MONTHLY_REPORT_SUBMISSION_CLOSE_DAY);
+  const midnightNext = easternLocalToUtc(next.year, next.month, next.day, 0, 0);
+  return new Date(midnightNext.getTime() - 1);
+}
+
+export function isMonthlyReportOnTimeForKpi(opts: {
+  submittedAt: Date;
+  reportingMonth: string;
+}): boolean {
+  return opts.submittedAt.getTime() <= monthlyReportKpiOnTimeDueAt(opts.reportingMonth).getTime();
+}
+
+export function isMonthlyReportSubmissionOpen(opts: {
+  now: Date;
+  reportingMonth: string;
+}): boolean {
+  // Open from start of reporting month through end of the 10th of M+1.
+  const [y, m] = opts.reportingMonth.split("-").map(Number);
+  const opensAt = easternLocalToUtc(y, m, 1, 0, 0);
+  const closesAt = monthlyReportSubmissionClosesAt(opts.reportingMonth);
+  const t = opts.now.getTime();
+  return t >= opensAt.getTime() && t <= closesAt.getTime();
+}
+
+/** When the Overdue Reports cron may create alerts (day after KPI on-time cutoff). */
 export function overdueAlertAtForReportingMonth(reportingMonth: string): Date {
   const { dueYear, dueMonth } = dueMonthParts(reportingMonth);
   return easternLocalToUtc(
@@ -101,20 +162,28 @@ export function overdueAlertAtForReportingMonth(reportingMonth: string): Date {
 }
 
 export function getReportingPeriod(now = new Date()): ReportingPeriod {
-  const thisMonth = now.getMonth();
-  const thisYear = now.getFullYear();
-  const prevMonth = thisMonth === 0 ? 11 : thisMonth - 1;
-  const prevYear = thisMonth === 0 ? thisYear - 1 : thisYear;
-  const reportingMonth = `${prevYear}-${String(prevMonth + 1).padStart(2, "0")}`;
+  // Use America/New_York calendar month so period matches soft-visibility / staff clock.
+  const formatter = new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/New_York",
+    year: "numeric",
+    month: "2-digit",
+  });
+  const parts = Object.fromEntries(formatter.formatToParts(now).map((p) => [p.type, p.value]));
+  const thisYear = Number(parts.year);
+  const thisMonth = Number(parts.month); // 1-12
+  const prevMonth = thisMonth === 1 ? 12 : thisMonth - 1;
+  const prevYear = thisMonth === 1 ? thisYear - 1 : thisYear;
+  const reportingMonth = `${prevYear}-${String(prevMonth).padStart(2, "0")}`;
 
-  const priorPrevMonth = prevMonth === 0 ? 11 : prevMonth - 1;
-  const priorPrevYear = prevMonth === 0 ? prevYear - 1 : prevYear;
-  const priorReportingMonth = `${priorPrevYear}-${String(priorPrevMonth + 1).padStart(2, "0")}`;
+  const priorPrevMonth = prevMonth === 1 ? 12 : prevMonth - 1;
+  const priorPrevYear = prevMonth === 1 ? prevYear - 1 : prevYear;
+  const priorReportingMonth = `${priorPrevYear}-${String(priorPrevMonth).padStart(2, "0")}`;
 
   return {
     reportingMonth,
     priorReportingMonth,
     dueAt: gvraDueAtForReportingMonth(reportingMonth),
+    kpiOnTimeDueAt: monthlyReportKpiOnTimeDueAt(reportingMonth),
   };
 }
 
@@ -159,28 +228,109 @@ type SeCandidateClientRow = {
   current_service_id?: string | null;
 };
 
-async function hydrateSeMonthlyCandidates(
+/**
+ * Prefer current caseload assignment (who owns the client now).
+ * If none, fall back to the specialist who authored the most contact logs in the
+ * reporting month so closed clients without a live assignment are not missed.
+ */
+async function resolveEsUserIdsForCandidates(
   admin: SupabaseClient,
-  clients: SeCandidateClientRow[],
-  stageById: Map<string, string>,
-  opts?: { requireKnownStage?: boolean; fallbackStageTitle?: string }
-): Promise<SeMonthlyCandidate[]> {
-  if (clients.length === 0) return [];
+  clientIds: string[],
+  reportingMonth?: string
+): Promise<Map<string, string>> {
+  const esByClient = new Map<string, string>();
+  if (clientIds.length === 0) return esByClient;
 
-  const requireKnownStage = opts?.requireKnownStage !== false;
-  const clientIds = clients.map((c) => c.id);
   const { data: assignments } = await admin
     .from("es_client_assignments")
     .select("client_id, es_user_id")
     .in("client_id", clientIds);
 
-  const esByClient = new Map<string, string>();
   for (const link of assignments ?? []) {
     const clientId = link.client_id as string;
-    if (!esByClient.has(clientId)) {
+    if (!esByClient.has(clientId) && link.es_user_id) {
       esByClient.set(clientId, link.es_user_id as string);
     }
   }
+
+  const missing = clientIds.filter((id) => !esByClient.has(id));
+  if (missing.length === 0 || !reportingMonth) return esByClient;
+
+  const boundsStart = `${reportingMonth}-01`;
+  const [y, m] = reportingMonth.split("-").map(Number);
+  const createdFrom = `${boundsStart}T00:00:00.000Z`;
+  const nextMonth = m === 12 ? 1 : m + 1;
+  const nextYear = m === 12 ? y + 1 : y;
+  // Pad into the next month so America/New_York evening logs near month-end are included.
+  const createdTo = `${nextYear}-${String(nextMonth).padStart(2, "0")}-02T00:00:00.000Z`;
+
+  const { data: logs } = await admin
+    .from("contact_logs")
+    .select("client_id, logged_by, created_at")
+    .in("client_id", missing)
+    .not("logged_by", "is", null)
+    .gte("created_at", createdFrom)
+    .lt("created_at", createdTo)
+    .order("created_at", { ascending: false });
+
+  const counts = new Map<string, Map<string, number>>();
+  for (const row of logs ?? []) {
+    const clientId = row.client_id as string;
+    const loggedBy = row.logged_by as string;
+    if (!clientId || !loggedBy) continue;
+    // created_at month filter is approximate; require YYYY-MM match on ET date when possible
+    const createdAt = row.created_at as string | null;
+    if (createdAt) {
+      const etYmd = new Intl.DateTimeFormat("en-CA", {
+        timeZone: "America/New_York",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+      }).format(new Date(createdAt));
+      if (!etYmd.startsWith(reportingMonth)) continue;
+    }
+    const byAuthor = counts.get(clientId) ?? new Map<string, number>();
+    byAuthor.set(loggedBy, (byAuthor.get(loggedBy) ?? 0) + 1);
+    counts.set(clientId, byAuthor);
+  }
+
+  for (const clientId of missing) {
+    const byAuthor = counts.get(clientId);
+    if (!byAuthor || byAuthor.size === 0) continue;
+    let bestId: string | null = null;
+    let bestCount = -1;
+    for (const [authorId, count] of byAuthor) {
+      if (count > bestCount) {
+        bestCount = count;
+        bestId = authorId;
+      }
+    }
+    if (bestId) esByClient.set(clientId, bestId);
+  }
+
+  return esByClient;
+}
+
+async function hydrateSeMonthlyCandidates(
+  admin: SupabaseClient,
+  clients: SeCandidateClientRow[],
+  stageById: Map<string, string>,
+  opts?: {
+    requireKnownStage?: boolean;
+    fallbackStageTitle?: string;
+    /** When set, used to attribute unassigned clients via contact-log authors. */
+    reportingMonth?: string;
+  }
+): Promise<SeMonthlyCandidate[]> {
+  if (clients.length === 0) return [];
+
+  const requireKnownStage = opts?.requireKnownStage !== false;
+  const clientIds = clients.map((c) => c.id);
+  const esByClient = await resolveEsUserIdsForCandidates(
+    admin,
+    clientIds,
+    opts?.reportingMonth
+  );
 
   const profileIds = [
     ...new Set(
@@ -270,7 +420,7 @@ export async function loadSeMonthlyCandidates(admin: SupabaseClient): Promise<Se
 
 /**
  * Archived TSE clients that still owe an SE Monthly for the given reporting month
- * (service or GVRA allowance that month, no formal/legacy submission yet).
+ * (service/allowance or any contact log that month, no formal/legacy submission yet).
  */
 export async function loadArchivedSeMonthlyOwingCandidates(
   admin: SupabaseClient,
@@ -321,6 +471,7 @@ export async function loadArchivedSeMonthlyOwingCandidates(
   return hydrateSeMonthlyCandidates(admin, owingClients, stageById, {
     requireKnownStage: false,
     fallbackStageTitle: "Archived",
+    reportingMonth,
   });
 }
 

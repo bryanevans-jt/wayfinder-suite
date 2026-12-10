@@ -105,7 +105,7 @@ async function upsertAlerts(
       alertType === "missing"
         ? `Missing SE Monthly report — ${candidate.clientName}`
         : `Overdue SE Monthly report — ${candidate.clientName}`;
-    const body = `${candidate.clientName} (${candidate.stageTitle}) — reporting month ${monthLabel}. GVRA deadline is the 10th at 5:00 PM ET.`;
+    const body = `${candidate.clientName} (${candidate.stageTitle}) — reporting month ${monthLabel}. On time for KPI by end of the 5th (ET); submission still open through the 10th.`;
 
     const kind = alertType === "missing" ? "report_missing" : "report_overdue";
     digest.enqueue({

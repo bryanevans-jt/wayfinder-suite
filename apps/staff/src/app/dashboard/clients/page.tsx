@@ -72,12 +72,14 @@ export default async function EsClientsPage({ searchParams }: PageProps) {
       redirect(staffHomePath(effectiveRole));
     }
     const vocationalDirectorScope = isVocationalDirectorRole(effectiveRole);
+    const includeArchivedForAccounts = includeArchived || vocationalDirectorScope;
     let rows: Awaited<ReturnType<typeof loadAccountsClientsList>> = [];
     let loadError: string | null = null;
     try {
       rows = await loadAccountsClientsList(admin, {
         demoClientsOnly: session.demoClientsOnly === true,
         vocationalDirectorScope,
+        includeArchived: includeArchivedForAccounts,
       });
     } catch (e) {
       loadError = e instanceof Error ? e.message : USER_FACING_SYSTEM_ERROR;
@@ -85,8 +87,8 @@ export default async function EsClientsPage({ searchParams }: PageProps) {
     const listBlurb = vocationalDirectorScope
       ? "Vocational directory for your oversight (archived included; discarded and demo clients hidden). Open a client to review or edit casework in your scope."
       : isDirectorRole(effectiveRole)
-        ? `Directory for ${roleDisplayName(effectiveRole)}. Open a client to review or edit casework in your scope.`
-        : "View-only directory for Accounts. Open a client to see the profile and activity feed. You cannot edit, reassign, or delete.";
+        ? `Directory for ${roleDisplayName(effectiveRole)}. Open a client to review or edit casework in your scope. Use “View archived clients” for Closed/Archived.`
+        : "View-only directory for Accounts. Open a client to see the profile and activity feed. You cannot edit, reassign, delete, or reactivate. Use “View archived clients” for Closed/Archived.";
     return (
       <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
         <h1 className="text-2xl font-semibold text-brand-black">Clients</h1>
@@ -95,7 +97,11 @@ export default async function EsClientsPage({ searchParams }: PageProps) {
           <p className="mt-4 text-sm text-red-700">{loadError}</p>
         ) : (
           <div className="mt-6">
-            <AccountsClientsReadonlyTable rows={rows} />
+            <AccountsClientsReadonlyTable
+              rows={rows}
+              includeArchived={includeArchivedForAccounts}
+              showArchivedToggle={!vocationalDirectorScope}
+            />
           </div>
         )}
       </div>

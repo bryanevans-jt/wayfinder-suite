@@ -7,8 +7,10 @@
  * or is hidden behind “View archived”.
  *
  * Window: current + prior calendar month (America/New_York), matching service_date.
- * A month owes a report when the client had billable service or a GVRA reporting
- * allowance that month and the required formal report is not yet recorded.
+ * A month owes a report when the client had billable service, a GVRA reporting
+ * allowance, **or at least one contact log** that month, and the required formal
+ * report is not yet recorded. (Bryan: even a single contact log means a monthly
+ * report is needed so closed/archived clients are not missed.)
  *
  * Required report by program:
  * - Traditional Supported Employment → GVRA SE Monthly (`seMonthly`)
@@ -95,12 +97,54 @@ export function staysOnDefaultCaseloadDespiteArchive(opts: {
   return opts.owesMonthlyReportInVisibilityWindow === true;
 }
 
-/** A single month owes a report when there was service/allowance and no formal submission. */
+/**
+ * Reportable activity for month M: existing billable/allowance rules, plus any
+ * contact log dated in that month (linked time-entry service_date when present,
+ * otherwise America/New_York calendar date of created_at).
+ */
+export function monthHasReportableActivity(opts: {
+  hadServiceOrAllowance: boolean;
+  hadContactLog: boolean;
+}): boolean {
+  return opts.hadServiceOrAllowance === true || opts.hadContactLog === true;
+}
+
+/**
+ * Pure inclusion for closed/archived clients on a specialist's month-M report list.
+ * Active clients keep existing caseload rules; this only gates the "newly appear
+ * because of activity" path for archived/closed.
+ */
+export function archivedClientIncludedInMonthlyReportList(opts: {
+  hadServiceOrAllowance: boolean;
+  hadContactLog: boolean;
+}): boolean {
+  return monthHasReportableActivity(opts);
+}
+
+/** A single month owes a report when there was reportable activity and no formal submission. */
 export function monthStillOwesMonthlyReport(opts: {
   hadServiceOrAllowance: boolean;
+  /** At least one contact log dated in the month (any status client). */
+  hadContactLog?: boolean;
   reportCompleted: boolean;
 }): boolean {
-  return opts.hadServiceOrAllowance === true && opts.reportCompleted !== true;
+  return (
+    monthHasReportableActivity({
+      hadServiceOrAllowance: opts.hadServiceOrAllowance,
+      hadContactLog: opts.hadContactLog === true,
+    }) && opts.reportCompleted !== true
+  );
+}
+
+/** Prefer linked time-entry service_date; else created_at in America/New_York. */
+export function effectiveContactLogServiceDateYmd(
+  createdAt: string,
+  linkedServiceDate?: string | null
+): string {
+  if (linkedServiceDate) {
+    return linkedServiceDate.slice(0, 10);
+  }
+  return localDateStringInTz(new Date(createdAt), STAFF_CLOCK_TIMEZONE);
 }
 
 export function entryCountsAsServiceOrReportingAllowance(
@@ -304,6 +348,112 @@ async function loadServiceOrAllowanceMonthsByClient(
 }
 
 /**
+ * Months with at least one contact log for each client.
+ * Dates use linked time-entry service_date when present, else created_at in ET.
+ */
+async function loadContactLogMonthsByClient(
+  admin: SupabaseClient,
+  clientIds: string[],
+  months: string[]
+): Promise<Map<string, Set<string>>> {
+  const byClient = new Map<string, Set<string>>();
+  if (clientIds.length === 0 || months.length === 0) return byClient;
+
+  const starts = months.map((m) => monthDateBounds(m).start);
+  const ends = months.map((m) => monthDateBounds(m).end);
+  const rangeStart = starts.sort()[0]!;
+  const rangeEnd = ends.sort().at(-1)!;
+  // Pad created_at window by one day either side so ET day boundaries aren't clipped.
+  const createdFrom = `${rangeStart}T00:00:00.000Z`;
+  const createdToExclusiveDay = (() => {
+    const [y, m, d] = rangeEnd.split("-").map(Number);
+    const next = new Date(Date.UTC(y, m - 1, d + 2, 0, 0, 0));
+    return next.toISOString();
+  })();
+
+  const monthSet = new Set(months);
+  const chunkSize = 200;
+  for (let i = 0; i < clientIds.length; i += chunkSize) {
+    const chunk = clientIds.slice(i, i + chunkSize);
+    const { data: logs, error } = await admin
+      .from("contact_logs")
+      .select("id, client_id, created_at")
+      .in("client_id", chunk)
+      .gte("created_at", createdFrom)
+      .lt("created_at", createdToExclusiveDay);
+
+    if (error) {
+      console.error("archived caseload visibility contact-log load failed:", error.message);
+      continue;
+    }
+
+    const logRows = logs ?? [];
+    if (logRows.length === 0) continue;
+
+    const logIds = logRows.map((r) => r.id as string).filter(Boolean);
+    const linkedByLog = new Map<string, string>();
+    if (logIds.length > 0) {
+      const { data: linked, error: linkedErr } = await admin
+        .from("es_time_entries")
+        .select("linked_source_id, service_date")
+        .eq("linked_source_type", "contact_log")
+        .in("linked_source_id", logIds)
+        .neq("status", "rejected");
+      if (linkedErr) {
+        console.error(
+          "archived caseload visibility linked contact-log entries failed:",
+          linkedErr.message
+        );
+      } else {
+        for (const row of linked ?? []) {
+          const id = row.linked_source_id as string | null;
+          const serviceDate = (row.service_date as string | null)?.slice(0, 10) ?? null;
+          if (!id || !serviceDate) continue;
+          const existing = linkedByLog.get(id);
+          if (!existing || serviceDate > existing) {
+            linkedByLog.set(id, serviceDate);
+          }
+        }
+      }
+    }
+
+    for (const row of logRows) {
+      const clientId = row.client_id as string | null;
+      const createdAt = row.created_at as string | null;
+      const logId = row.id as string | null;
+      if (!clientId || !createdAt) continue;
+      const ymd = effectiveContactLogServiceDateYmd(
+        createdAt,
+        logId ? linkedByLog.get(logId) ?? null : null
+      );
+      const monthKey = ymd.slice(0, 7);
+      if (!monthSet.has(monthKey)) continue;
+      const set = byClient.get(clientId) ?? new Set<string>();
+      set.add(monthKey);
+      byClient.set(clientId, set);
+    }
+  }
+
+  return byClient;
+}
+
+function mergeMonthSets(
+  a: Map<string, Set<string>>,
+  b: Map<string, Set<string>>
+): Map<string, Set<string>> {
+  const out = new Map<string, Set<string>>();
+  for (const [clientId, months] of a) {
+    out.set(clientId, new Set(months));
+  }
+  for (const [clientId, months] of b) {
+    const set = out.get(clientId) ?? new Set<string>();
+    for (const m of months) set.add(m);
+    out.set(clientId, set);
+  }
+  return out;
+}
+
+/**
  * Among the given rows, return ids of archived clients that still owe a monthly
  * report in the current/prior-month window (and should stay on the default caseload).
  * Active (non-archived) ids are never returned.
@@ -339,13 +489,15 @@ export async function loadArchivedClientIdsOwingMonthlyReports(
   const clientIds = withSlug.map((c) => c.id);
   const slugs = [...new Set(withSlug.map((c) => c.slug))];
 
-  const [serviceMonths, completions] = await Promise.all([
+  const [serviceMonths, contactMonths, completions] = await Promise.all([
     loadServiceOrAllowanceMonthsByClient(admin, clientIds, months),
+    loadContactLogMonthsByClient(admin, clientIds, months),
     loadFormalReportCompletions(admin, clientIds, months, slugs),
   ]);
+  const activityMonths = mergeMonthSets(serviceMonths, contactMonths);
 
   for (const client of withSlug) {
-    const monthsWithActivity = serviceMonths.get(client.id);
+    const monthsWithActivity = activityMonths.get(client.id);
     if (!monthsWithActivity || monthsWithActivity.size === 0) continue;
 
     for (const monthKey of months) {
@@ -355,7 +507,8 @@ export async function loadArchivedClientIdsOwingMonthlyReports(
       );
       if (
         monthStillOwesMonthlyReport({
-          hadServiceOrAllowance: true,
+          hadServiceOrAllowance: serviceMonths.get(client.id)?.has(monthKey) === true,
+          hadContactLog: contactMonths.get(client.id)?.has(monthKey) === true,
           reportCompleted,
         })
       ) {
