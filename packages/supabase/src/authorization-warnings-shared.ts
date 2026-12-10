@@ -226,7 +226,7 @@ export function authorizationWarningBannerCopy(evaluation: AuthorizationWarningE
   }
   if (evaluation.endDatePassed && evaluation.authorizationEndDate) {
     lines.push(
-      `Authorization end date ${evaluation.authorizationEndDate} has passed (America/New_York). New contact logs are paused for assigned specialists until a new authorization is added. Catch-up logs dated inside the authorization period are still allowed.`
+      `Authorization end date ${evaluation.authorizationEndDate} has passed. New contact logs are paused for assigned specialists until a new authorization is added. Catch-up logs dated inside the authorization period are still allowed.`
     );
   }
   const title =

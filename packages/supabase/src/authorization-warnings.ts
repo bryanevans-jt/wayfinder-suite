@@ -199,7 +199,7 @@ function notificationPayloadForKind(
   return {
     kind: AUTH_WARNING_KIND_END_DATE,
     title: `Authorization ended: ${opts.clientName}`,
-    body: `${opts.clientName}'s authorization ended on ${opts.evaluation.authorizationEndDate} (America/New_York). New contact logs are paused until a new authorization is added.`,
+    body: `${opts.clientName}'s authorization ended on ${opts.evaluation.authorizationEndDate}. New contact logs are paused until a new authorization is added.`,
     link_path,
     metadata: baseMeta,
   };

@@ -6,6 +6,7 @@ import {
   AUTH_WARNING_EARLY_BUFFER_HOURS,
   authorizationFingerprint,
   authorizationHoursThresholds,
+  authorizationWarningBannerCopy,
   authorizationWarningListLabel,
   evaluateAuthorizationWarnings,
 } from "./authorization-warnings-shared";
@@ -130,6 +131,26 @@ describe("evaluateAuthorizationWarnings", () => {
     });
     assert.equal(result.endDatePassed, true);
     assert.ok(result.activeKinds.includes("end_date_passed"));
+  });
+
+  it("banner copy omits timezone label and soft-warning disclaimer footer", () => {
+    const result = evaluateAuthorizationWarnings({
+      authorizedHours: 20,
+      authorizationEndDate: "2026-11-12",
+      billedHours: 1,
+      serviceName: "Workplace Readiness Training (GA)",
+      todayYmd: "2026-11-13",
+    });
+    const copy = authorizationWarningBannerCopy(result);
+    assert.ok(copy);
+    assert.equal(copy!.body.includes("(America/New_York)"), false);
+    assert.equal(
+      copy!.body.includes(
+        "Soft warning only — billing, time entry, and casework are not limited or blocked."
+      ),
+      false
+    );
+    assert.match(copy!.body, /Authorization end date 2026-11-12 has passed\./);
   });
 
   it("does not flag end date on the end date itself", () => {

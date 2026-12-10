@@ -24,9 +24,6 @@ export function ClientAuthorizationWarningBanner({ evaluation }: Props) {
     <div className={`mt-6 rounded-lg border px-4 py-3 text-sm ${classes}`} role="status">
       <p className="font-semibold">{copy.title}</p>
       <p className="mt-1">{copy.body}</p>
-      <p className="mt-2 text-xs opacity-80">
-        Soft warning only — billing, time entry, and casework are not limited or blocked.
-      </p>
     </div>
   );
 }
