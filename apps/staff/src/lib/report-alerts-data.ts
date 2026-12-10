@@ -3,6 +3,7 @@ import {
   isAdminTierRole,
   isFieldSpecialistRole,
   isSupervisorRole,
+  isVocationalDirectorRole,
 } from "@wayfinder/supabase/roles";
 import {
   clientInSupervisorScope,
@@ -115,7 +116,7 @@ export async function loadReportAlertsForStaffUser(
     limit: 100,
   });
 
-  if (isAdminTierRole(role)) {
+  if (isAdminTierRole(role) || isVocationalDirectorRole(role)) {
     return productionRows.map(mapAlert).filter((r): r is ReportAlertRow => r !== null);
   }
 

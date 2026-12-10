@@ -118,6 +118,18 @@ describe("director role helpers", () => {
       isDirectorAllowedStaffPath("/api/exports/billable", "vocational_director"),
       false
     );
+    assert.equal(
+      isDirectorAllowedStaffPath("/dashboard/reporting", "vocational_director"),
+      true
+    );
+    assert.equal(
+      isDirectorAllowedStaffPath("/dashboard/reporting", "transition_director"),
+      true
+    );
+    assert.equal(
+      isDirectorAllowedStaffPath("/api/report-alerts", "vocational_director"),
+      true
+    );
   });
 
   it("lists only the three assigned-caseload export middleware exceptions", () => {

@@ -13,8 +13,25 @@ import {
   isFieldSpecialistRole,
   isSuperAdminRole,
   isSupervisorRole,
+  isVocationalDirectorRole,
 } from "@wayfinder/supabase/roles";
 import { loadSupervisorScope } from "@wayfinder/supabase/supervisor-client-scope";
+
+/** Pure gates for Wayfinder caseload APIs used by the Reports app. */
+export function roleMayUseReportingCaseloadApis(role: string | null | undefined): boolean {
+  return (
+    isFieldSpecialistRole(role) ||
+    isSupervisorRole(role) ||
+    isAdminTierRole(role) ||
+    isSuperAdminRole(role) ||
+    isVocationalDirectorRole(role)
+  );
+}
+
+/** Org-wide caseload (includes closed/archived) — admin tier + vocational director only. */
+export function reportingCaseloadScopeIsOrgWide(role: string | null | undefined): boolean {
+  return isAdminTierRole(role) || isVocationalDirectorRole(role);
+}
 
 /** Georgia-only reporting (retired markets stay in DB but are not surfaced). */
 export type ReportingState = "GA";
@@ -96,7 +113,7 @@ async function loadScopedClientIds(
   userId: string,
   role: string | null
 ): Promise<Set<string> | "all"> {
-  if (!role || isAdminTierRole(role)) {
+  if (!role || reportingCaseloadScopeIsOrgWide(role)) {
     return "all";
   }
 
@@ -238,7 +255,7 @@ export async function getAvailableReportingStates(
   const role = await loadProfileRole(admin, userId);
   const states = new Set<ReportingState>();
 
-  if (isAdminTierRole(role)) {
+  if (reportingCaseloadScopeIsOrgWide(role)) {
     for (const state of await loadCatalogReportingStates(admin)) {
       states.add(state);
     }
@@ -381,13 +398,8 @@ export async function assertReportingUser(
   userId: string
 ): Promise<{ role: string | null; isAdmin: boolean }> {
   const role = await loadProfileRole(admin, userId);
-  const allowed =
-    isFieldSpecialistRole(role) ||
-    isSupervisorRole(role) ||
-    isAdminTierRole(role) ||
-    isSuperAdminRole(role);
-  if (!allowed) {
+  if (!roleMayUseReportingCaseloadApis(role)) {
     throw new Error("Forbidden");
   }
-  return { role, isAdmin: isAdminTierRole(role) };
+  return { role, isAdmin: reportingCaseloadScopeIsOrgWide(role) };
 }

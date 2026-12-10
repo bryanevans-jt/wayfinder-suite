@@ -3,6 +3,7 @@ import {
   isAdminTierRole,
   isFieldSpecialistRole,
   isSupervisorRole,
+  isVocationalDirectorRole,
 } from "@wayfinder/supabase/roles";
 import { loadReportAlertsForStaffUser } from "@/lib/report-alerts-data";
 import { getAppSession } from "@wayfinder/supabase/preview-server";
@@ -22,7 +23,8 @@ export async function GET() {
   if (
     !isFieldSpecialistRole(role) &&
     !isSupervisorRole(role) &&
-    !isAdminTierRole(role)
+    !isAdminTierRole(role) &&
+    !isVocationalDirectorRole(role)
   ) {
     return NextResponse.json({ alerts: [] });
   }

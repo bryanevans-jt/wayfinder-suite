@@ -5,6 +5,7 @@ import {
   isAdminTierRole,
   isFieldSpecialistRole,
   isSupervisorRole,
+  isVocationalDirectorRole,
 } from "@wayfinder/supabase/roles";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -31,7 +32,8 @@ function showAlertsForRole(staffRole: string | null): boolean {
   return (
     isFieldSpecialistRole(staffRole) ||
     isSupervisorRole(staffRole) ||
-    isAdminTierRole(staffRole)
+    isAdminTierRole(staffRole) ||
+    isVocationalDirectorRole(staffRole)
   );
 }
 

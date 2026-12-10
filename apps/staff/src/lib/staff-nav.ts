@@ -385,6 +385,10 @@ export function staffNavSectionsForRole(
     if (isTransitionDirectorRole(staffRole) && showPreEtsNav) {
       daily.splice(2, 0, preEtsNav);
     }
+    // Vocational Director only — org-wide formal reporting (not Transition Director).
+    if (isVocationalDirectorRole(staffRole)) {
+      daily.push(reportingNav);
+    }
     return withHelpAndProfile(
       [
         {
