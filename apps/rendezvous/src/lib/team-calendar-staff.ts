@@ -73,6 +73,27 @@ export function resolveTeamCalendarPeoplePickerIds(opts: {
   return Array.from(new Set(opts.bookingStaffUserIds.filter(Boolean)));
 }
 
+/**
+ * Show bulk check/uncheck controls only when the viewer can see more than one
+ * team member's calendar (same people list as the multi-calendar picker).
+ */
+export function shouldShowTeamCalendarBulkCheckControls(peopleCount: number): boolean {
+  return peopleCount > 1;
+}
+
+/**
+ * Hidden-set for “Uncheck all”: every person id is hidden → calendar shows no
+ * team-member events until the user checks someone again.
+ */
+export function hiddenIdsForUncheckAll(peopleIds: readonly string[]): Set<string> {
+  return new Set(peopleIds.filter(Boolean));
+}
+
+/** Hidden-set for “Check all”: empty → every person is checked. */
+export function hiddenIdsForCheckAll(): Set<string> {
+  return new Set();
+}
+
 function toMap(
   input?: Map<string, string> | Record<string, string>
 ): Map<string, string> {

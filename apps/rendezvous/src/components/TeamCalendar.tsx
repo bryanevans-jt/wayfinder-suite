@@ -10,7 +10,10 @@ import luxonPlugin from "@fullcalendar/luxon3";
 import type { EventClickArg, EventContentArg } from "@fullcalendar/core";
 import { PORTAL_DISPLAY_TIME_ZONE } from "@wayfinder/branding";
 import {
+  hiddenIdsForCheckAll,
+  hiddenIdsForUncheckAll,
   resolveTeamCalendarPeoplePickerIds,
+  shouldShowTeamCalendarBulkCheckControls,
   type TeamCalendarStaffMember,
 } from "@/lib/team-calendar-staff";
 import type { TeamCalendarEvent } from "@/lib/team-calendar-events";
@@ -348,7 +351,27 @@ export function TeamCalendar() {
       </div>
 
       {people.length > 0 ? (
-        <div className="flex flex-wrap gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+          {shouldShowTeamCalendarBulkCheckControls(people.length) ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                className="rv-btn-secondary"
+                onClick={() => setHidden(hiddenIdsForCheckAll())}
+              >
+                Check all
+              </button>
+              <button
+                type="button"
+                className="rv-btn-secondary"
+                onClick={() =>
+                  setHidden(hiddenIdsForUncheckAll(people.map(([id]) => id)))
+                }
+              >
+                Uncheck all
+              </button>
+            </div>
+          ) : null}
           {people.map(([id, name]) => {
             const checked = !hidden.has(id);
             return (

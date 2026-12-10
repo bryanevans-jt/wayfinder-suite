@@ -2,7 +2,10 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   buildTeamCalendarStaffDirectory,
+  hiddenIdsForCheckAll,
+  hiddenIdsForUncheckAll,
   resolveTeamCalendarPeoplePickerIds,
+  shouldShowTeamCalendarBulkCheckControls,
 } from "./team-calendar-staff";
 import { resolveTeamCalendarVisibilityMode } from "./team-calendar-visibility";
 
@@ -92,5 +95,24 @@ describe("super_admin calendar visibility recognition", () => {
   it("treats super_admin as admin_team (same as admin)", () => {
     assert.equal(resolveTeamCalendarVisibilityMode("super_admin"), "admin_team");
     assert.equal(resolveTeamCalendarVisibilityMode("admin"), "admin_team");
+  });
+});
+
+describe("team calendar bulk check controls", () => {
+  it("shows Uncheck all / Check all only when more than one calendar is visible", () => {
+    assert.equal(shouldShowTeamCalendarBulkCheckControls(0), false);
+    assert.equal(shouldShowTeamCalendarBulkCheckControls(1), false);
+    assert.equal(shouldShowTeamCalendarBulkCheckControls(2), true);
+  });
+
+  it("Uncheck all hides every person id", () => {
+    const hidden = hiddenIdsForUncheckAll(["es-1", "ts-1", ""]);
+    assert.equal(hidden.has("es-1"), true);
+    assert.equal(hidden.has("ts-1"), true);
+    assert.equal(hidden.size, 2);
+  });
+
+  it("Check all clears the hidden set", () => {
+    assert.equal(hiddenIdsForCheckAll().size, 0);
   });
 });
