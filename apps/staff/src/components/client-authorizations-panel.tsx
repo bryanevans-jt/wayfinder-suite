@@ -29,6 +29,8 @@ type Props = {
   canManageCompletion?: boolean;
   /** Admin tier only — typo-fix end date (same as auth_user_is_admin_tier). */
   canCorrectEndDate?: boolean;
+  /** Super Admin only — correct authorization number in place (no new period). */
+  canCorrectAuthorizationNumber?: boolean;
   /**
    * Archived / pending-archive: hide renew form and point staff to Begin New Service.
    * Renewals never reactivate a closed enrollment.
@@ -44,6 +46,7 @@ export function ClientAuthorizationsPanel({
   canWrite,
   canManageCompletion = false,
   canCorrectEndDate = false,
+  canCorrectAuthorizationNumber = false,
   showBeginNewServiceHint = false,
 }: Props) {
   const router = useRouter();
@@ -59,6 +62,10 @@ export function ClientAuthorizationsPanel({
   const [editingEndDateId, setEditingEndDateId] = useState<string | null>(null);
   const [editEndDateValue, setEditEndDateValue] = useState("");
   const [endDateBusyId, setEndDateBusyId] = useState<string | null>(null);
+  const [editingAuthNumberId, setEditingAuthNumberId] = useState<string | null>(null);
+  const [editAuthNumberValue, setEditAuthNumberValue] = useState("");
+  const [authNumberBusyId, setAuthNumberBusyId] = useState<string | null>(null);
+  const [warning, setWarning] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
 
@@ -67,6 +74,7 @@ export function ClientAuthorizationsPanel({
     if (!canWrite) return;
     setBusy(true);
     setError(null);
+    setWarning(null);
     setSaved(false);
     try {
       const res = await fetch(`/api/clients/${encodeURIComponent(clientId)}/authorizations`, {
@@ -136,8 +144,18 @@ export function ClientAuthorizationsPanel({
 
   function beginEditEndDate(a: ClientAuthorizationListItem) {
     setError(null);
+    setWarning(null);
+    setEditingAuthNumberId(null);
     setEditingEndDateId(a.id);
     setEditEndDateValue((a.endDate ?? "").toString().slice(0, 10));
+  }
+
+  function beginEditAuthNumber(a: ClientAuthorizationListItem) {
+    setError(null);
+    setWarning(null);
+    setEditingEndDateId(null);
+    setEditingAuthNumberId(a.id);
+    setEditAuthNumberValue(a.authorizationNumber?.trim() ?? "");
   }
 
   async function saveEndDate(authId: string, startDateYmd: string) {
@@ -158,6 +176,7 @@ export function ClientAuthorizationsPanel({
 
     setEndDateBusyId(authId);
     setError(null);
+    setWarning(null);
     try {
       const res = await fetch(
         `/api/clients/${encodeURIComponent(clientId)}/authorizations/${encodeURIComponent(authId)}`,
@@ -194,6 +213,57 @@ export function ClientAuthorizationsPanel({
       setError(friendlyClientError(err));
     } finally {
       setEndDateBusyId(null);
+    }
+  }
+
+  async function saveAuthNumber(authId: string) {
+    if (!canCorrectAuthorizationNumber) return;
+    const next = editAuthNumberValue.trim();
+    if (!next) {
+      setError("Authorization number is required.");
+      return;
+    }
+    const confirmed = window.confirm(
+      "Correct the authorization number on this existing authorization only? Dates, hours, and status will not change."
+    );
+    if (!confirmed) return;
+
+    setAuthNumberBusyId(authId);
+    setError(null);
+    setWarning(null);
+    try {
+      const res = await fetch(
+        `/api/clients/${encodeURIComponent(clientId)}/authorizations/${encodeURIComponent(authId)}`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ authorizationNumber: next }),
+        }
+      );
+      const data = (await res.json()) as {
+        error?: string;
+        authorizationNumber?: string;
+        duplicateWarning?: string;
+      };
+      if (!res.ok) {
+        throw new Error(data.error ?? USER_FACING_SYSTEM_ERROR);
+      }
+      setAuthorizations((prev) =>
+        prev.map((a) =>
+          a.id === authId
+            ? { ...a, authorizationNumber: data.authorizationNumber ?? next }
+            : a
+        )
+      );
+      setEditingAuthNumberId(null);
+      if (data.duplicateWarning) {
+        setWarning(data.duplicateWarning);
+      }
+      router.refresh();
+    } catch (err) {
+      setError(friendlyClientError(err));
+    } finally {
+      setAuthNumberBusyId(null);
     }
   }
 
@@ -238,6 +308,48 @@ export function ClientAuthorizationsPanel({
                   <p className="mt-1 text-xs text-brand-black/50">{a.notes}</p>
                 ) : null}
                 <div className="mt-2 flex flex-wrap items-center gap-3">
+                  {canCorrectAuthorizationNumber ? (
+                    editingAuthNumberId === a.id ? (
+                      <div className="flex flex-wrap items-end gap-2">
+                        <label className="block text-xs">
+                          <span className="font-medium text-brand-black/70">
+                            Authorization number
+                          </span>
+                          <input
+                            type="text"
+                            value={editAuthNumberValue}
+                            onChange={(e) => setEditAuthNumberValue(e.target.value)}
+                            disabled={authNumberBusyId === a.id}
+                            className="mt-1 block min-w-[12rem] rounded-lg border border-neutral-200 px-2 py-1 text-sm"
+                          />
+                        </label>
+                        <button
+                          type="button"
+                          disabled={authNumberBusyId === a.id}
+                          onClick={() => void saveAuthNumber(a.id)}
+                          className="rounded-lg bg-brand-green px-2.5 py-1 text-xs font-semibold text-white hover:bg-brand-green/90 disabled:opacity-50"
+                        >
+                          {authNumberBusyId === a.id ? "Saving…" : "Save"}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={authNumberBusyId === a.id}
+                          onClick={() => setEditingAuthNumberId(null)}
+                          className="text-xs font-semibold text-brand-black/60 hover:underline disabled:opacity-50"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => beginEditAuthNumber(a)}
+                        className="text-xs font-semibold text-brand-green hover:underline"
+                      >
+                        Edit authorization number
+                      </button>
+                    )
+                  ) : null}
                   {canCorrectEndDate ? (
                     editingEndDateId === a.id ? (
                       <div className="flex flex-wrap items-end gap-2">
@@ -308,6 +420,17 @@ export function ClientAuthorizationsPanel({
       ) : (
         <p className="text-sm text-brand-black/60">No authorization periods recorded yet.</p>
       )}
+
+      {error ? (
+        <p className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-900">
+          {error}
+        </p>
+      ) : null}
+      {warning ? (
+        <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950">
+          {warning}
+        </p>
+      ) : null}
 
       {showBeginNewServiceHint ? (
         <div className="space-y-2 border-t border-neutral-100 pt-4">
@@ -403,11 +526,6 @@ export function ClientAuthorizationsPanel({
               />
             </label>
           </div>
-          {error ? (
-            <p className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-900">
-              {error}
-            </p>
-          ) : null}
           {saved ? (
             <p className="text-sm font-medium text-brand-green">Authorization renewed / added.</p>
           ) : null}
@@ -419,10 +537,6 @@ export function ClientAuthorizationsPanel({
             {busy ? "Saving…" : "Save new authorization"}
           </button>
         </form>
-      ) : error ? (
-        <p className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-900">
-          {error}
-        </p>
       ) : null}
     </section>
   );

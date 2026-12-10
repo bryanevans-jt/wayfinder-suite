@@ -9,7 +9,7 @@ import {
   type ClientAuthorizationRow,
 } from "./client-authorizations";
 import { normalizeAuthYmd } from "./client-authorization-lock";
-import { isAccountantRole, isAdminTierRole } from "./roles";
+import { isAccountantRole, isAdminTierRole, isSuperAdminRole } from "./roles";
 import { isMissingSchemaError } from "./schema-fallback";
 import { addCalendarDaysYmd } from "./authorization-completion-dates";
 
@@ -40,6 +40,14 @@ export function roleMayCorrectAuthorizationEndDate(role: string | null | undefin
   return isAdminTierRole(role);
 }
 
+/**
+ * Who may UPDATE client_authorizations.authorization_number in place (typo / catch-up fixes).
+ * Super Admin only — does not create a new period or change dates/units/status.
+ */
+export function roleMayCorrectAuthorizationNumber(role: string | null | undefined): boolean {
+  return isSuperAdminRole(role);
+}
+
 /** Validate corrected end_date >= start_date (YYYY-MM-DD). */
 export function validateAuthorizationEndDateCorrection(opts: {
   startDate: string | null | undefined;
@@ -57,6 +65,47 @@ export function validateAuthorizationEndDateCorrection(opts: {
     return { ok: false, error: "End date must be on or after the start date." };
   }
   return { ok: true, endDate: end };
+}
+
+/** Trim and require a non-empty authorization number for in-place correction. */
+export function validateAuthorizationNumberCorrection(opts: {
+  authorizationNumber: string | null | undefined;
+}): { ok: true; authorizationNumber: string } | { ok: false; error: string } {
+  const next = (opts.authorizationNumber ?? "").trim();
+  if (!next) {
+    return { ok: false, error: "Authorization number is required." };
+  }
+  return { ok: true, authorizationNumber: next };
+}
+
+/**
+ * Payload for an in-place authorization-number correction.
+ * Intentionally only includes authorization_number so callers cannot widen the update.
+ */
+export function authorizationNumberCorrectionUpdate(authorizationNumber: string): {
+  authorization_number: string;
+} {
+  return { authorization_number: authorizationNumber };
+}
+
+/**
+ * Soft warning when the trimmed number already appears on a different authorization row.
+ * Does not block the save — Super Admin may still correct catch-up duplicates intentionally.
+ */
+export function duplicateAuthorizationNumberWarning(opts: {
+  authorizationId: string;
+  authorizationNumber: string;
+  others: Array<{ id: string; authorization_number: string | null }>;
+}): string | null {
+  const needle = opts.authorizationNumber.trim().toLowerCase();
+  if (!needle) return null;
+  const hit = opts.others.find(
+    (row) =>
+      row.id !== opts.authorizationId &&
+      (row.authorization_number ?? "").trim().toLowerCase() === needle
+  );
+  if (!hit) return null;
+  return "This authorization number is already used on another authorization.";
 }
 
 /**

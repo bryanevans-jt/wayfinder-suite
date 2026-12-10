@@ -3,14 +3,18 @@ import { describe, it } from "node:test";
 import {
   AUTHORIZATION_AUTO_COMPLETE_GRACE_DAYS,
   authorizationEligibleForAutoComplete,
+  authorizationNumberCorrectionUpdate,
   canManageAuthorizationCompletion,
   clientHasLaterOrFutureAuthorization,
+  duplicateAuthorizationNumberWarning,
   referralMaySetClientAuthorizationFields,
   roleMayCorrectAuthorizationEndDate,
+  roleMayCorrectAuthorizationNumber,
   selectAuthorizationsForAutoComplete,
   serviceCompleteBadgeLabel,
   shouldClearAutoCompletionAfterEndDateCorrection,
   validateAuthorizationEndDateCorrection,
+  validateAuthorizationNumberCorrection,
 } from "./authorization-completion";
 import { addCalendarDaysYmd } from "./authorization-completion-dates";
 import {
@@ -130,6 +134,67 @@ describe("roleMayCorrectAuthorizationEndDate", () => {
     assert.equal(roleMayCorrectAuthorizationEndDate("es"), false);
     assert.equal(roleMayCorrectAuthorizationEndDate("supervisor"), false);
     assert.equal(roleMayCorrectAuthorizationEndDate("vocational_director"), false);
+  });
+});
+
+describe("roleMayCorrectAuthorizationNumber", () => {
+  it("allows only super_admin", () => {
+    assert.equal(roleMayCorrectAuthorizationNumber("super_admin"), true);
+    assert.equal(roleMayCorrectAuthorizationNumber("admin"), false);
+    assert.equal(roleMayCorrectAuthorizationNumber("operations_specialist"), false);
+    assert.equal(roleMayCorrectAuthorizationNumber("accountant"), false);
+    assert.equal(roleMayCorrectAuthorizationNumber("es"), false);
+    assert.equal(roleMayCorrectAuthorizationNumber("supervisor"), false);
+    assert.equal(roleMayCorrectAuthorizationNumber("hr"), false);
+    assert.equal(roleMayCorrectAuthorizationNumber(null), false);
+  });
+});
+
+describe("validateAuthorizationNumberCorrection", () => {
+  it("trims whitespace and rejects empty values", () => {
+    assert.deepEqual(validateAuthorizationNumberCorrection({ authorizationNumber: "  AUTH-9  " }), {
+      ok: true,
+      authorizationNumber: "AUTH-9",
+    });
+    const blank = validateAuthorizationNumberCorrection({ authorizationNumber: "   " });
+    assert.equal(blank.ok, false);
+    if (!blank.ok) {
+      assert.match(blank.error, /required/i);
+    }
+    const missing = validateAuthorizationNumberCorrection({ authorizationNumber: null });
+    assert.equal(missing.ok, false);
+  });
+});
+
+describe("authorizationNumberCorrectionUpdate", () => {
+  it("updates only the authorization_number field", () => {
+    const patch = authorizationNumberCorrectionUpdate("WRT-42");
+    assert.deepEqual(patch, { authorization_number: "WRT-42" });
+    assert.deepEqual(Object.keys(patch), ["authorization_number"]);
+  });
+});
+
+describe("duplicateAuthorizationNumberWarning", () => {
+  it("warns when another authorization already uses the number (case-insensitive)", () => {
+    assert.equal(
+      duplicateAuthorizationNumberWarning({
+        authorizationId: "a1",
+        authorizationNumber: "AUTH-1",
+        others: [
+          { id: "a1", authorization_number: "AUTH-1" },
+          { id: "a2", authorization_number: "auth-1" },
+        ],
+      }),
+      "This authorization number is already used on another authorization."
+    );
+    assert.equal(
+      duplicateAuthorizationNumberWarning({
+        authorizationId: "a1",
+        authorizationNumber: "AUTH-1",
+        others: [{ id: "a2", authorization_number: "OTHER" }],
+      }),
+      null
+    );
   });
 });
 
