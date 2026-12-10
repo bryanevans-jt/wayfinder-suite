@@ -3,7 +3,10 @@
  */
 
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { sumAuthorizationBilledHoursFromEntries } from "./authorization-billed-hours";
+import {
+  authorizationBilledHoursCountStartYmd,
+  sumAuthorizationBilledHoursFromEntries,
+} from "./authorization-billed-hours";
 import type { ClientBillableEntry } from "./client-billable";
 import { isMissingSchemaError } from "./schema-fallback";
 import type { ClientAuthorizationPeriod } from "./client-authorization-lock";
@@ -221,7 +224,8 @@ export async function loadAuthorizationBilledHoursForPeriod(
     endDate?: string | null;
   }
 ): Promise<{ billedHours: number; includedGvraReportAllowance: boolean }> {
-  const start = opts.startDate.slice(0, 10);
+  // Count window: later of auth start or 2026-12-01 (ET calendar service_date) through end.
+  const start = authorizationBilledHoursCountStartYmd(opts.startDate);
   const end = (opts.endDate ?? "9999-12-31").slice(0, 10);
 
   const { data, error } = await admin
@@ -266,6 +270,65 @@ export async function loadAuthorizationBilledHoursForPeriod(
   }
 
   return { billedHours: fromEntries, includedGvraReportAllowance };
+}
+
+/**
+ * In-person share of billable hours in the same authorization count window
+ * (later of auth start / 2026-12-01 through end). Neutral profile note only.
+ */
+export async function loadAuthorizationPresentRatioForPeriod(
+  admin: SupabaseClient,
+  opts: {
+    clientId: string;
+    startDate: string;
+    endDate?: string | null;
+  }
+): Promise<{ ratio: number; totalMinutes: number; presentMinutes: number }> {
+  const { entryCountsTowardClientBillable, entryIsActiveInPerson } = await import(
+    "./client-billable"
+  );
+  const start = authorizationBilledHoursCountStartYmd(opts.startDate);
+  const end = (opts.endDate ?? "9999-12-31").slice(0, 10);
+
+  const { data, error } = await admin
+    .from("es_time_entries")
+    .select(
+      `duration_minutes, client_present, delivery_mode, flags, status,
+       service_activity_types ( code, counts_toward_client_billable )`
+    )
+    .eq("client_id", opts.clientId)
+    .gte("service_date", start)
+    .lte("service_date", end)
+    .neq("status", "rejected");
+
+  if (error) {
+    console.error("loadAuthorizationPresentRatioForPeriod:", error.message);
+    return { ratio: 0, totalMinutes: 0, presentMinutes: 0 };
+  }
+
+  let total = 0;
+  let present = 0;
+  for (const row of data ?? []) {
+    const embed = row.service_activity_types as
+      | { code?: string; counts_toward_client_billable?: boolean }
+      | { code?: string; counts_toward_client_billable?: boolean }[]
+      | null;
+    const activity = Array.isArray(embed) ? embed[0] : embed;
+    const entry = {
+      duration_minutes: Number(row.duration_minutes) || 0,
+      client_present: row.client_present as boolean | null,
+      delivery_mode: row.delivery_mode as string | null,
+      counts_toward_client_billable: activity?.counts_toward_client_billable ?? null,
+      flags: (row.flags as Record<string, boolean>) ?? {},
+    };
+    if (!entryCountsTowardClientBillable(entry)) continue;
+    total += entry.duration_minutes;
+    if (entryIsActiveInPerson(entry)) {
+      present += entry.duration_minutes;
+    }
+  }
+  const ratio = total > 0 ? present / total : 0;
+  return { ratio, totalMinutes: total, presentMinutes: present };
 }
 
 export function currentAuthorizationPeriod(

@@ -11,8 +11,16 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { ClientBillableEntry } from "./client-billable";
-import { sumAuthorizationBilledHoursFromEntries } from "./authorization-billed-hours";
-export { sumAuthorizationBilledHoursFromEntries } from "./authorization-billed-hours";
+import {
+  AUTHORIZATION_BILLED_HOURS_FLOOR_YMD,
+  sumAuthorizationBilledHoursFromEntries,
+} from "./authorization-billed-hours";
+export {
+  AUTHORIZATION_BILLED_HOURS_FLOOR_YMD,
+  authorizationBilledHoursCountStartYmd,
+  formatAuthorizationHoursUsageLine,
+  sumAuthorizationBilledHoursFromEntries,
+} from "./authorization-billed-hours";
 import { authorizationEndedYesterdayOrEarlier } from "./authorization-warnings-ended-helpers";
 import { notifyUser } from "./notify-user";
 import {
@@ -70,6 +78,7 @@ export async function loadAuthorizationBilledHoursByClient(
        service_activity_types ( code, counts_toward_client_billable )`
     )
     .in("client_id", ids)
+    .gte("service_date", AUTHORIZATION_BILLED_HOURS_FLOOR_YMD)
     .neq("status", "rejected");
 
   if (error) {

@@ -43,7 +43,6 @@ import { ClientEsAssignmentPanel } from "@/components/client-es-assignment-panel
 import { ClientIntakeAppointmentPanel } from "@/components/client-intake-appointment-panel";
 import { ClientIntakeCompletedBanner } from "@/components/client-intake-completed-banner";
 import { ClientIntakeSchedulePanel } from "@/components/client-intake-schedule-panel";
-import { clientPresentGuidanceTarget } from "@/lib/client-present-guidance";
 import { EmployerMatchPanel } from "@/components/employer-match-panel";
 import { ClientDisabilityHistoryPanel } from "@/components/client-disability-history-panel";
 import { ClientAuthorizedHoursPanel } from "@/components/client-authorized-hours-panel";
@@ -51,6 +50,7 @@ import {
   ClientAuthorizationsPanel,
   type ClientAuthorizationListItem,
 } from "@/components/client-authorizations-panel";
+import { ClientAuthorizationHoursBanner } from "@/components/client-authorization-hours-banner";
 import { ClientAuthorizationWarningBanner } from "@/components/client-authorization-warning-banner";
 import { ClientStaffNotesPanel } from "@/components/client-staff-notes-panel";
 import {
@@ -69,6 +69,7 @@ import {
 import {
   currentAuthorizationFromRows,
   loadClientAuthorizations,
+  loadAuthorizationPresentRatioForPeriod,
   mapAuthorizationRowsToPeriods,
 } from "@wayfinder/supabase/client-authorizations";
 import {
@@ -86,7 +87,6 @@ import { NaturalSupportPanel } from "./natural-support-panel";
 import { ClientActivityReportPanel } from "@/components/client-activity-report-panel";
 import { SubmittedFormalReportsPanel } from "@/components/submitted-formal-reports-panel";
 import { ClientAccessDenied } from "@/components/client-access-denied";
-import { ClientPresentGuidanceBanner } from "@/components/client-present-guidance-banner";
 import { IjpClientSignatureSection } from "@/components/ijp-client-signature-section";
 import { canAccessIjpClientSignature } from "@/lib/ijp-field-access";
 import { loadIjpSignatureUiStatus } from "@/lib/ijp-attestation-status";
@@ -635,23 +635,43 @@ export default async function EsClientDetailPage({ params, searchParams }: PageP
     authorizations: authPeriods,
   });
 
+  const authorizationStartDate = currentAuthRow?.start_date ?? null;
+  const authorizationEndDate =
+    currentAuthRow?.end_date ?? client.authorization_end_date ?? null;
+  const authorizedHoursForBanner =
+    currentAuthRow?.authorized_hours != null
+      ? Number(currentAuthRow.authorized_hours)
+      : client.authorized_hours == null
+        ? null
+        : Number(client.authorized_hours);
+
   const authorizationWarning =
     showAuthorizedHoursFields
       ? await syncClientAuthorizationWarnings(admin, {
           clientId: client.id as string,
-          authorizedHours:
-            currentAuthRow?.authorized_hours ?? client.authorized_hours == null
-              ? null
-              : Number(client.authorized_hours),
-          authorizationEndDate:
-            currentAuthRow?.end_date ?? client.authorization_end_date ?? null,
-          authorizationStartDate: currentAuthRow?.start_date ?? null,
+          authorizedHours: authorizedHoursForBanner,
+          authorizationEndDate,
+          authorizationStartDate,
           authorizationId: currentAuthRow?.id ?? null,
           serviceName: service?.name ?? null,
           clientName: displayName,
           notify: !session.isPreviewing && !auditPreview,
         })
       : null;
+
+  const showAuthorizationHoursUsage =
+    showAuthorizedHoursFields &&
+    authorizedHoursForBanner != null &&
+    Number.isFinite(authorizedHoursForBanner) &&
+    Boolean((authorizationStartDate ?? "").trim());
+
+  const authorizationPresentStats = showAuthorizationHoursUsage
+    ? await loadAuthorizationPresentRatioForPeriod(admin, {
+        clientId: client.id as string,
+        startDate: authorizationStartDate as string,
+        endDate: authorizationEndDate,
+      })
+    : null;
 
   const episodeContext = await loadClientEpisodeContext(client.id as string);
   const exportEpisode = episodeContext.currentEpisode ?? episodeContext.activeEpisodes[0] ?? null;
@@ -746,13 +766,18 @@ export default async function EsClientDetailPage({ params, searchParams }: PageP
         </p>
         <div className="mt-4 space-y-3">
           <ServiceEpisodeBadges episodes={episodeContext.allEpisodes} />
-          {canWriteCasework ? (
-            <ClientPresentGuidanceBanner
-              ratio={episodeContext.clientPresentStats.ratio}
-              totalMinutes={episodeContext.clientPresentStats.totalMinutes}
-              presentMinutes={episodeContext.clientPresentStats.presentMinutes}
-              targetRatio={clientPresentGuidanceTarget(service?.name).ratio}
-              guidanceLabel={`GVRA ${clientPresentGuidanceTarget(service?.name).label}`}
+          {showAuthorizationHoursUsage ? (
+            <ClientAuthorizationHoursBanner
+              authorizationNumber={
+                currentAuthRow?.authorization_number ??
+                ((client.authorization_number as string | null) ?? null)
+              }
+              startDate={(authorizationStartDate as string).slice(0, 10)}
+              endDate={authorizationEndDate ? authorizationEndDate.slice(0, 10) : null}
+              billedHours={authorizationWarning?.billedHours ?? 0}
+              authorizedHours={authorizedHoursForBanner as number}
+              presentRatio={authorizationPresentStats?.ratio ?? null}
+              presentTotalMinutes={authorizationPresentStats?.totalMinutes ?? 0}
             />
           ) : null}
         </div>
