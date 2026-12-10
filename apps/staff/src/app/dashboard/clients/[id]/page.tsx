@@ -61,10 +61,9 @@ import {
 } from "@wayfinder/supabase/authorization-completion";
 import { syncClientAuthorizationWarnings } from "@wayfinder/supabase/authorization-warnings";
 import {
-  AUTHORIZED_HOURS_SERVICE_NAMES,
   canAddClientAuthorization,
   canViewClientAuthorizedHoursFields,
-  serviceSupportsAuthorizedHoursFields,
+  serviceAllowsAuthorizationHoursAndEndDateFields,
 } from "@wayfinder/supabase/referral-authorization-fields";
 import {
   currentAuthorizationFromRows,
@@ -551,7 +550,7 @@ export default async function EsClientDetailPage({ params, searchParams }: PageP
     canEditStaffOnlyDisabilityHistory(role) && !session.isPreviewing;
   const showAuthorizedHoursFields =
     canViewClientAuthorizedHoursFields(role) &&
-    serviceSupportsAuthorizedHoursFields(service?.name ?? null);
+    serviceAllowsAuthorizationHoursAndEndDateFields(service?.name ?? null);
   const canAddAuthorization = canAddClientAuthorization(role) && canWriteCasework;
   const canManageAuthCompletion =
     canManageAuthorizationCompletion(role) && !session.isPreviewing;
@@ -588,8 +587,13 @@ export default async function EsClientDetailPage({ params, searchParams }: PageP
     : [];
   const currentAuthRow = currentAuthorizationFromRows(authorizationRows);
   const { data: authServiceOptions } = showAuthorizedHoursFields
-    ? await admin.from("services").select("id, name").in("name", [...AUTHORIZED_HOURS_SERVICE_NAMES])
-    : { data: [] };
+    ? client.current_service_id
+      ? await admin
+          .from("services")
+          .select("id, name")
+          .eq("id", client.current_service_id as string)
+      : await admin.from("services").select("id, name").order("name", { ascending: true })
+    : { data: [] as { id: string; name: string }[] };
   const authorizationList: ClientAuthorizationListItem[] = authorizationRows.map((r) => ({
     id: r.id,
     authorizationNumber: r.authorization_number,

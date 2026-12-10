@@ -1,6 +1,9 @@
 /**
- * Soft authorization warnings for WRT / IJP / Job Coaching — server sync + notify.
+ * Soft authorization warnings — server sync + notify.
  * Pure / client-safe helpers live in authorization-warnings-shared.ts.
+ *
+ * Data-driven: blank hours + blank end date → no warnings for any service.
+ * Filled hours/end date are evaluated for any named service (IJP thresholds when IJP).
  *
  * Billed hours: IJP Billing half-hour round-half-up per billable ES time entry,
  * summed across the enrollment (includes GVRA allowance; not ceil'd like invoice packets).
@@ -19,7 +22,6 @@ import {
   upsertAuthorizationEndedNotificationState,
   type ClientAuthorizationRow,
 } from "./client-authorizations";
-import { serviceSupportsAuthorizedHoursFields } from "./referral-authorization-fields";
 import { isMissingSchemaError } from "./schema-fallback";
 import { localDateStringInTz, STAFF_CLOCK_TIMEZONE } from "./staff-time-clock-shared";
 import {
@@ -353,10 +355,9 @@ export async function syncAuthorizationWarningsForClients(
     opts?.todayYmd ?? localDateStringInTz(new Date(), STAFF_CLOCK_TIMEZONE);
   const notify = opts?.notify !== false;
 
+  // Any service with hours and/or end date may warn; blanks stay out.
   const candidates = clients.filter(
-    (c) =>
-      serviceSupportsAuthorizedHoursFields(c.serviceName) &&
-      (c.authorized_hours != null || (c.authorization_end_date ?? "").trim())
+    (c) => c.authorized_hours != null || (c.authorization_end_date ?? "").trim()
   );
 
   for (const client of candidates) {
@@ -428,9 +429,8 @@ export async function notifyEndedAuthorizationIfNeeded(
   if (!authorizationEndedYesterdayOrEarlier(opts.authorization.end_date, opts.todayYmd)) {
     return false;
   }
-  if (!serviceSupportsAuthorizedHoursFields(opts.serviceName)) {
-    return false;
-  }
+  // Ended notifications are driven by end_date presence, not service type.
+  void opts.serviceName;
 
   let visibility = opts.clientVisibility;
   if (!visibility) {
@@ -640,15 +640,18 @@ export async function runAuthorizationWarningsScan(
     const serviceName = Array.isArray(serviceEmbed)
       ? (serviceEmbed[0]?.name ?? null)
       : (serviceEmbed?.name ?? null);
-    if (!serviceSupportsAuthorizedHoursFields(serviceName)) continue;
+    const hours =
+      row.authorized_hours == null ? null : Number(row.authorized_hours);
+    const endDate = (row.end_date as string | null) ?? null;
+    // Skip blank authorizations (no hours and no end date) for any service.
+    if (hours == null && !(endDate ?? "").trim()) continue;
 
     const authRow = row as unknown as ClientAuthorizationRow;
     const clientId = client.id;
     const candidate: ClientAuthWarningInput = {
       id: clientId,
-      authorized_hours:
-        row.authorized_hours == null ? null : Number(row.authorized_hours),
-      authorization_end_date: (row.end_date as string | null) ?? null,
+      authorized_hours: hours,
+      authorization_end_date: endDate,
       authorizationStartDate: (row.start_date as string).slice(0, 10),
       authorizationId: row.id as string,
       serviceName,
@@ -798,7 +801,9 @@ async function runAuthorizationWarningsScanLegacyClients(
       serviceName: serviceNameById.get(r.current_service_id as string) ?? null,
       displayName: (r.full_name as string | null) ?? null,
     }))
-    .filter((c) => serviceSupportsAuthorizedHoursFields(c.serviceName));
+    .filter(
+      (c) => c.authorized_hours != null || (c.authorization_end_date ?? "").trim()
+    );
 
   const evaluations = await syncAuthorizationWarningsForClients(admin, inputs, {
     notify: true,

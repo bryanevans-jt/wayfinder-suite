@@ -4,7 +4,6 @@
  */
 
 import { isIndividualJobPlacementServiceName } from "@wayfinder/branding";
-import { serviceSupportsAuthorizedHoursFields } from "./referral-authorization-fields";
 
 export const IJP_GVRA_REPORT_ALLOWANCE_HOURS = 2;
 export const AUTH_WARNING_EARLY_BUFFER_HOURS = 5;
@@ -29,7 +28,7 @@ export type AuthorizationHoursThresholds = {
 };
 
 export type AuthorizationWarningEvaluation = {
-  /** False when authorized_hours is null/invalid or the service does not use these fields. */
+  /** False when both authorized_hours and end date are blank (no warnings for any service). */
   applicable: boolean;
   authorizedHours: number | null;
   authorizationEndDate: string | null;
@@ -72,7 +71,8 @@ export function authorizationHoursThresholds(
 
 /**
  * Pure evaluator. Hour thresholds require authorized_hours. End-date warnings still apply
- * when only an end date is set for a supported service.
+ * when only an end date is set. Blank hours and blank end date → not applicable (no warnings)
+ * for any service.
  */
 export function evaluateAuthorizationWarnings(input: {
   authorizedHours: number | null | undefined;
@@ -87,20 +87,6 @@ export function evaluateAuthorizationWarnings(input: {
   const endDate = (input.authorizationEndDate ?? null)?.trim().slice(0, 10) || null;
   const billedHours =
     Number.isFinite(input.billedHours) && input.billedHours > 0 ? Number(input.billedHours) : 0;
-
-  if (!serviceSupportsAuthorizedHoursFields(input.serviceName)) {
-    return {
-      applicable: false,
-      authorizedHours: null,
-      authorizationEndDate: endDate,
-      billedHours,
-      hoursLevel: null,
-      endDatePassed: false,
-      activeKinds: [],
-      thresholds: null,
-      fingerprint: null,
-    };
-  }
 
   const hoursRaw = input.authorizedHours;
   const hasHours = hoursRaw != null && Number.isFinite(Number(hoursRaw)) && Number(hoursRaw) >= 0;

@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { displayServiceCatalogName } from "@wayfinder/branding";
 import { intakeStatusLabel, referralStageLabel } from "@wayfinder/supabase/referral-labels";
-import { serviceSupportsAuthorizedHoursFields } from "@wayfinder/supabase/referral-authorization-fields";
+import { serviceAllowsAuthorizationHoursAndEndDateFields } from "@wayfinder/supabase/referral-authorization-fields";
 import { ManualReferralModal } from "@/components/manual-referral-modal";
 import { ReferralFieldSpecialistSelect } from "@/components/referral-field-specialist-select";
 import { BeginNewServiceModal } from "@/components/begin-new-service-modal";
@@ -453,7 +453,7 @@ export function ReferralQueueWorkspace() {
     setError(null);
     try {
       const row = clients.find((c) => c.id === clientId);
-      const showAuthHours = serviceSupportsAuthorizedHoursFields(row?.serviceName);
+      const showAuthHours = serviceAllowsAuthorizationHoursAndEndDateFields(row?.serviceName);
       const res = await fetch("/api/referrals", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
@@ -693,7 +693,7 @@ export function ReferralQueueWorkspace() {
                 />
               </label>
               <label className="block text-sm">
-                <span className="font-medium">End date</span>
+                <span className="font-medium">End date (optional)</span>
                 <input
                   type="date"
                   className="mt-1 w-full rounded-lg border border-neutral-200 px-3 py-2"
@@ -703,7 +703,7 @@ export function ReferralQueueWorkspace() {
                 />
               </label>
               <label className="block text-sm sm:col-span-2">
-                <span className="font-medium">Authorized hours</span>
+                <span className="font-medium">Authorized hours (optional)</span>
                 <input
                   type="number"
                   min={0}
@@ -1015,7 +1015,7 @@ export function ReferralQueueWorkspace() {
                     }
                   />
                 </label>
-                {serviceSupportsAuthorizedHoursFields(c.serviceName) ? (
+                {serviceAllowsAuthorizationHoursAndEndDateFields(c.serviceName) ? (
                   <>
                     <label className="text-sm">
                       <span className="font-medium">Authorized hours (optional)</span>

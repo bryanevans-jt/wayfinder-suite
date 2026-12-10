@@ -9,7 +9,8 @@ import {
   parseAuthorizationEndDate,
   parseAuthorizationStartDate,
   parseAuthorizedHours,
-  serviceSupportsAuthorizedHoursFields,
+  serviceAllowsAuthorizationHoursAndEndDateFields,
+  validateOptionalAuthorizationEndAgainstStart,
 } from "@wayfinder/supabase/referral-authorization-fields";
 import {
   respondWithLoggedError,
@@ -69,18 +70,22 @@ export async function POST(request: NextRequest, context: RouteContext) {
     if (!hours.ok) {
       return NextResponse.json({ error: hours.error }, { status: 400 });
     }
+    const endVsStart = validateOptionalAuthorizationEndAgainstStart({
+      startDate: start.value,
+      endDate: end.value,
+    });
+    if (!endVsStart.ok) {
+      return NextResponse.json({ error: endVsStart.error }, { status: 400 });
+    }
 
     const serviceId = (body.serviceId as string | undefined)?.trim();
     if (!serviceId) {
       return NextResponse.json({ error: "Service is required." }, { status: 400 });
     }
     const { data: service } = await auth.admin.from("services").select("name").eq("id", serviceId).maybeSingle();
-    if (!service || !serviceSupportsAuthorizedHoursFields(service.name as string)) {
+    if (!service || !serviceAllowsAuthorizationHoursAndEndDateFields(service.name as string)) {
       return NextResponse.json(
-        {
-          error:
-            "Authorization applies only to Workplace Readiness Training, Individual Job Placement, or Job Coaching.",
-        },
+        { error: "A valid service is required to add an authorization." },
         { status: 400 }
       );
     }

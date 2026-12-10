@@ -1,7 +1,7 @@
 "use client";
 
 import { filterGaReferralServiceLabels } from "@/lib/feature-toggles";
-import { serviceSupportsAuthorizedHoursFields } from "@wayfinder/supabase/referral-authorization-fields";
+import { serviceAllowsAuthorizationHoursAndEndDateFields } from "@wayfinder/supabase/referral-authorization-fields";
 import { GA_REFERRAL_SERVICE_LABELS } from "@wayfinder/supabase/referral-services";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
@@ -126,8 +126,8 @@ export function ReferralInfoEditForm({ initial, canEditAuthorizationFields = tru
 
   // Prefer the selected form label; fall back to catalog serviceName so "(GA)" variants still show.
   const showAuthorizedHoursFields =
-    serviceSupportsAuthorizedHoursFields(form.serviceLabel) ||
-    serviceSupportsAuthorizedHoursFields(initial.serviceName);
+    serviceAllowsAuthorizationHoursAndEndDateFields(form.serviceLabel) ||
+    serviceAllowsAuthorizationHoursAndEndDateFields(initial.serviceName);
 
   function update<K extends keyof typeof form>(key: K, value: (typeof form)[K]) {
     setForm((prev) => ({ ...prev, [key]: value }));

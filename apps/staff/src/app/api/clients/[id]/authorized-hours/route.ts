@@ -9,7 +9,8 @@ import {
   parseAuthorizationEndDate,
   parseAuthorizationStartDate,
   parseAuthorizedHours,
-  serviceSupportsAuthorizedHoursFields,
+  serviceAllowsAuthorizationHoursAndEndDateFields,
+  validateOptionalAuthorizationEndAgainstStart,
 } from "@wayfinder/supabase/referral-authorization-fields";
 import { localDateStringInTz, STAFF_CLOCK_TIMEZONE } from "@wayfinder/supabase/staff-time-clock-shared";
 import {
@@ -97,7 +98,7 @@ export async function GET(_request: NextRequest, context: RouteContext) {
     return NextResponse.json({
       authorizedHours: loaded.authorizedHours,
       authorizationEndDate: loaded.authorizationEndDate,
-      serviceSupports: serviceSupportsAuthorizedHoursFields(loaded.serviceName),
+      serviceSupports: serviceAllowsAuthorizationHoursAndEndDateFields(loaded.serviceName),
       serviceName: loaded.serviceName,
       readOnly: auth.readOnly || !canAddClientAuthorization(auth.role),
     });
@@ -134,12 +135,9 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
       });
     }
 
-    if (!serviceSupportsAuthorizedHoursFields(loaded.serviceName)) {
+    if (!serviceAllowsAuthorizationHoursAndEndDateFields(loaded.serviceName)) {
       return NextResponse.json(
-        {
-          error:
-            "Authorized hours and end date apply only to Workplace Readiness Training, Individual Job Placement, or Job Coaching.",
-        },
+        { error: "A valid service is required to add authorization hours or end date." },
         { status: 400 }
       );
     }
@@ -172,6 +170,13 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
       parsedStart.ok === true
         ? parsedStart.value
         : localDateStringInTz(new Date(), STAFF_CLOCK_TIMEZONE);
+    const endVsStart = validateOptionalAuthorizationEndAgainstStart({
+      startDate,
+      endDate: endDate.value,
+    });
+    if (!endVsStart.ok) {
+      return NextResponse.json({ error: endVsStart.error }, { status: 400 });
+    }
 
     const inserted = await insertClientAuthorization(auth.admin, {
       clientId: id,

@@ -3,7 +3,6 @@
  * America/New_York calendar dates (YYYY-MM-DD). Pure helpers for server + tests.
  */
 
-import { serviceSupportsAuthorizedHoursFields } from "./referral-authorization-fields";
 import {
   isFieldSpecialistRole,
   isSupervisorRole,
@@ -127,8 +126,9 @@ export type ClientContactLogLockEvaluation = {
 };
 
 /**
- * Lock applies to WRT / IJP / Job Coaching only when at least one authorization has an end date,
- * the latest (by start_date) ended before today, and no period covers today or starts in the future.
+ * Lock when at least one authorization has an end date, the latest (by start_date)
+ * ended before today, and no period covers today or starts in the future.
+ * Blank / open-ended authorizations never lock (any service).
  */
 export function evaluateClientContactLogLock(input: {
   authorizations: ClientAuthorizationPeriod[];
@@ -139,9 +139,8 @@ export function evaluateClientContactLogLock(input: {
   const allowsServiceDate = (dateYmd: string) =>
     input.authorizations.some((p) => authorizationPeriodCoversDate(p, dateYmd));
 
-  if (!serviceSupportsAuthorizedHoursFields(input.serviceName)) {
-    return { locked: false, allowsServiceDate, reason: null };
-  }
+  // serviceName kept for call-site compatibility; lock is data-driven by end dates.
+  void input.serviceName;
 
   const dated = input.authorizations.filter((a) => normalizeAuthYmd(a.endDate));
   if (dated.length === 0) {

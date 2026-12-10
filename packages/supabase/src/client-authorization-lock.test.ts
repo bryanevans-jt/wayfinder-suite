@@ -65,10 +65,19 @@ describe("evaluateClientContactLogLock", () => {
     assert.equal(lock.allowsServiceDate("2026-07-01"), false);
   });
 
-  it("ignores unrelated services", () => {
+  it("locks any service when the latest end date has passed (including TSE)", () => {
     const lock = evaluateClientContactLogLock({
       authorizations: [{ startDate: "2026-01-01", endDate: "2026-06-30" }],
       serviceName: "Traditional Supported Employment (GA)",
+      todayYmd: "2026-12-01",
+    });
+    assert.equal(lock.locked, true);
+  });
+
+  it("does not lock when end dates are blank (open-ended) for any service", () => {
+    const lock = evaluateClientContactLogLock({
+      authorizations: [{ startDate: "2026-01-01", endDate: null }],
+      serviceName: "Traditional Supported Employment",
       todayYmd: "2026-12-01",
     });
     assert.equal(lock.locked, false);

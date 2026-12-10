@@ -8,7 +8,9 @@ import {
   canViewClientAuthorizedHoursFields,
   parseAuthorizationEndDate,
   parseAuthorizedHours,
+  serviceAllowsAuthorizationHoursAndEndDateFields,
   serviceSupportsAuthorizedHoursFields,
+  validateOptionalAuthorizationEndAgainstStart,
 } from "./referral-authorization-fields";
 
 describe("serviceSupportsAuthorizedHoursFields", () => {
@@ -38,7 +40,7 @@ describe("serviceSupportsAuthorizedHoursFields", () => {
     }
   });
 
-  it("excludes other services and empty values", () => {
+  it("excludes other services and empty values from the historical affinity list", () => {
     assert.equal(
       serviceSupportsAuthorizedHoursFields("Traditional Supported Employment (GA)"),
       false
@@ -46,6 +48,61 @@ describe("serviceSupportsAuthorizedHoursFields", () => {
     assert.equal(serviceSupportsAuthorizedHoursFields("Supported Employment"), false);
     assert.equal(serviceSupportsAuthorizedHoursFields(null), false);
     assert.equal(serviceSupportsAuthorizedHoursFields(""), false);
+  });
+});
+
+describe("serviceAllowsAuthorizationHoursAndEndDateFields", () => {
+  it("allows optional hours/end date entry for every named service", () => {
+    assert.equal(
+      serviceAllowsAuthorizationHoursAndEndDateFields("Traditional Supported Employment"),
+      true
+    );
+    assert.equal(serviceAllowsAuthorizationHoursAndEndDateFields("PTS Job Preparation"), true);
+    assert.equal(serviceAllowsAuthorizationHoursAndEndDateFields("PTS Job Placement"), true);
+    assert.equal(
+      serviceAllowsAuthorizationHoursAndEndDateFields("Customized Supported Employment"),
+      true
+    );
+    assert.equal(
+      serviceAllowsAuthorizationHoursAndEndDateFields("Workplace Readiness Training"),
+      true
+    );
+  });
+
+  it("rejects blank service names", () => {
+    assert.equal(serviceAllowsAuthorizationHoursAndEndDateFields(null), false);
+    assert.equal(serviceAllowsAuthorizationHoursAndEndDateFields(""), false);
+    assert.equal(serviceAllowsAuthorizationHoursAndEndDateFields("   "), false);
+  });
+});
+
+describe("validateOptionalAuthorizationEndAgainstStart", () => {
+  it("allows blank end dates", () => {
+    assert.deepEqual(
+      validateOptionalAuthorizationEndAgainstStart({
+        startDate: "2026-01-01",
+        endDate: null,
+      }),
+      { ok: true }
+    );
+  });
+
+  it("blocks when end is clearly before start", () => {
+    const bad = validateOptionalAuthorizationEndAgainstStart({
+      startDate: "2026-06-01",
+      endDate: "2026-05-01",
+    });
+    assert.equal(bad.ok, false);
+  });
+
+  it("allows end on or after start", () => {
+    assert.equal(
+      validateOptionalAuthorizationEndAgainstStart({
+        startDate: "2026-01-01",
+        endDate: "2026-01-01",
+      }).ok,
+      true
+    );
   });
 });
 

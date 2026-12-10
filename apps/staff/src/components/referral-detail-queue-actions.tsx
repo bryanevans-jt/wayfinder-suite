@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { ReferralFieldSpecialistSelect } from "@/components/referral-field-specialist-select";
 import { confirmDiscardReferral } from "@/lib/referral-discard-prompt";
-import { serviceSupportsAuthorizedHoursFields } from "@wayfinder/supabase/referral-authorization-fields";
+import { serviceAllowsAuthorizationHoursAndEndDateFields } from "@wayfinder/supabase/referral-authorization-fields";
 
 type Props = {
   clientId: string;
@@ -53,7 +53,7 @@ export function ReferralDetailQueueActions({
 
   const queueOpen =
     intakeStatus === "new_referral" || intakeStatus === "pending_authorization";
-  const showAuthorizedHoursFields = serviceSupportsAuthorizedHoursFields(serviceName);
+  const showAuthorizedHoursFields = serviceAllowsAuthorizationHoursAndEndDateFields(serviceName);
 
   const authReady = Boolean(authNumber.trim() || overrideReason.trim());
   const assigneeReady = !directReferralAssignEnabled || Boolean(assigneeUserId.trim());

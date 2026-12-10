@@ -1,5 +1,13 @@
 /**
- * Optional authorized hours + authorization end date for WRT / IJP / Job Coaching.
+ * Authorization hours + end date fields.
+ *
+ * - All vocational services may collect these as OPTIONAL fields
+ *   (`serviceAllowsAuthorizationHoursAndEndDateFields`).
+ * - WRT / IJP / Job Coaching keep the historical “supported” affinity used for
+ *   monthly-report soft-visibility (`serviceSupportsAuthorizedHoursFields`).
+ * - Warnings/locks are data-driven: blank hours/end never trigger; values that
+ *   are set are evaluated for any service.
+ *
  * One client row = one current service enrollment; Begin New Service creates a new row.
  */
 
@@ -31,7 +39,10 @@ export const AUTHORIZED_HOURS_SERVICE_NAMES = [
   "Job Coaching (GA)",
 ] as const;
 
-/** True when the service (catalog name or referral form label) uses these fields. */
+/**
+ * Historical WRT / IJP / Job Coaching affinity (monthly-report soft-visibility).
+ * Prefer `serviceAllowsAuthorizationHoursAndEndDateFields` for entry/display gates.
+ */
 export function serviceSupportsAuthorizedHoursFields(
   serviceNameOrLabel: string | null | undefined
 ): boolean {
@@ -53,6 +64,16 @@ export function serviceSupportsAuthorizedHoursFields(
   if (n.includes("job coaching")) return true;
 
   return false;
+}
+
+/**
+ * Any named service may collect optional authorization hours and end date.
+ * Empty / unknown service names stay gated off (no blank service enrollment).
+ */
+export function serviceAllowsAuthorizationHoursAndEndDateFields(
+  serviceNameOrLabel: string | null | undefined
+): boolean {
+  return (serviceNameOrLabel ?? "").trim().length > 0;
 }
 
 export type ParseAuthorizedHoursResult =
@@ -134,6 +155,24 @@ export function parseAuthorizationStartDate(raw: unknown): ParseAuthorizationSta
     return { ok: false, error: "Authorization start date is required." };
   }
   return { ok: true, value: parsed.value };
+}
+
+/**
+ * When both start and end are present, end must be on/after start (DB check).
+ * Blank end or missing start is allowed (optional end / unclear → do not block).
+ */
+export function validateOptionalAuthorizationEndAgainstStart(opts: {
+  startDate: string | null | undefined;
+  endDate: string | null | undefined;
+}): { ok: true } | { ok: false; error: string } {
+  const start = (opts.startDate ?? "").trim().slice(0, 10);
+  const end = (opts.endDate ?? "").trim().slice(0, 10);
+  if (!end || !start) return { ok: true };
+  if (!ISO_DATE.test(start) || !ISO_DATE.test(end)) return { ok: true };
+  if (end < start) {
+    return { ok: false, error: "End date must be on or after the start date." };
+  }
+  return { ok: true };
 }
 
 /**

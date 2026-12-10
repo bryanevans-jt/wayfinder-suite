@@ -46,6 +46,31 @@ describe("authorizationHoursThresholds", () => {
 });
 
 describe("evaluateAuthorizationWarnings", () => {
+  it("does not warn when hours and end date are both blank (any service)", () => {
+    const result = evaluateAuthorizationWarnings({
+      authorizedHours: null,
+      authorizationEndDate: null,
+      billedHours: 40,
+      serviceName: "Traditional Supported Employment",
+      todayYmd: "2026-11-13",
+    });
+    assert.equal(result.applicable, false);
+    assert.deepEqual(result.activeKinds, []);
+  });
+
+  it("flags end date for newly optional services when only end date is set", () => {
+    const result = evaluateAuthorizationWarnings({
+      authorizedHours: null,
+      authorizationEndDate: "2020-01-01",
+      billedHours: 0,
+      serviceName: "Traditional Supported Employment",
+      todayYmd: "2026-11-13",
+    });
+    assert.equal(result.applicable, true);
+    assert.equal(result.endDatePassed, true);
+    assert.ok(result.activeKinds.includes("end_date_passed"));
+  });
+
   it("flags end date when authorized_hours is null but end date is set", () => {
     const result = evaluateAuthorizationWarnings({
       authorizedHours: null,

@@ -494,7 +494,7 @@ export function ClientAuthorizationsPanel({
               />
             </label>
             <label className="block text-sm">
-              <span className="font-medium text-brand-black/80">End date</span>
+              <span className="font-medium text-brand-black/80">End date (optional)</span>
               <input
                 type="date"
                 value={endDate}
@@ -504,7 +504,7 @@ export function ClientAuthorizationsPanel({
               />
             </label>
             <label className="block text-sm">
-              <span className="font-medium text-brand-black/80">Authorized hours</span>
+              <span className="font-medium text-brand-black/80">Authorized hours (optional)</span>
               <input
                 type="number"
                 min={0}
