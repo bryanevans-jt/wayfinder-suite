@@ -19,6 +19,7 @@ import {
   fetchAllPostgrestRowsByIn,
 } from "@wayfinder/supabase/postgrest-fetch-all";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { parseOfficeDistrictOrRegion } from "@/lib/office-directory";
 import { loadStaffNameById } from "@/lib/staff-names";
 
 export type AccountsClientListRow = {
@@ -29,10 +30,21 @@ export type AccountsClientListRow = {
   serviceName: string | null;
   stageTitle: string | null;
   assignedEsName: string | null;
+  counselorName: string | null;
+  /** District/region label from the office name (e.g. "District 3"), or null. */
+  districtLabel: string | null;
   supervisorName: string | null;
   /** ISO timestamp when closed/archived; null for active clients. */
   archivedAt: string | null;
 };
+
+export type AccountsClientListSortKey =
+  | "client"
+  | "specialist"
+  | "counselor"
+  | "district";
+
+export type AccountsClientListSortDir = "asc" | "desc";
 
 /** Accounts Clients list: view profiles, but not the ES/TS caseload board. */
 export function canAccessAccountsClientsList(
@@ -54,11 +66,111 @@ export function filterAccountsClientListRows(
       row.serviceName ?? "",
       row.stageTitle ?? "",
       row.assignedEsName ?? "",
+      row.counselorName ?? "",
+      row.districtLabel ?? "",
       row.supervisorName ?? "",
     ]
       .join(" ")
       .toLowerCase();
     return hay.includes(q);
+  });
+}
+
+function textSortValue(value: string | null | undefined): string {
+  return (value ?? "").trim();
+}
+
+/**
+ * Compare two optional labels. Empty/null values always sort after named values
+ * (regardless of asc/desc direction applied by the caller).
+ */
+export function compareAccountsClientOptionalLabel(
+  a: string | null | undefined,
+  b: string | null | undefined
+): number {
+  const left = textSortValue(a);
+  const right = textSortValue(b);
+  if (!left && !right) return 0;
+  if (!left) return 1;
+  if (!right) return -1;
+  return left.localeCompare(right, undefined, { sensitivity: "base", numeric: true });
+}
+
+function compareAccountsClientListByKey(
+  a: AccountsClientListRow,
+  b: AccountsClientListRow,
+  sortKey: AccountsClientListSortKey
+): number {
+  if (sortKey === "specialist") {
+    return compareAccountsClientOptionalLabel(a.assignedEsName, b.assignedEsName);
+  }
+  if (sortKey === "counselor") {
+    return compareAccountsClientOptionalLabel(a.counselorName, b.counselorName);
+  }
+  if (sortKey === "district") {
+    return compareAccountsClientOptionalLabel(a.districtLabel, b.districtLabel);
+  }
+  return compareClientNameSortKeys(
+    {
+      lastName: a.sortLastName,
+      firstName: a.sortFirstName,
+      displayName: a.clientName,
+    },
+    {
+      lastName: b.sortLastName,
+      firstName: b.sortFirstName,
+      displayName: b.clientName,
+    }
+  );
+}
+
+/**
+ * Pure client-directory sort. Missing specialist/counselor/district values stay
+ * at the end for both directions; ties break on client name.
+ */
+export function sortAccountsClientListRows(
+  rows: readonly AccountsClientListRow[],
+  sortKey: AccountsClientListSortKey,
+  sortDir: AccountsClientListSortDir
+): AccountsClientListRow[] {
+  const dir = sortDir === "desc" ? -1 : 1;
+  return [...rows].sort((a, b) => {
+    const primary = compareAccountsClientListByKey(a, b, sortKey);
+    if (primary !== 0) {
+      // Keep empties last even when descending named values.
+      const aEmpty =
+        sortKey !== "client" &&
+        !textSortValue(
+          sortKey === "specialist"
+            ? a.assignedEsName
+            : sortKey === "counselor"
+              ? a.counselorName
+              : a.districtLabel
+        );
+      const bEmpty =
+        sortKey !== "client" &&
+        !textSortValue(
+          sortKey === "specialist"
+            ? b.assignedEsName
+            : sortKey === "counselor"
+              ? b.counselorName
+              : b.districtLabel
+        );
+      if (aEmpty !== bEmpty) return aEmpty ? 1 : -1;
+      return primary * dir;
+    }
+    return compareClientNameSortKeys(
+      {
+        lastName: a.sortLastName,
+        firstName: a.sortFirstName,
+        displayName: a.clientName,
+      },
+      {
+        lastName: b.sortLastName,
+        firstName: b.sortFirstName,
+        displayName: b.clientName,
+      }
+    );
   });
 }
 
@@ -107,6 +219,7 @@ export async function loadAccountsClientsList(
     current_service_id: string | null;
     current_stage_id: string | null;
     supervisor_user_id: string | null;
+    counselor_id: string | null;
     office_id: string | null;
     is_demo: boolean | null;
     archived_at: string | null;
@@ -114,7 +227,7 @@ export async function loadAccountsClientsList(
   }>(
     admin,
     "clients",
-    "id, full_name, contact_email, user_id, profile_id, current_service_id, current_stage_id, supervisor_user_id, office_id, is_demo, archived_at, intake_status",
+    "id, full_name, contact_email, user_id, profile_id, current_service_id, current_stage_id, supervisor_user_id, counselor_id, office_id, is_demo, archived_at, intake_status",
     {
       order: { column: "id", ascending: true },
       applyFilters: (q) => {
@@ -173,57 +286,90 @@ export async function loadAccountsClientsList(
       clients.map((c) => c.current_stage_id).filter((id): id is string => Boolean(id))
     ),
   ];
-
-  const [profiles, services, stages, assignments, supervisorLinks] = await Promise.all([
-    profileIds.length === 0
-      ? Promise.resolve([])
-      : fetchAllPostgrestRowsByIn<{
-          id: string;
-          full_name: string | null;
-          first_name: string | null;
-          last_name: string | null;
-        }>(
-          admin,
-          "profiles",
-          "id, full_name, first_name, last_name",
-          "id",
-          profileIds,
-          { order: { column: "id", ascending: true } }
-        ),
-    serviceIds.length === 0
-      ? Promise.resolve([])
-      : fetchAllPostgrestRowsByIn<{ id: string; name: string | null }>(
-          admin,
-          "services",
-          "id, name",
-          "id",
-          serviceIds,
-          { order: { column: "id", ascending: true } }
-        ),
-    stageIds.length === 0
-      ? Promise.resolve([])
-      : fetchAllPostgrestRowsByIn<{ id: string; title: string | null }>(
-          admin,
-          "service_milestones",
-          "id, title",
-          "id",
-          stageIds,
-          { order: { column: "id", ascending: true } }
-        ),
-    fetchAllPostgrestRowsByIn<{ client_id: string; es_user_id: string }>(
-      admin,
-      "es_client_assignments",
-      "client_id, es_user_id",
-      "client_id",
-      clientIds,
-      { order: { column: "client_id", ascending: true } }
+  const counselorIds = [
+    ...new Set(
+      clients.map((c) => c.counselor_id).filter((id): id is string => Boolean(id))
     ),
-    admin.from("supervisor_es_assignments").select("supervisor_user_id, es_user_id"),
-  ]);
+  ];
+  const officeIds = [
+    ...new Set(
+      clients.map((c) => c.office_id).filter((id): id is string => Boolean(id))
+    ),
+  ];
+
+  const [profiles, services, stages, counselors, offices, assignments, supervisorLinks] =
+    await Promise.all([
+      profileIds.length === 0
+        ? Promise.resolve([])
+        : fetchAllPostgrestRowsByIn<{
+            id: string;
+            full_name: string | null;
+            first_name: string | null;
+            last_name: string | null;
+          }>(
+            admin,
+            "profiles",
+            "id, full_name, first_name, last_name",
+            "id",
+            profileIds,
+            { order: { column: "id", ascending: true } }
+          ),
+      serviceIds.length === 0
+        ? Promise.resolve([])
+        : fetchAllPostgrestRowsByIn<{ id: string; name: string | null }>(
+            admin,
+            "services",
+            "id, name",
+            "id",
+            serviceIds,
+            { order: { column: "id", ascending: true } }
+          ),
+      stageIds.length === 0
+        ? Promise.resolve([])
+        : fetchAllPostgrestRowsByIn<{ id: string; title: string | null }>(
+            admin,
+            "service_milestones",
+            "id, title",
+            "id",
+            stageIds,
+            { order: { column: "id", ascending: true } }
+          ),
+      counselorIds.length === 0
+        ? Promise.resolve([])
+        : fetchAllPostgrestRowsByIn<{ id: string; full_name: string | null }>(
+            admin,
+            "counselors",
+            "id, full_name",
+            "id",
+            counselorIds,
+            { order: { column: "id", ascending: true } }
+          ),
+      officeIds.length === 0
+        ? Promise.resolve([])
+        : fetchAllPostgrestRowsByIn<{ id: string; name: string | null }>(
+            admin,
+            "offices",
+            "id, name",
+            "id",
+            officeIds,
+            { order: { column: "id", ascending: true } }
+          ),
+      fetchAllPostgrestRowsByIn<{ client_id: string; es_user_id: string }>(
+        admin,
+        "es_client_assignments",
+        "client_id, es_user_id",
+        "client_id",
+        clientIds,
+        { order: { column: "client_id", ascending: true } }
+      ),
+      admin.from("supervisor_es_assignments").select("supervisor_user_id, es_user_id"),
+    ]);
 
   const profileById = new Map(profiles.map((p) => [p.id, p]));
   const serviceById = new Map(services.map((s) => [s.id, s]));
   const stageById = new Map(stages.map((s) => [s.id, s]));
+  const counselorById = new Map(counselors.map((c) => [c.id, c]));
+  const officeById = new Map(offices.map((o) => [o.id, o]));
 
   const esByClient = new Map<string, string>();
   for (const row of assignments) {
@@ -275,6 +421,14 @@ export async function loadAccountsClientsList(
       assignedEsUserId: esUserId,
       supervisorByEsUserId: supervisorByEs,
     });
+    const counselor = client.counselor_id
+      ? counselorById.get(client.counselor_id)
+      : null;
+    const office = client.office_id ? officeById.get(client.office_id) : null;
+    const officeName = (office?.name ?? "").trim();
+    const districtLabel = officeName
+      ? parseOfficeDistrictOrRegion(officeName) ?? officeName
+      : null;
 
     return {
       clientId: client.id,
@@ -288,6 +442,10 @@ export async function loadAccountsClientsList(
       assignedEsName: esUserId
         ? (staffNames.get(esUserId) ?? "Employment Specialist")
         : null,
+      counselorName: counselor
+        ? (counselor.full_name ?? "").trim() || "Counselor"
+        : null,
+      districtLabel,
       supervisorName: supervisorUserId
         ? (staffNames.get(supervisorUserId) ?? "Supervisor")
         : null,
@@ -295,20 +453,5 @@ export async function loadAccountsClientsList(
     };
   });
 
-  rows.sort((a, b) =>
-    compareClientNameSortKeys(
-      {
-        lastName: a.sortLastName,
-        firstName: a.sortFirstName,
-        displayName: a.clientName,
-      },
-      {
-        lastName: b.sortLastName,
-        firstName: b.sortFirstName,
-        displayName: b.clientName,
-      }
-    )
-  );
-
-  return rows;
+  return sortAccountsClientListRows(rows, "client", "asc");
 }

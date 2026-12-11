@@ -7,7 +7,10 @@ import {
 import { ViewArchivedToggle } from "@/components/view-archived-toggle";
 import {
   filterAccountsClientListRows,
+  sortAccountsClientListRows,
   type AccountsClientListRow,
+  type AccountsClientListSortDir,
+  type AccountsClientListSortKey,
 } from "@/lib/accounts-client-list";
 import { isRemovedFromEsCaseload } from "@wayfinder/supabase/client-archive";
 import Link from "next/link";
@@ -21,18 +24,64 @@ type Props = {
   showArchivedToggle?: boolean;
 };
 
+function SortableHeader(props: {
+  label: string;
+  sortKey: AccountsClientListSortKey;
+  activeKey: AccountsClientListSortKey;
+  activeDir: AccountsClientListSortDir;
+  onToggle: (key: AccountsClientListSortKey) => void;
+}) {
+  const active = props.activeKey === props.sortKey;
+  const ariaSort = active
+    ? props.activeDir === "asc"
+      ? "ascending"
+      : "descending"
+    : "none";
+  const indicator = active ? (props.activeDir === "asc" ? " ↑" : " ↓") : "";
+
+  return (
+    <th className="px-3 py-2 font-medium" aria-sort={ariaSort}>
+      <button
+        type="button"
+        onClick={() => props.onToggle(props.sortKey)}
+        className="inline-flex items-center gap-0.5 rounded text-left uppercase tracking-wide text-brand-black/55 hover:text-brand-black focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-green"
+      >
+        {props.label}
+        <span aria-hidden="true">{indicator}</span>
+      </button>
+    </th>
+  );
+}
+
 export function AccountsClientsReadonlyTable({
   rows,
   includeArchived = false,
   showArchivedToggle = true,
 }: Props) {
   const [query, setQuery] = useState("");
+  const [sortKey, setSortKey] = useState<AccountsClientListSortKey>("client");
+  const [sortDir, setSortDir] = useState<AccountsClientListSortDir>("asc");
+
   const filtered = useMemo(
     () => filterAccountsClientListRows(rows, query),
     [rows, query]
   );
+  const sorted = useMemo(
+    () => sortAccountsClientListRows(filtered, sortKey, sortDir),
+    [filtered, sortKey, sortDir]
+  );
   const { pageSize, setPageSize, page, setPage, totalPages, pageItems, totalCount } =
-    useClientListPagination(filtered);
+    useClientListPagination(sorted);
+
+  function toggleSort(nextKey: AccountsClientListSortKey) {
+    setPage(1);
+    if (sortKey === nextKey) {
+      setSortDir((d) => (d === "asc" ? "desc" : "asc"));
+      return;
+    }
+    setSortKey(nextKey);
+    setSortDir("asc");
+  }
 
   return (
     <div className="space-y-4">
@@ -68,11 +117,37 @@ export function AccountsClientsReadonlyTable({
         <table className="min-w-full text-left text-sm">
           <thead className="border-b border-neutral-200 bg-neutral-50 text-xs uppercase tracking-wide text-brand-black/55">
             <tr>
-              <th className="px-3 py-2 font-medium">Client</th>
+              <SortableHeader
+                label="Client"
+                sortKey="client"
+                activeKey={sortKey}
+                activeDir={sortDir}
+                onToggle={toggleSort}
+              />
               <th className="px-3 py-2 font-medium">Status</th>
               <th className="px-3 py-2 font-medium">Current Service</th>
               <th className="px-3 py-2 font-medium">Current Stage</th>
-              <th className="px-3 py-2 font-medium">Employment Specialist</th>
+              <SortableHeader
+                label="Employment Specialist"
+                sortKey="specialist"
+                activeKey={sortKey}
+                activeDir={sortDir}
+                onToggle={toggleSort}
+              />
+              <SortableHeader
+                label="Counselor"
+                sortKey="counselor"
+                activeKey={sortKey}
+                activeDir={sortDir}
+                onToggle={toggleSort}
+              />
+              <SortableHeader
+                label="District"
+                sortKey="district"
+                activeKey={sortKey}
+                activeDir={sortDir}
+                onToggle={toggleSort}
+              />
               <th className="px-3 py-2 font-medium">Supervisor</th>
             </tr>
           </thead>
@@ -108,6 +183,12 @@ export function AccountsClientsReadonlyTable({
                     {row.assignedEsName ?? "—"}
                   </td>
                   <td className="px-3 py-2 text-brand-black/85">
+                    {row.counselorName ?? "—"}
+                  </td>
+                  <td className="px-3 py-2 text-brand-black/85">
+                    {row.districtLabel ?? "—"}
+                  </td>
+                  <td className="px-3 py-2 text-brand-black/85">
                     {row.supervisorName ?? "—"}
                   </td>
                 </tr>
@@ -116,7 +197,7 @@ export function AccountsClientsReadonlyTable({
             {pageItems.length === 0 ? (
               <tr>
                 <td
-                  colSpan={6}
+                  colSpan={8}
                   className="px-3 py-8 text-center text-brand-black/55"
                 >
                   {query.trim()
