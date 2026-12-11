@@ -5,17 +5,123 @@ import {
   lastAssigneeInCalendarMonth,
   type AssignmentEventRow,
 } from "./es-client-assignment-events";
-import { KRA_ROSTER_ROLES } from "./kra-billable-compliance";
+import {
+  groupKraRosterSections,
+  kraRosterRoleTag,
+  KRA_ROSTER_ROLES,
+  type KraStaffComplianceRow,
+} from "./kra-billable-compliance";
+import { expectedBillableMinutesForClients } from "./kra-billable-expected";
+import { clientCountsTowardKraExpected } from "./kra-authorization-month-overlap";
 import { POSTGREST_DEFAULT_PAGE_SIZE } from "./postgrest-fetch-all";
 
 describe("KRA roster roles", () => {
-  it("includes supervisors and vocational directors alongside ES and transition specialists", () => {
+  it("includes supervisors and directors alongside ES and transition specialists", () => {
     assert.deepEqual([...KRA_ROSTER_ROLES].sort(), [
       "es",
       "supervisor",
+      "transition_director",
       "transition_specialist",
       "vocational_director",
     ]);
+  });
+});
+
+function stubStaffRow(
+  partial: Pick<KraStaffComplianceRow, "staffUserId" | "staffName" | "role">
+): KraStaffComplianceRow {
+  return {
+    ...partial,
+    inScopeClientCount: 0,
+    metCount: 0,
+    missedCount: 0,
+    complianceLabel: "0 / 0",
+    averageBillableHoursPerClient: "0.0",
+    expectedBillableMinutes: 0,
+    expectedBillableHours: "0.0",
+    clients: [],
+  };
+}
+
+describe("groupKraRosterSections", () => {
+  it("orders ES, then TS, then Directors & Supervisors with role tags", () => {
+    const sections = groupKraRosterSections([
+      stubStaffRow({ staffUserId: "sup", staffName: "Sam Sup", role: "supervisor" }),
+      stubStaffRow({ staffUserId: "es1", staffName: "Alex ES", role: "es" }),
+      stubStaffRow({
+        staffUserId: "td",
+        staffName: "Dana TD",
+        role: "transition_director",
+      }),
+      stubStaffRow({
+        staffUserId: "ts1",
+        staffName: "Taylor TS",
+        role: "transition_specialist",
+      }),
+      stubStaffRow({
+        staffUserId: "vd",
+        staffName: "Vic VD",
+        role: "vocational_director",
+      }),
+    ]);
+
+    assert.deepEqual(
+      sections.map((s) => s.title),
+      [
+        "Employment Specialists (ES)",
+        "Transition Specialists (TS)",
+        "Directors & Supervisors",
+      ]
+    );
+    assert.deepEqual(
+      sections[0]!.rows.map((r) => r.staffUserId),
+      ["es1"]
+    );
+    assert.deepEqual(
+      sections[1]!.rows.map((r) => r.staffUserId),
+      ["ts1"]
+    );
+    assert.deepEqual(
+      sections[2]!.rows.map((r) => r.staffUserId),
+      ["sup", "td", "vd"]
+    );
+    assert.equal(kraRosterRoleTag("vocational_director"), "Vocational Director");
+    assert.equal(kraRosterRoleTag("transition_director"), "Transition Director");
+    assert.equal(kraRosterRoleTag("supervisor"), "Supervisor");
+  });
+});
+
+describe("KRA expected hours authorization gate", () => {
+  it("excludes unauthorized clients from Expected while billed hours stay intact", () => {
+    const clients = [
+      {
+        clientId: "auth-ok",
+        thresholdHours: 10,
+        kraBillableMinutes: 600,
+        countsTowardExpected: clientCountsTowardKraExpected(
+          [{ startDate: "2026-11-01", endDate: null }],
+          "2026-11"
+        ),
+      },
+      {
+        clientId: "no-auth",
+        thresholdHours: 10,
+        kraBillableMinutes: 300,
+        countsTowardExpected: clientCountsTowardKraExpected([], "2026-11"),
+      },
+    ];
+
+    assert.equal(clients[0]!.countsTowardExpected, true);
+    assert.equal(clients[1]!.countsTowardExpected, false);
+
+    const expectedMinutes = expectedBillableMinutesForClients(
+      clients.filter((c) => c.countsTowardExpected)
+    );
+    assert.equal(expectedMinutes, 600);
+
+    // Payroll / billed pool is unchanged — both clients keep their billed minutes.
+    const billedMinutes = clients.reduce((s, c) => s + c.kraBillableMinutes, 0);
+    assert.equal(billedMinutes, 900);
   });
 });
 

@@ -180,13 +180,36 @@ async function upsertEsAssignment(
   esUserId: string,
   clientId: string
 ): Promise<string | null> {
+  const { data: beforeRow } = await admin
+    .from("es_client_assignments")
+    .select("es_user_id")
+    .eq("client_id", clientId)
+    .limit(1)
+    .maybeSingle();
+  const beforeEsId = (beforeRow?.es_user_id as string | undefined) ?? null;
+
   const { error } = await admin
     .from("es_client_assignments")
     .upsert(
       { es_user_id: esUserId, client_id: clientId },
       { onConflict: "es_user_id,client_id" }
     );
-  return error?.message ?? null;
+  if (error) return error.message ?? null;
+
+  const { recordEsClientAssignmentEvent } = await import("./es-client-assignment-events");
+  const { recordEsAssignmentChangedEvent } = await import("./es-assignment-audit");
+  await recordEsClientAssignmentEvent(admin, {
+    clientId,
+    esUserId,
+    source: "client_bulk_import",
+  });
+  await recordEsAssignmentChangedEvent(admin, {
+    clientId,
+    beforeEsUserId: beforeEsId,
+    afterEsUserId: esUserId,
+    source: "client_bulk_import",
+  });
+  return null;
 }
 
 export async function importRosterClientBatch(

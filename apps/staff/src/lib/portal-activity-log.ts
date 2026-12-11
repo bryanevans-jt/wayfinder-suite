@@ -2,7 +2,7 @@
 
 export type ActivityLogRow = {
   id: string;
-  kind: "contact" | "application" | "stage" | "meeting" | "change";
+  kind: "contact" | "application" | "stage" | "meeting" | "change" | "assignment";
   created_at: string;
   client_id: string;
   client_name: string | null;
@@ -82,7 +82,19 @@ export function activityLogDetailText(row: ActivityLogRow): string {
       return "Application record.";
     case "meeting":
       return "Meeting request.";
+    case "assignment":
+      return "Specialist assignment change.";
     default:
       return "";
   }
+}
+
+/** Format before → after specialist names for Audit Activity. */
+export function formatAssignmentChangeDetail(opts: {
+  roleLabel: string;
+  beforeName: string;
+  afterName: string;
+  actorName: string;
+}): string {
+  return `${opts.roleLabel}: ${opts.beforeName} → ${opts.afterName}\nChanged by: ${opts.actorName}`;
 }

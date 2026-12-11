@@ -26,6 +26,7 @@ import {
   loadDirectReferralAssignEnabled,
   resolveSupervisorUserIdForFieldSpecialist,
 } from "./referral-field-specialists";
+import { recordEsAssignmentChangedEvent } from "./es-assignment-audit";
 import { recordEsClientAssignmentEvent } from "./es-client-assignment-events";
 import {
   filterGaReferralServiceLabels,
@@ -2313,6 +2314,14 @@ export async function updateReferralClientInfo(
         }
       }
 
+      const { data: beforeRow } = await admin
+        .from("es_client_assignments")
+        .select("es_user_id")
+        .eq("client_id", opts.clientId)
+        .limit(1)
+        .maybeSingle();
+      const beforeEsId = (beforeRow?.es_user_id as string | undefined) ?? null;
+
       const { error: clearErr } = await admin
         .from("es_client_assignments")
         .delete()
@@ -2332,6 +2341,14 @@ export async function updateReferralClientInfo(
           source: "referral_intake",
         });
       }
+
+      await recordEsAssignmentChangedEvent(admin, {
+        clientId: opts.clientId,
+        beforeEsUserId: beforeEsId,
+        afterEsUserId: esUserId,
+        actorUserId: opts.actorUserId,
+        source: "referral_intake",
+      });
 
       await admin
         .from("client_message_threads")

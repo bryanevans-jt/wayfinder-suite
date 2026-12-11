@@ -1,4 +1,5 @@
 import type { createServiceRoleClient } from "@wayfinder/supabase/admin-server";
+import { recordEsAssignmentChangedEvent } from "@wayfinder/supabase/es-assignment-audit";
 import { recordEsClientAssignmentEvent } from "@wayfinder/supabase/es-client-assignment-events";
 import { getSupabaseUrl, resolveAuthUserIdByEmail } from "@wayfinder/supabase";
 import {
@@ -802,6 +803,14 @@ export async function assignClientCaseload(
   esUserId: string,
   options: { actorUserId?: string | null; source?: string } = {}
 ): Promise<void> {
+  const { data: beforeRow } = await admin
+    .from("es_client_assignments")
+    .select("es_user_id")
+    .eq("client_id", clientId)
+    .limit(1)
+    .maybeSingle();
+  const beforeEsId = (beforeRow?.es_user_id as string | undefined) ?? null;
+
   const { error: clearErr } = await admin
     .from("es_client_assignments")
     .delete()
@@ -817,6 +826,13 @@ export async function assignClientCaseload(
   await recordEsClientAssignmentEvent(admin, {
     clientId,
     esUserId,
+    actorUserId: options.actorUserId,
+    source: options.source ?? "assignClientCaseload",
+  });
+  await recordEsAssignmentChangedEvent(admin, {
+    clientId,
+    beforeEsUserId: beforeEsId,
+    afterEsUserId: esUserId,
     actorUserId: options.actorUserId,
     source: options.source ?? "assignClientCaseload",
   });
@@ -939,6 +955,13 @@ export async function releaseStaffCaseloadAssignments(
       .eq("client_id", clientId)
       .eq("current_es_user_id", userId);
     if (threadErr) throw new Error(threadErr.message);
+
+    await recordEsAssignmentChangedEvent(admin, {
+      clientId,
+      beforeEsUserId: currentAssignee ?? userId,
+      afterEsUserId: null,
+      source: "releaseStaffCaseload",
+    });
 
     result.leftUnassigned += 1;
   }

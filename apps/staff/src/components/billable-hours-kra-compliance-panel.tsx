@@ -4,6 +4,10 @@ import type {
   KraBillableComplianceRollup,
   KraStaffComplianceRow,
 } from "@wayfinder/supabase/kra-billable-compliance";
+import {
+  groupKraRosterSections,
+  kraRosterRoleTag,
+} from "@wayfinder/supabase/kra-billable-compliance";
 import { formatBillableHours } from "@wayfinder/supabase/client-billable";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
@@ -59,14 +63,15 @@ export function BillableHoursKraCompliancePanel({
     void load(monthKey);
   }, [monthKey, load]);
 
-  const sortedRows = useMemo(() => {
+  const rosterSections = useMemo(() => {
     if (!payload?.rows) return [];
-    return [...payload.rows].sort((a, b) => {
+    const sorted = [...payload.rows].sort((a, b) => {
       const aRate = a.inScopeClientCount ? a.metCount / a.inScopeClientCount : 1;
       const bRate = b.inScopeClientCount ? b.metCount / b.inScopeClientCount : 1;
       if (aRate !== bRate) return aRate - bRate;
       return a.staffName.localeCompare(b.staffName);
     });
+    return groupKraRosterSections(sorted).filter((section) => section.rows.length > 0);
   }, [payload]);
 
   async function closeMonth() {
@@ -185,37 +190,44 @@ export function BillableHoursKraCompliancePanel({
       {error ? <p className="mt-4 text-sm text-red-700">{error}</p> : null}
       {loading ? (
         <p className="mt-4 text-sm text-brand-black/60">Loading…</p>
-      ) : sortedRows.length === 0 ? (
+      ) : rosterSections.length === 0 ? (
         <p className="mt-4 text-sm text-brand-black/60">
           No field staff or in-scope clients for this month.
         </p>
       ) : (
-        <div className="mt-4 overflow-x-auto">
-          <table className="min-w-full text-left text-sm">
-            <thead>
-              <tr className="border-b border-neutral-200 text-brand-black/60">
-                <th className="py-2 pr-4 font-medium">Team member</th>
-                <th className="py-2 pr-4 font-medium">Expectations met</th>
-                <th className="py-2 pr-4 font-medium">Expected hrs</th>
-                <th className="py-2 pr-4 font-medium">Avg hrs / client</th>
-                <th className="py-2 font-medium">In-scope clients</th>
-              </tr>
-            </thead>
-            <tbody>
-              {sortedRows.map((row) => (
-                <StaffRow
-                  key={row.staffUserId}
-                  row={row}
-                  expanded={expandedStaffId === row.staffUserId}
-                  onToggle={() =>
-                    setExpandedStaffId((id) =>
-                      id === row.staffUserId ? null : row.staffUserId
-                    )
-                  }
-                />
-              ))}
-            </tbody>
-          </table>
+        <div className="mt-4 space-y-8">
+          {rosterSections.map((section) => (
+            <div key={section.id}>
+              <h3 className="mb-2 text-sm font-semibold text-brand-black">{section.title}</h3>
+              <div className="overflow-x-auto">
+                <table className="min-w-full text-left text-sm">
+                  <thead>
+                    <tr className="border-b border-neutral-200 text-brand-black/60">
+                      <th className="py-2 pr-4 font-medium">Team member</th>
+                      <th className="py-2 pr-4 font-medium">Expectations met</th>
+                      <th className="py-2 pr-4 font-medium">Expected hrs</th>
+                      <th className="py-2 pr-4 font-medium">Avg hrs / client</th>
+                      <th className="py-2 font-medium">In-scope clients</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {section.rows.map((row) => (
+                      <StaffRow
+                        key={row.staffUserId}
+                        row={row}
+                        expanded={expandedStaffId === row.staffUserId}
+                        onToggle={() =>
+                          setExpandedStaffId((id) =>
+                            id === row.staffUserId ? null : row.staffUserId
+                          )
+                        }
+                      />
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          ))}
         </div>
       )}
     </>
@@ -243,14 +255,7 @@ function StaffRow({
     row.inScopeClientCount > 0
       ? Math.round((row.metCount / row.inScopeClientCount) * 100)
       : null;
-  const roleLabel =
-    row.role === "supervisor"
-      ? "Supervisor"
-      : row.role === "transition_specialist"
-        ? "TS"
-        : row.role === "es"
-          ? "ES"
-          : null;
+  const roleLabel = kraRosterRoleTag(row.role);
   return (
     <>
       <tr className="border-b border-neutral-100">
@@ -287,18 +292,34 @@ function StaffRow({
               <p className="text-sm text-brand-black/60">No in-scope clients this month.</p>
             ) : (
               <ul className="space-y-2 text-sm">
-                {row.clients.map((c) => (
+                {row.clients.map((c) => {
+                  const excluded = c.countsTowardExpected === false;
+                  return (
                   <li
                     key={c.clientId}
                     className={`rounded-lg border px-3 py-2 ${
-                      c.met ? "border-green-200 bg-green-50/50" : "border-amber-200 bg-amber-50/40"
+                      excluded
+                        ? "border-neutral-200 bg-neutral-50/80"
+                        : c.met
+                          ? "border-green-200 bg-green-50/50"
+                          : "border-amber-200 bg-amber-50/40"
                     }`}
                   >
                     <div className="flex flex-wrap items-baseline justify-between gap-2">
-                      <span className="font-medium text-brand-black">{c.clientName}</span>
+                      <span className="font-medium text-brand-black">
+                        {c.clientName}
+                        {excluded ? (
+                          <span className="ml-2 text-xs font-semibold text-brand-black/55">
+                            No authorization
+                          </span>
+                        ) : null}
+                      </span>
                       <span className="tabular-nums">
-                        {c.kraBillableHours} / {c.thresholdHours.toFixed(1)} hr
-                        {c.met ? " · met" : " · below"}
+                        {excluded
+                          ? `${c.kraBillableHours} hr billed · not in Expected`
+                          : `${c.kraBillableHours} / ${c.thresholdHours.toFixed(1)} hr${
+                              c.met ? " · met" : " · below"
+                            }`}
                       </span>
                     </div>
                     <p className="mt-1 text-xs text-brand-black/65">
@@ -310,7 +331,8 @@ function StaffRow({
                         : ""}
                     </p>
                   </li>
-                ))}
+                  );
+                })}
               </ul>
             )}
           </td>

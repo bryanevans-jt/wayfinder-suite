@@ -16,6 +16,8 @@ import {
   caseloadAssigneeMutationGates,
   isCaseloadAssigneeRole,
 } from "@/lib/caseload-assignee";
+import { recordEsAssignmentChangedEvent } from "@wayfinder/supabase/es-assignment-audit";
+import { recordEsClientAssignmentEvent } from "@wayfinder/supabase/es-client-assignment-events";
 import {
   isAdminTierRole,
   isDirectorRole,
@@ -261,6 +263,8 @@ export async function POST(request: NextRequest) {
         );
       }
 
+      const beforeEsId = currentAssignees[0] ?? null;
+
       const { error: clearErr } = await admin
         .from("es_client_assignments")
         .delete()
@@ -273,6 +277,19 @@ export async function POST(request: NextRequest) {
         .select("id")
         .single();
       if (error) throw new Error(error.message);
+      await recordEsClientAssignmentEvent(admin, {
+        clientId: body.client_id,
+        esUserId: body.es_user_id,
+        actorUserId: user.id,
+        source: "portal_assignments",
+      });
+      await recordEsAssignmentChangedEvent(admin, {
+        clientId: body.client_id,
+        beforeEsUserId: beforeEsId,
+        afterEsUserId: body.es_user_id,
+        actorUserId: user.id,
+        source: "portal_assignments",
+      });
       const { healReferralPipelineMarkersForClient } = await import(
         "@wayfinder/supabase/referral-intake"
       );
@@ -328,8 +345,26 @@ export async function DELETE(request: NextRequest) {
         return denied;
       }
 
+      const beforeEsId = (link.es_user_id as string) ?? null;
+      const clientId = link.client_id as string;
+
       const { error } = await admin.from("es_client_assignments").delete().eq("id", id);
       if (error) throw new Error(error.message);
+
+      const { data: remaining } = await admin
+        .from("es_client_assignments")
+        .select("es_user_id")
+        .eq("client_id", clientId)
+        .limit(1);
+      const afterEsId = (remaining?.[0]?.es_user_id as string | undefined) ?? null;
+
+      await recordEsAssignmentChangedEvent(admin, {
+        clientId,
+        beforeEsUserId: beforeEsId,
+        afterEsUserId: afterEsId,
+        actorUserId: user.id,
+        source: "portal_assignments",
+      });
       return Response.json({ ok: true });
     }
 

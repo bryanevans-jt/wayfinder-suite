@@ -7,6 +7,7 @@ import {
   loadClientIdByContactEmail,
 } from "./client-name-dedupe";
 import { resolveAuthUserIdByEmail } from "./link-client-auth";
+import { recordEsAssignmentChangedEvent } from "./es-assignment-audit";
 import { recordEsClientAssignmentEvent } from "./es-client-assignment-events";
 
 export type CreateClientParams = {
@@ -89,13 +90,13 @@ export async function createClientAccount(
   const existingByNameId = findClientIdByName(existingByName, name);
   if (existingByNameId) {
     if (params.esUserId?.trim()) {
-      const { error: assignErr } = await admin.from("es_client_assignments").upsert(
-        { es_user_id: params.esUserId.trim(), client_id: existingByNameId },
-        { onConflict: "es_user_id,client_id" }
-      );
-      if (assignErr) {
-        return { error: assignErr.message ?? "Could not assign client to ES" };
-      }
+      const assignErr = await assignEsOnCreate(admin, {
+        clientId: existingByNameId,
+        esUserId: params.esUserId.trim(),
+        source: "client_create",
+        replaceExisting: false,
+      });
+      if (assignErr) return { error: assignErr };
     }
     return { clientId: existingByNameId };
   }
@@ -104,13 +105,13 @@ export async function createClientAccount(
     const existingEmailId = await loadClientIdByContactEmail(admin, email);
     if (existingEmailId) {
       if (params.esUserId?.trim()) {
-        const { error: assignErr } = await admin.from("es_client_assignments").upsert(
-          { es_user_id: params.esUserId.trim(), client_id: existingEmailId },
-          { onConflict: "es_user_id,client_id" }
-        );
-        if (assignErr) {
-          return { error: assignErr.message ?? "Could not assign client to ES" };
-        }
+        const assignErr = await assignEsOnCreate(admin, {
+          clientId: existingEmailId,
+          esUserId: params.esUserId.trim(),
+          source: "client_create",
+          replaceExisting: false,
+        });
+        if (assignErr) return { error: assignErr };
       }
       return { clientId: existingEmailId };
     }
@@ -130,21 +131,16 @@ export async function createClientAccount(
     }
 
     if (params.esUserId?.trim()) {
-      const esId = params.esUserId.trim();
-      const { error: assignErr } = await admin.from("es_client_assignments").insert({
-        es_user_id: esId,
-        client_id: clientResult.id,
+      const assignErr = await assignEsOnCreate(admin, {
+        clientId: clientResult.id,
+        esUserId: params.esUserId.trim(),
+        source: "client_create",
+        replaceExisting: true,
       });
-
       if (assignErr) {
         await admin.from("clients").delete().eq("id", clientResult.id);
-        return { error: assignErr.message ?? "Could not assign client to ES" };
+        return { error: assignErr };
       }
-      await recordEsClientAssignmentEvent(admin, {
-        clientId: clientResult.id,
-        esUserId: esId,
-        source: "client_create",
-      });
     }
 
     return { clientId: clientResult.id };
@@ -175,27 +171,78 @@ export async function createClientAccount(
   }
 
   if (params.esUserId?.trim()) {
-    const esId = params.esUserId.trim();
-    const { error: assignErr } = await admin.from("es_client_assignments").insert({
-      es_user_id: esId,
-      client_id: clientResult.id,
+    const assignErr = await assignEsOnCreate(admin, {
+      clientId: clientResult.id,
+      esUserId: params.esUserId.trim(),
+      source: "client_create",
+      replaceExisting: true,
     });
-
     if (assignErr) {
       await admin.from("clients").delete().eq("id", clientResult.id);
       if (authResult.created) {
         await admin.auth.admin.deleteUser(newUserId);
       }
-      return { error: assignErr.message ?? "Could not assign client to ES" };
+      return { error: assignErr };
     }
-    await recordEsClientAssignmentEvent(admin, {
-      clientId: clientResult.id,
-      esUserId: esId,
-      source: "client_create",
-    });
   }
 
   return { clientId: clientResult.id };
+}
+
+/** Assign ES on create/import and write Audit Activity + KRA history. */
+async function assignEsOnCreate(
+  admin: SupabaseClient,
+  opts: {
+    clientId: string;
+    esUserId: string;
+    source: "client_create" | "client_bulk_import";
+    /** When true, clear other assignees first (new client). When false, upsert link only. */
+    replaceExisting: boolean;
+  }
+): Promise<string | null> {
+  const esId = opts.esUserId.trim();
+  if (!esId) return null;
+
+  const { data: beforeRow } = await admin
+    .from("es_client_assignments")
+    .select("es_user_id")
+    .eq("client_id", opts.clientId)
+    .limit(1)
+    .maybeSingle();
+  const beforeEsId = (beforeRow?.es_user_id as string | undefined) ?? null;
+
+  if (opts.replaceExisting) {
+    const { error: clearErr } = await admin
+      .from("es_client_assignments")
+      .delete()
+      .eq("client_id", opts.clientId);
+    if (clearErr) return clearErr.message ?? "Could not assign client to ES";
+
+    const { error: assignErr } = await admin.from("es_client_assignments").insert({
+      es_user_id: esId,
+      client_id: opts.clientId,
+    });
+    if (assignErr) return assignErr.message ?? "Could not assign client to ES";
+  } else {
+    const { error: assignErr } = await admin.from("es_client_assignments").upsert(
+      { es_user_id: esId, client_id: opts.clientId },
+      { onConflict: "es_user_id,client_id" }
+    );
+    if (assignErr) return assignErr.message ?? "Could not assign client to ES";
+  }
+
+  await recordEsClientAssignmentEvent(admin, {
+    clientId: opts.clientId,
+    esUserId: esId,
+    source: opts.source,
+  });
+  await recordEsAssignmentChangedEvent(admin, {
+    clientId: opts.clientId,
+    beforeEsUserId: beforeEsId,
+    afterEsUserId: esId,
+    source: opts.source,
+  });
+  return null;
 }
 
 async function provisionClientAuthUser(

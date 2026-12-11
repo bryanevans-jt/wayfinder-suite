@@ -1,6 +1,11 @@
 import { assertPortalMutation, assertPortalSession, jsonPortalError } from "@/lib/portal-auth";
 import { recordContactLogEvent } from "@/lib/contact-log-events";
-import { activityLogsToCsv, loadActivityLogs, loadContactLogChangeRows } from "@/lib/portal-data";
+import {
+  activityLogsToCsv,
+  loadActivityLogs,
+  loadAssignmentChangeRows,
+  loadContactLogChangeRows,
+} from "@/lib/portal-data";
 import {
   clientInSupervisorScope,
   loadSupervisorScope,
@@ -63,7 +68,7 @@ export async function GET(request: NextRequest) {
       limit: Number(sp.get("limit") ?? "500"),
     };
 
-    const [rows, changeRows] = await Promise.all([
+    const [rows, changeRows, assignmentRows] = await Promise.all([
       loadActivityLogs(admin, logFilters, scope),
       loadContactLogChangeRows(
         admin,
@@ -71,9 +76,10 @@ export async function GET(request: NextRequest) {
         scope,
         logFilters.limit
       ),
+      loadAssignmentChangeRows(admin, logFilters, scope, logFilters.limit),
     ]);
 
-    const merged = [...rows, ...changeRows].sort((a, b) =>
+    const merged = [...rows, ...changeRows, ...assignmentRows].sort((a, b) =>
       b.created_at.localeCompare(a.created_at)
     );
 

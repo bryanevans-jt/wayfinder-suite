@@ -34,8 +34,13 @@ import { loadStaffNameById } from "@/lib/staff-names";
 import { loadSupervisorScope } from "@/lib/supervisor-client-scope";
 import {
   buildContactLogChangeDetail,
+  formatAssignmentChangeDetail,
   type ActivityLogRow,
 } from "@/lib/portal-activity-log";
+import {
+  ES_ASSIGNMENT_CHANGED_EVENT_TYPE,
+  mergeAssignmentAuditEvents,
+} from "@wayfinder/supabase/es-assignment-audit";
 
 export type { ActivityLogRow } from "@/lib/portal-activity-log";
 
@@ -1573,6 +1578,214 @@ export async function loadContactLogChangeRows(
   }
 
   return rows;
+}
+
+function assignmentRoleLabel(role: string | null | undefined): string {
+  const r = (role ?? "").trim().toLowerCase();
+  if (r === "transition_specialist") return "TS";
+  if (r === "es") return "ES";
+  if (r === "supervisor") return "Supervisor";
+  if (r === "vocational_director") return "Vocational Director";
+  if (r === "transition_director") return "Transition Director";
+  return "Specialist";
+}
+
+/**
+ * Specialist assignment changes for Audit Activity.
+ * Merges `client_intake_events` (es_assignment_changed) with historical
+ * `es_client_assignment_events`, deduped when both record the same change.
+ */
+export async function loadAssignmentChangeRows(
+  admin: ReturnType<typeof createServiceRoleClient>,
+  filters: ActivityLogQueryFilters,
+  scope: { officeIds?: string[]; esUserIds?: string[] } | undefined,
+  limit = 500
+): Promise<ActivityLogRow[]> {
+  const [{ data: intakeEvents, error: intakeErr }, { data: kraEvents, error: kraErr }] =
+    await Promise.all([
+      admin
+        .from("client_intake_events")
+        .select("id, client_id, actor_user_id, from_value, to_value, metadata, created_at")
+        .eq("event_type", ES_ASSIGNMENT_CHANGED_EVENT_TYPE)
+        .order("created_at", { ascending: false })
+        .limit(limit),
+      admin
+        .from("es_client_assignment_events")
+        .select("id, client_id, es_user_id, actor_user_id, source, effective_at, created_at")
+        .order("effective_at", { ascending: false })
+        .limit(limit),
+    ]);
+
+  if (intakeErr && !/client_intake_events|does not exist|schema cache/i.test(intakeErr.message)) {
+    throw new Error(intakeErr.message);
+  }
+  if (kraErr && !/es_client_assignment_events|does not exist|schema cache/i.test(kraErr.message)) {
+    throw new Error(kraErr.message);
+  }
+
+  type RawAssignment = {
+    id: string;
+    clientId: string;
+    actorUserId: string | null;
+    beforeId: string | null;
+    afterId: string | null;
+    createdAt: string;
+    prefer: boolean;
+  };
+
+  const raw: RawAssignment[] = [];
+  for (const ev of intakeEvents ?? []) {
+    raw.push({
+      id: `intake-${ev.id as string}`,
+      clientId: ev.client_id as string,
+      actorUserId: (ev.actor_user_id as string | null) ?? null,
+      beforeId: ((ev.from_value as string | null) ?? "").trim() || null,
+      afterId: ((ev.to_value as string | null) ?? "").trim() || null,
+      createdAt: ev.created_at as string,
+      prefer: true,
+    });
+  }
+  for (const ev of kraEvents ?? []) {
+    const createdAt =
+      ((ev.effective_at as string | null) ?? (ev.created_at as string | null) ?? "").trim() ||
+      new Date(0).toISOString();
+    raw.push({
+      id: `kra-${ev.id as string}`,
+      clientId: ev.client_id as string,
+      actorUserId: (ev.actor_user_id as string | null) ?? null,
+      beforeId: null,
+      afterId: ((ev.es_user_id as string | null) ?? "").trim() || null,
+      createdAt,
+      prefer: false,
+    });
+  }
+
+  if (raw.length === 0) return [];
+
+  const mergedKeys = mergeAssignmentAuditEvents(
+    raw.map((r) => ({
+      id: r.id,
+      clientId: r.clientId,
+      afterEsUserId: r.afterId,
+      createdAtIso: r.createdAt,
+      prefer: r.prefer,
+    }))
+  );
+  const byId = new Map(raw.map((r) => [r.id, r]));
+  const deduped = mergedKeys
+    .map((m) => byId.get(m.id))
+    .filter((r): r is RawAssignment => Boolean(r));
+
+  const clientIds = [...new Set(deduped.map((r) => r.clientId))];
+  const specialistIds = [
+    ...new Set(
+      deduped
+        .flatMap((r) => [r.beforeId, r.afterId, r.actorUserId])
+        .filter((id): id is string => typeof id === "string" && id.length > 0)
+    ),
+  ];
+
+  const [{ data: clients }, nameById, { data: specialistProfiles }] = await Promise.all([
+    admin.from("clients").select("id, contact_email, office_id, full_name").in("id", clientIds),
+    loadStaffNameById(admin, specialistIds, "Staff"),
+    specialistIds.length > 0
+      ? admin.from("profiles").select("id, role").in("id", specialistIds)
+      : Promise.resolve({ data: [] as { id: string; role: string | null }[] }),
+  ]);
+
+  const roleById = new Map(
+    (specialistProfiles ?? []).map((p) => [p.id as string, (p.role as string | null) ?? null])
+  );
+
+  const clientById = new Map(
+    (clients ?? []).map((c) => [
+      c.id as string,
+      {
+        email: c.contact_email as string | null,
+        office_id: c.office_id as string | null,
+        name: clientDisplayName({
+          full_name: (c as { full_name?: string | null }).full_name ?? null,
+          contact_email: c.contact_email as string | null,
+          id: c.id as string,
+        }),
+      },
+    ])
+  );
+
+  const { data: esLinks } = await admin
+    .from("es_client_assignments")
+    .select("client_id, es_user_id")
+    .in("client_id", clientIds);
+
+  const esByClient = new Map<string, string[]>();
+  for (const link of esLinks ?? []) {
+    const cid = link.client_id as string;
+    const list = esByClient.get(cid) ?? [];
+    list.push(link.es_user_id as string);
+    esByClient.set(cid, list);
+  }
+
+  function inSupervisorScope(clientId: string, officeId: string | null, esIds: string[]): boolean {
+    if (!scope?.officeIds?.length) return true;
+    const officeOk = officeId != null && scope.officeIds.includes(officeId);
+    const esOk = esIds.some((id) => scope.esUserIds?.includes(id));
+    return officeOk || esOk;
+  }
+
+  const rows: ActivityLogRow[] = [];
+  for (const event of deduped) {
+    const client = clientById.get(event.clientId);
+    const currentEsIds = esByClient.get(event.clientId) ?? [];
+    const involvedEsIds = [
+      ...new Set(
+        [event.beforeId, event.afterId, ...currentEsIds].filter(
+          (id): id is string => typeof id === "string" && id.length > 0
+        )
+      ),
+    ];
+    if (!matchesClientOfficeFilters(filters, event.clientId, client?.office_id ?? null)) continue;
+    if (filters.esUserId) {
+      const touched =
+        event.beforeId === filters.esUserId ||
+        event.afterId === filters.esUserId ||
+        event.actorUserId === filters.esUserId;
+      if (!touched) continue;
+    }
+    if (!inSupervisorScope(event.clientId, client?.office_id ?? null, involvedEsIds)) continue;
+
+    const roleId = event.afterId ?? event.beforeId;
+    const roleLabel = assignmentRoleLabel(roleId ? roleById.get(roleId) : null);
+    const beforeName = event.beforeId
+      ? (nameById.get(event.beforeId) ?? "Unknown specialist")
+      : "Unassigned";
+    const afterName = event.afterId
+      ? (nameById.get(event.afterId) ?? "Unknown specialist")
+      : "Unassigned";
+    const actorName = event.actorUserId
+      ? (nameById.get(event.actorUserId) ?? "Staff")
+      : "System";
+
+    rows.push({
+      id: event.id,
+      kind: "assignment",
+      created_at: event.createdAt,
+      client_id: event.clientId,
+      client_name: client?.name ?? null,
+      client_email: client?.email ?? null,
+      es_user_ids: involvedEsIds,
+      office_id: client?.office_id ?? null,
+      summary: `${roleLabel} assignment · ${actorName}`,
+      detail: formatAssignmentChangeDetail({
+        roleLabel,
+        beforeName,
+        afterName,
+        actorName,
+      }),
+    });
+  }
+
+  rows.sort((a, b) => b.created_at.localeCompare(a.created_at));
+  return rows.slice(0, limit);
 }
 
 export function activityLogsToCsv(rows: ActivityLogRow[]): string {

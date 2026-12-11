@@ -5,6 +5,7 @@ import {
   isCaseloadAssigneeRole,
   type CaseloadAssigneeRole,
 } from "./caseload-assignee";
+import { recordEsAssignmentChangedEvent } from "./es-assignment-audit";
 import { recordEsClientAssignmentEvent } from "./es-client-assignment-events";
 
 export type FieldSpecialistOptionGroup = "office_es" | "office_ts" | "other";
@@ -192,6 +193,14 @@ export async function assignReferralFieldSpecialist(
     .maybeSingle();
   if (!client) return { error: "Client not found" };
 
+  const { data: beforeRow } = await admin
+    .from("es_client_assignments")
+    .select("es_user_id")
+    .eq("client_id", opts.clientId)
+    .limit(1)
+    .maybeSingle();
+  const beforeEsId = (beforeRow?.es_user_id as string | undefined) ?? null;
+
   const { error: clearErr } = await admin
     .from("es_client_assignments")
     .delete()
@@ -207,6 +216,13 @@ export async function assignReferralFieldSpecialist(
   await recordEsClientAssignmentEvent(admin, {
     clientId: opts.clientId,
     esUserId: specialistId,
+    actorUserId: opts.actorUserId,
+    source: "referral_field_specialist",
+  });
+  await recordEsAssignmentChangedEvent(admin, {
+    clientId: opts.clientId,
+    beforeEsUserId: beforeEsId,
+    afterEsUserId: specialistId,
     actorUserId: opts.actorUserId,
     source: "referral_field_specialist",
   });

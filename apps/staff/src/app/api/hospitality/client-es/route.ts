@@ -1,4 +1,5 @@
 import { createServiceRoleClient } from "@wayfinder/supabase/admin-server";
+import { recordEsAssignmentChangedEvent } from "@wayfinder/supabase/es-assignment-audit";
 import { recordEsClientAssignmentEvent } from "@wayfinder/supabase/es-client-assignment-events";
 import { getAppSession, assertNotPreviewMutation } from "@wayfinder/supabase/preview-server";
 import { isCaseloadAssigneeRole } from "@wayfinder/supabase/caseload-assignee";
@@ -134,9 +135,18 @@ export async function PATCH(request: Request) {
     await recordEsClientAssignmentEvent(admin, {
       clientId,
       esUserId,
+      actorUserId: session.effectiveUserId,
       source: "hospitality_client_es",
     });
   }
+
+  await recordEsAssignmentChangedEvent(admin, {
+    clientId,
+    beforeEsUserId: currentEsId,
+    afterEsUserId: esUserId ?? null,
+    actorUserId: session.effectiveUserId,
+    source: "hospitality_client_es",
+  });
 
   // Keep message routing in sync when a thread already exists.
   await admin

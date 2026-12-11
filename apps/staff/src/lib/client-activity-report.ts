@@ -27,6 +27,10 @@ function kindLabel(kind: ActivityLogRow["kind"]): string {
       return "Stage update";
     case "meeting":
       return "Meeting";
+    case "change":
+      return "Change";
+    case "assignment":
+      return "Assignment";
     default:
       return "Activity";
   }

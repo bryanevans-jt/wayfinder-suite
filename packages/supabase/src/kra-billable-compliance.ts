@@ -10,6 +10,7 @@ import {
   calendarMonthBoundsFromKey,
   type AssignmentEventRow,
 } from "./es-client-assignment-events";
+import { clientCountsTowardKraExpected } from "./kra-authorization-month-overlap";
 import {
   expectedBillableMinutesForClients,
   formatExpectedBillableHours,
@@ -34,7 +35,10 @@ export const KRA_ROSTER_ROLES = [
   "transition_specialist",
   "supervisor",
   "vocational_director",
+  "transition_director",
 ] as const;
+
+export type KraRosterSectionId = "es" | "ts" | "directors_supervisors";
 
 export type KraClientComplianceRow = {
   clientId: string;
@@ -48,6 +52,8 @@ export type KraClientComplianceRow = {
   gvraAllowanceMinutes: number;
   met: boolean;
   lastAssigneeInMonthUserId: string | null;
+  /** False when auth covers under 50% of month days — listed but not counted in Expected. */
+  countsTowardExpected: boolean;
 };
 
 export type KraStaffComplianceRow = {
@@ -132,8 +138,59 @@ export async function loadKraBillableMonthSnapshot(
       expectedBillableMinutes: r.expectedBillableMinutes ?? 0,
       expectedBillableHours:
         r.expectedBillableHours ?? formatExpectedBillableHours(r.expectedBillableMinutes ?? 0),
+      clients: (r.clients ?? []).map((c) => ({
+        ...c,
+        countsTowardExpected: c.countsTowardExpected ?? true,
+      })),
     })),
   };
+}
+
+/** Group KRA roster rows into ES → TS → Directors & Supervisors (exact UI order). */
+export function groupKraRosterSections(
+  rows: KraStaffComplianceRow[]
+): Array<{ id: KraRosterSectionId; title: string; rows: KraStaffComplianceRow[] }> {
+  const es: KraStaffComplianceRow[] = [];
+  const ts: KraStaffComplianceRow[] = [];
+  const directorsSupervisors: KraStaffComplianceRow[] = [];
+
+  for (const row of rows) {
+    const role = (row.role ?? "").trim().toLowerCase();
+    if (role === "es") {
+      es.push(row);
+    } else if (role === "transition_specialist") {
+      ts.push(row);
+    } else if (
+      role === "supervisor" ||
+      role === "vocational_director" ||
+      role === "transition_director"
+    ) {
+      directorsSupervisors.push(row);
+    } else {
+      // Unknown roles stay with field specialists so they are not dropped.
+      es.push(row);
+    }
+  }
+
+  return [
+    { id: "es", title: "Employment Specialists (ES)", rows: es },
+    { id: "ts", title: "Transition Specialists (TS)", rows: ts },
+    {
+      id: "directors_supervisors",
+      title: "Directors & Supervisors",
+      rows: directorsSupervisors,
+    },
+  ];
+}
+
+export function kraRosterRoleTag(role: string | null | undefined): string | null {
+  const r = (role ?? "").trim().toLowerCase();
+  if (r === "es") return "ES";
+  if (r === "transition_specialist") return "TS";
+  if (r === "supervisor") return "Supervisor";
+  if (r === "vocational_director") return "Vocational Director";
+  if (r === "transition_director") return "Transition Director";
+  return null;
 }
 
 export async function saveKraBillableMonthSnapshot(
@@ -287,9 +344,9 @@ export async function loadKraBillableComplianceRollup(
 
   const eligibleIds = eligibleClients.map((c) => c.id as string);
 
-  const timeRows =
+  const [timeRows, authRows] = await Promise.all([
     eligibleIds.length > 0
-      ? await fetchAllPostgrestRowsByIn<TimeRow>(
+      ? fetchAllPostgrestRowsByIn<TimeRow>(
           admin,
           "es_time_entries",
           "es_user_id, client_id, duration_minutes, flags, service_activity_types ( code, counts_toward_client_billable )",
@@ -304,7 +361,36 @@ export async function loadKraBillableComplianceRollup(
                 .neq("status", "rejected"),
           }
         )
-      : [];
+      : Promise.resolve([] as TimeRow[]),
+    eligibleIds.length > 0
+      ? fetchAllPostgrestRowsByIn<{
+          client_id: string;
+          start_date: string;
+          end_date: string | null;
+        }>(
+          admin,
+          "client_authorizations",
+          "client_id, start_date, end_date",
+          "client_id",
+          eligibleIds,
+          { order: { column: "id", ascending: true } }
+        ).catch(() => [] as { client_id: string; start_date: string; end_date: string | null }[])
+      : Promise.resolve([] as { client_id: string; start_date: string; end_date: string | null }[]),
+  ]);
+
+  const authPeriodsByClient = new Map<
+    string,
+    Array<{ startDate: string | null; endDate: string | null }>
+  >();
+  for (const row of authRows) {
+    const cid = row.client_id as string;
+    const list = authPeriodsByClient.get(cid) ?? [];
+    list.push({
+      startDate: (row.start_date as string | null) ?? null,
+      endDate: (row.end_date as string | null) ?? null,
+    });
+    authPeriodsByClient.set(cid, list);
+  }
 
   const clientMonthMinutes = new Map<string, number>();
   const loggedByStaffClient = new Map<string, number>();
@@ -339,6 +425,10 @@ export async function loadKraBillableComplianceRollup(
       clientId;
     const lastAssignee = lastAssigneeByClient.get(clientId) ?? null;
     const assignees = assigneesByClient.get(clientId) ?? [];
+    const countsTowardExpected = clientCountsTowardKraExpected(
+      authPeriodsByClient.get(clientId) ?? [],
+      monthKey
+    );
 
     for (const staffId of assignees) {
       if (!staffIdSet.has(staffId)) continue;
@@ -358,8 +448,9 @@ export async function loadKraBillableComplianceRollup(
         loggedBySelfMinutes: selfMinutes,
         loggedByOthersMinutes: othersMinutes,
         gvraAllowanceMinutes: gvraByClient.get(clientId) ?? 0,
-        met: kraMinutes >= thresholdMinutes,
+        met: countsTowardExpected && kraMinutes >= thresholdMinutes,
         lastAssigneeInMonthUserId: lastAssignee,
+        countsTowardExpected,
       };
       const list = staffClients.get(staffId) ?? [];
       list.push(row);
@@ -367,10 +458,14 @@ export async function loadKraBillableComplianceRollup(
     }
   }
 
-  // Supervisors only appear when they have in-scope clients this month; ES/TS always listed.
+  // ES/TS always listed; supervisors & directors only when they have in-scope clients.
   const displayStaffIds = liveStaffIds.filter((id) => {
-    const role = staffMeta.get(id)?.role;
-    if (role === "supervisor") {
+    const role = (staffMeta.get(id)?.role ?? "").trim().toLowerCase();
+    if (
+      role === "supervisor" ||
+      role === "vocational_director" ||
+      role === "transition_director"
+    ) {
       return (staffClients.get(id) ?? []).length > 0;
     }
     return true;
@@ -378,12 +473,13 @@ export async function loadKraBillableComplianceRollup(
 
   const rows: KraStaffComplianceRow[] = displayStaffIds.map((staffUserId) => {
     const clients = staffClients.get(staffUserId) ?? [];
-    const metCount = clients.filter((c) => c.met).length;
-    const inScopeClientCount = clients.length;
+    const expectedClients = clients.filter((c) => c.countsTowardExpected);
+    const metCount = expectedClients.filter((c) => c.met).length;
+    const inScopeClientCount = expectedClients.length;
     const missedCount = inScopeClientCount - metCount;
-    const totalKraMinutes = clients.reduce((s, c) => s + c.kraBillableMinutes, 0);
+    const totalKraMinutes = expectedClients.reduce((s, c) => s + c.kraBillableMinutes, 0);
     const avgMinutes = inScopeClientCount > 0 ? totalKraMinutes / inScopeClientCount : 0;
-    const expectedBillableMinutes = expectedBillableMinutesForClients(clients);
+    const expectedBillableMinutes = expectedBillableMinutesForClients(expectedClients);
     return {
       staffUserId,
       staffName: nameByStaffId.get(staffUserId) ?? "Team member",
