@@ -6,6 +6,7 @@ import {
   type AssignmentEventRow,
 } from "./es-client-assignment-events";
 import {
+  formatPercentOfExpectedHours,
   groupKraRosterSections,
   kraRosterRoleTag,
   KRA_ROSTER_ROLES,
@@ -36,12 +37,28 @@ function stubStaffRow(
     metCount: 0,
     missedCount: 0,
     complianceLabel: "0 / 0",
+    totalBillableMinutes: 0,
+    totalBillableHours: "0.0",
     averageBillableHoursPerClient: "0.0",
     expectedBillableMinutes: 0,
     expectedBillableHours: "0.0",
+    percentOfExpectedHours: "—",
     clients: [],
   };
 }
+
+describe("formatPercentOfExpectedHours", () => {
+  it("returns whole percent of billable vs expected", () => {
+    assert.equal(formatPercentOfExpectedHours(300, 600), "50%");
+    assert.equal(formatPercentOfExpectedHours(600, 600), "100%");
+    assert.equal(formatPercentOfExpectedHours(900, 600), "150%");
+  });
+
+  it("returns an em dash when expected hours are zero", () => {
+    assert.equal(formatPercentOfExpectedHours(120, 0), "—");
+    assert.equal(formatPercentOfExpectedHours(0, 0), "—");
+  });
+});
 
 describe("groupKraRosterSections", () => {
   it("orders ES, then TS, then Directors & Supervisors with role tags", () => {
@@ -114,10 +131,16 @@ describe("KRA expected hours authorization gate", () => {
     assert.equal(clients[0]!.countsTowardExpected, true);
     assert.equal(clients[1]!.countsTowardExpected, false);
 
-    const expectedMinutes = expectedBillableMinutesForClients(
-      clients.filter((c) => c.countsTowardExpected)
-    );
+    const expectedClients = clients.filter((c) => c.countsTowardExpected);
+    const expectedMinutes = expectedBillableMinutesForClients(expectedClients);
     assert.equal(expectedMinutes, 600);
+
+    const inScopeBillableMinutes = expectedClients.reduce(
+      (s, c) => s + c.kraBillableMinutes,
+      0
+    );
+    assert.equal(inScopeBillableMinutes, 600);
+    assert.equal(formatPercentOfExpectedHours(inScopeBillableMinutes, expectedMinutes), "100%");
 
     // Payroll / billed pool is unchanged — both clients keep their billed minutes.
     const billedMinutes = clients.reduce((s, c) => s + c.kraBillableMinutes, 0);

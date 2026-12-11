@@ -64,11 +64,29 @@ export type KraStaffComplianceRow = {
   metCount: number;
   missedCount: number;
   complianceLabel: string;
+  /** Total KRA-scope billable minutes for clients that count toward Expected. */
+  totalBillableMinutes: number;
+  totalBillableHours: string;
   averageBillableHoursPerClient: string;
   expectedBillableMinutes: number;
   expectedBillableHours: string;
+  /** `(totalBillable / expected) * 100` display; em dash when expected is 0. */
+  percentOfExpectedHours: string;
   clients: KraClientComplianceRow[];
 };
+
+/** Format billable ÷ expected as a whole percent, or "—" when expected is zero. */
+export function formatPercentOfExpectedHours(
+  billableMinutes: number,
+  expectedMinutes: number
+): string {
+  const expected = Number(expectedMinutes);
+  if (!Number.isFinite(expected) || expected <= 0) return "—";
+  const billed = Number(billableMinutes);
+  const safeBilled = Number.isFinite(billed) ? Math.max(0, billed) : 0;
+  const pct = Math.round((safeBilled / expected) * 100);
+  return `${pct}%`;
+}
 
 export type KraBillableComplianceRollup = {
   monthKey: string;
@@ -132,17 +150,31 @@ export async function loadKraBillableMonthSnapshot(
     frozen: true,
     closedAt: (data.closed_at as string) ?? null,
     uncounted: payload.uncounted ?? emptyUncounted(),
-    rows: (payload.rows ?? []).map((r) => ({
-      ...r,
-      role: r.role ?? null,
-      expectedBillableMinutes: r.expectedBillableMinutes ?? 0,
-      expectedBillableHours:
-        r.expectedBillableHours ?? formatExpectedBillableHours(r.expectedBillableMinutes ?? 0),
-      clients: (r.clients ?? []).map((c) => ({
-        ...c,
-        countsTowardExpected: c.countsTowardExpected ?? true,
-      })),
-    })),
+    rows: (payload.rows ?? []).map((r) => {
+      const expectedBillableMinutes = r.expectedBillableMinutes ?? 0;
+      const totalBillableMinutes =
+        r.totalBillableMinutes ??
+        (r.clients ?? [])
+          .filter((c) => c.countsTowardExpected !== false)
+          .reduce((sum, c) => sum + (c.kraBillableMinutes ?? 0), 0);
+      return {
+        ...r,
+        role: r.role ?? null,
+        totalBillableMinutes,
+        totalBillableHours:
+          r.totalBillableHours ?? formatBillableHours(totalBillableMinutes),
+        expectedBillableMinutes,
+        expectedBillableHours:
+          r.expectedBillableHours ?? formatExpectedBillableHours(expectedBillableMinutes),
+        percentOfExpectedHours:
+          r.percentOfExpectedHours ??
+          formatPercentOfExpectedHours(totalBillableMinutes, expectedBillableMinutes),
+        clients: (r.clients ?? []).map((c) => ({
+          ...c,
+          countsTowardExpected: c.countsTowardExpected ?? true,
+        })),
+      };
+    }),
   };
 }
 
@@ -488,9 +520,15 @@ export async function loadKraBillableComplianceRollup(
       metCount,
       missedCount,
       complianceLabel: `${metCount} / ${inScopeClientCount}`,
+      totalBillableMinutes: totalKraMinutes,
+      totalBillableHours: formatBillableHours(totalKraMinutes),
       averageBillableHoursPerClient: formatBillableHours(avgMinutes),
       expectedBillableMinutes,
       expectedBillableHours: formatExpectedBillableHours(expectedBillableMinutes),
+      percentOfExpectedHours: formatPercentOfExpectedHours(
+        totalKraMinutes,
+        expectedBillableMinutes
+      ),
       clients: clients.sort((a, b) => a.clientName.localeCompare(b.clientName)),
     };
   });
@@ -628,9 +666,12 @@ function emptyRollup(
         metCount: 0,
         missedCount: 0,
         complianceLabel: "0 / 0",
+        totalBillableMinutes: 0,
+        totalBillableHours: "0.0",
         averageBillableHoursPerClient: "0.0",
         expectedBillableMinutes: 0,
         expectedBillableHours: "0.0",
+        percentOfExpectedHours: "—",
         clients: [],
       })),
     uncounted: emptyUncounted(),

@@ -205,7 +205,19 @@ export function BillableHoursKraCompliancePanel({
                     <tr className="border-b border-neutral-200 text-brand-black/60">
                       <th className="py-2 pr-4 font-medium">Team member</th>
                       <th className="py-2 pr-4 font-medium">Expectations met</th>
+                      <th
+                        className="py-2 pr-4 font-medium"
+                        title="Total KRA-scope billable hours for clients that count toward Expected"
+                      >
+                        Billable hrs
+                      </th>
                       <th className="py-2 pr-4 font-medium">Expected hrs</th>
+                      <th
+                        className="py-2 pr-4 font-medium"
+                        title="Billable hrs ÷ Expected hrs"
+                      >
+                        % of expected
+                      </th>
                       <th className="py-2 pr-4 font-medium">Avg hrs / client</th>
                       <th className="py-2 font-medium">In-scope clients</th>
                     </tr>
@@ -280,14 +292,20 @@ function StaffRow({
           ) : null}
         </td>
         <td className="py-2 pr-4 tabular-nums font-medium">
+          {row.totalBillableHours ?? "0.0"}
+        </td>
+        <td className="py-2 pr-4 tabular-nums font-medium">
           {row.expectedBillableHours ?? "0.0"}
+        </td>
+        <td className="py-2 pr-4 tabular-nums font-medium">
+          {row.percentOfExpectedHours ?? "—"}
         </td>
         <td className="py-2 pr-4 tabular-nums font-medium">{row.averageBillableHoursPerClient}</td>
         <td className="py-2 tabular-nums">{row.inScopeClientCount}</td>
       </tr>
       {expanded ? (
         <tr className="border-b border-neutral-100 bg-neutral-50/80">
-          <td colSpan={5} className="px-3 py-3">
+          <td colSpan={7} className="px-3 py-3">
             {row.clients.length === 0 ? (
               <p className="text-sm text-brand-black/60">No in-scope clients this month.</p>
             ) : (

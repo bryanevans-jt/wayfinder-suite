@@ -165,9 +165,12 @@ export function emptyStaffComplianceRow(staffUserId: string): KraStaffCompliance
     metCount: 0,
     missedCount: 0,
     complianceLabel: "0 / 0",
+    totalBillableMinutes: 0,
+    totalBillableHours: "0.0",
     averageBillableHoursPerClient: "0.0",
     expectedBillableMinutes: 0,
     expectedBillableHours: "0.0",
+    percentOfExpectedHours: "—",
     clients: [],
   };
 }
