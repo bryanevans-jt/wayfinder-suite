@@ -108,8 +108,10 @@ export function BillableHoursKraCompliancePanel({
             </h2>
             <p className="mt-1 max-w-3xl text-sm text-brand-black/70">
               Per ES / Transition Specialist / supervisor with an in-scope caseload: average billable
-              hours per IJP/TSE client and how many clients met the monthly threshold. KRA excludes
-              WRT and Job Coaching (those stay in payroll). Totals use the full client-month
+              hours per Individual Job Placement / Traditional Supported Employment client and how
+              many clients met the monthly threshold. KRA excludes WRT and Job Coaching (those stay
+              in payroll). Legacy Traditional Supported Employment clients are excluded from
+              Expected hours (their logged hours stay separate). Totals use the full client-month
               billable pool for in-scope services (including GVRA allowance and hours logged by
               prior assignees). Payroll still credits only the person who logged each entry.
             </p>
@@ -311,33 +313,46 @@ function StaffRow({
             ) : (
               <ul className="space-y-2 text-sm">
                 {row.clients.map((c) => {
+                  const legacy = c.isLegacyTraditionalSe === true;
                   const excluded = c.countsTowardExpected === false;
                   return (
                   <li
                     key={c.clientId}
                     className={`rounded-lg border px-3 py-2 ${
-                      excluded
-                        ? "border-neutral-200 bg-neutral-50/80"
-                        : c.met
-                          ? "border-green-200 bg-green-50/50"
-                          : "border-amber-200 bg-amber-50/40"
+                      legacy
+                        ? "border-slate-200 bg-slate-50/80"
+                        : excluded
+                          ? "border-neutral-200 bg-neutral-50/80"
+                          : c.met
+                            ? "border-green-200 bg-green-50/50"
+                            : "border-amber-200 bg-amber-50/40"
                     }`}
                   >
                     <div className="flex flex-wrap items-baseline justify-between gap-2">
                       <span className="font-medium text-brand-black">
                         {c.clientName}
-                        {excluded ? (
+                        {legacy ? (
+                          <span
+                            className="ml-2 rounded-full bg-slate-200 px-2 py-0.5 text-xs font-semibold text-slate-800"
+                            title="Legacy Traditional Supported Employment — excluded from Expected hours"
+                          >
+                            Legacy
+                          </span>
+                        ) : null}
+                        {excluded && !legacy ? (
                           <span className="ml-2 text-xs font-semibold text-brand-black/55">
                             No authorization
                           </span>
                         ) : null}
                       </span>
                       <span className="tabular-nums">
-                        {excluded
-                          ? `${c.kraBillableHours} hr billed · not in Expected`
-                          : `${c.kraBillableHours} / ${c.thresholdHours.toFixed(1)} hr${
-                              c.met ? " · met" : " · below"
-                            }`}
+                        {legacy
+                          ? `${c.kraBillableHours} hr billed · Legacy (not in Expected)`
+                          : excluded
+                            ? `${c.kraBillableHours} hr billed · not in Expected`
+                            : `${c.kraBillableHours} / ${c.thresholdHours.toFixed(1)} hr${
+                                c.met ? " · met" : " · below"
+                              }`}
                       </span>
                     </div>
                     <p className="mt-1 text-xs text-brand-black/65">

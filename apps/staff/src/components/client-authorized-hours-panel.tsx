@@ -5,6 +5,7 @@ import { displayServiceCatalogName } from "@wayfinder/branding";
 type Props = {
   serviceName: string | null;
   authorizedHours: number | null;
+  authorizationStartDate?: string | null;
   authorizationEndDate: string | null;
   authorizationNumber: string | null;
 };
@@ -13,6 +14,7 @@ type Props = {
 export function ClientAuthorizedHoursPanel({
   serviceName,
   authorizedHours,
+  authorizationStartDate,
   authorizationEndDate,
   authorizationNumber,
 }: Props) {
@@ -27,7 +29,7 @@ export function ClientAuthorizedHoursPanel({
           history below to add a new period (operations or accounts specialist).
         </p>
       </div>
-      <dl className="grid gap-2 text-sm sm:grid-cols-3">
+      <dl className="grid gap-2 text-sm sm:grid-cols-2 lg:grid-cols-4">
         <div>
           <dt className="text-brand-black/55">Auth #</dt>
           <dd className="font-medium text-brand-black">{authorizationNumber?.trim() || "—"}</dd>
@@ -36,6 +38,12 @@ export function ClientAuthorizedHoursPanel({
           <dt className="text-brand-black/55">Authorized hours</dt>
           <dd className="font-medium text-brand-black">
             {authorizedHours == null ? "—" : authorizedHours}
+          </dd>
+        </div>
+        <div>
+          <dt className="text-brand-black/55">Authorization start date</dt>
+          <dd className="font-medium text-brand-black">
+            {authorizationStartDate ? authorizationStartDate.slice(0, 10) : "—"}
           </dd>
         </div>
         <div>

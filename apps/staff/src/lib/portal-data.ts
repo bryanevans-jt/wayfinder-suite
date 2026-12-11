@@ -1,6 +1,7 @@
 import {
   clientDisplayName,
   dedupeServicesForSelect,
+  isTraditionalSupportedEmploymentServiceName,
   resolveStaffDisplayName,
   serviceDisplayName,
 } from "@wayfinder/branding";
@@ -15,6 +16,10 @@ import { createServiceRoleClient } from "@wayfinder/supabase/admin-server";
 import { fetchAllPostgrestRows } from "@wayfinder/supabase/postgrest-fetch-all";
 import { getAppSession } from "@wayfinder/supabase/preview-server";
 import type { PortalTier } from "@wayfinder/supabase/roles";
+import {
+  compareCaseloadLegacyPriority,
+  showLegacyTraditionalSeBadge,
+} from "@wayfinder/supabase/legacy-traditional-se";
 import { redirect } from "next/navigation";
 import {
   collectReferencedOfficeIds,
@@ -198,6 +203,8 @@ export type PortalBootstrap = {
     archived_at: string | null;
     intake_status: string | null;
     open_intake: boolean;
+    /** Staff/admin Legacy TSE badge (never Counselor View). */
+    show_legacy_badge: boolean;
   }[];
   counselorOfficeLinks: { id: string; counselor_id: string; office_id: string }[];
   staffOfficeLinks: { id: string; user_id: string; office_id: string }[];
@@ -252,11 +259,11 @@ export async function loadPortalBootstrap(
   const demoClientsOnly = options?.demoClientsOnly === true;
 
   const CLIENT_SELECT_FULL =
-    "id, contact_email, office_id, user_id, profile_id, full_name, current_service_id, current_stage_id, counselor_id, archived_at, intake_status, referral_state, is_demo";
+    "id, contact_email, office_id, user_id, profile_id, full_name, current_service_id, current_stage_id, counselor_id, archived_at, intake_status, referral_state, is_demo, job_start_date, referred_at, created_at";
   const CLIENT_SELECT_NO_FULL_NAME =
-    "id, contact_email, office_id, user_id, profile_id, current_service_id, current_stage_id, counselor_id, archived_at, intake_status, referral_state, is_demo";
+    "id, contact_email, office_id, user_id, profile_id, current_service_id, current_stage_id, counselor_id, archived_at, intake_status, referral_state, is_demo, job_start_date, referred_at, created_at";
   const CLIENT_SELECT_NO_ARCHIVED =
-    "id, contact_email, office_id, user_id, profile_id, full_name, current_service_id, current_stage_id, counselor_id, intake_status, referral_state, is_demo";
+    "id, contact_email, office_id, user_id, profile_id, full_name, current_service_id, current_stage_id, counselor_id, intake_status, referral_state, is_demo, job_start_date, referred_at, created_at";
 
   type FetchAllOptions = NonNullable<
     Parameters<typeof fetchAllPostgrestRows>[3]
@@ -306,6 +313,18 @@ export async function loadPortalBootstrap(
         return fetchAllPostgrestRows(admin, "clients", CLIENT_SELECT_FULL, {
           order: { column: "full_name", ascending: true },
           applyFilters,
+        });
+      }
+      if (
+        msg.includes("job_start_date") ||
+        msg.includes("referred_at") ||
+        msg.includes("created_at")
+      ) {
+        const withoutLegacyCols =
+          "id, contact_email, office_id, user_id, profile_id, full_name, current_service_id, current_stage_id, counselor_id, archived_at, intake_status, referral_state, is_demo";
+        return fetchAllPostgrestRows(admin, "clients", withoutLegacyCols, {
+          order: { column: "full_name", ascending: true },
+          applyFilters: filters,
         });
       }
       throw err;
@@ -697,6 +716,35 @@ export async function loadPortalBootstrap(
       serviceDisplayName({ id: s.id, name: s.name, state: s.state ?? null }),
     ])
   );
+  const serviceCatalogNameById = new Map(servicesRaw.map((s) => [s.id, s.name]));
+
+  const tseClientIds = clientRows
+    .filter((c) => {
+      const sid = c.current_service_id as string | null;
+      const catalog = sid ? serviceCatalogNameById.get(sid) ?? null : null;
+      return isTraditionalSupportedEmploymentServiceName(catalog);
+    })
+    .map((c) => c.id as string);
+  const authByClient = new Map<
+    string,
+    Array<{ startDate: string | null; createdAt: string | null; endDate: string | null }>
+  >();
+  if (tseClientIds.length > 0) {
+    const { data: authRows } = await admin
+      .from("client_authorizations")
+      .select("client_id, start_date, created_at, end_date")
+      .in("client_id", tseClientIds);
+    for (const row of authRows ?? []) {
+      const cid = row.client_id as string;
+      const list = authByClient.get(cid) ?? [];
+      list.push({
+        startDate: (row.start_date as string | null) ?? null,
+        createdAt: (row.created_at as string | null) ?? null,
+        endDate: (row.end_date as string | null) ?? null,
+      });
+      authByClient.set(cid, list);
+    }
+  }
   const stageTitleById = new Map(
     (milestones ?? []).map((m) => [m.id as string, m.title as string])
   );
@@ -1144,6 +1192,14 @@ export async function loadPortalBootstrap(
       const counselorId = c.counselor_id as string | null;
       const serviceId = c.current_service_id as string | null;
       const stageId = c.current_stage_id as string | null;
+      const catalogName = serviceId ? serviceCatalogNameById.get(serviceId) ?? null : null;
+      const showLegacyBadge = showLegacyTraditionalSeBadge({
+        serviceName: catalogName,
+        jobStartDate: (c as { job_start_date?: string | null }).job_start_date ?? null,
+        referredAt: (c as { referred_at?: string | null }).referred_at ?? null,
+        clientCreatedAt: (c as { created_at?: string | null }).created_at ?? null,
+        authorizations: authByClient.get(c.id as string) ?? [],
+      });
       return {
         id: c.id as string,
         contact_email: c.contact_email as string | null,
@@ -1162,11 +1218,19 @@ export async function loadPortalBootstrap(
         archived_at: (c as { archived_at?: string | null }).archived_at ?? null,
         intake_status: (c as { intake_status?: string | null }).intake_status ?? null,
         open_intake: openIntakeClientIds.has(c.id as string),
+        show_legacy_badge: showLegacyBadge,
       };
     })
-      .sort((a, b) =>
-        clientDisplayName(a).localeCompare(clientDisplayName(b), undefined, { sensitivity: "base" })
-      ),
+      .sort((a, b) => {
+        const legacyCmp = compareCaseloadLegacyPriority(
+          a.show_legacy_badge,
+          b.show_legacy_badge
+        );
+        if (legacyCmp !== 0) return legacyCmp;
+        return clientDisplayName(a).localeCompare(clientDisplayName(b), undefined, {
+          sensitivity: "base",
+        });
+      }),
     counselorOfficeLinks: counselorOfficeLinksOut,
     staffOfficeLinks: staffOfficeLinksOut,
     supervisorEsLinks: supervisorEsLinksOut,

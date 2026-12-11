@@ -516,10 +516,6 @@ export function ReferralQueueWorkspace() {
       setError("Existing client is missing a current service — cannot renew here.");
       return;
     }
-    if (!addAuthStart.trim()) {
-      setError("Start date is required.");
-      return;
-    }
     setAddAuthBusy(true);
     setError(null);
     try {
@@ -532,7 +528,7 @@ export function ReferralQueueWorkspace() {
           existingClientId: addAuthTarget.existingClientId,
           serviceId: addAuthTarget.serviceId,
           authorizationNumber: addAuthNumber,
-          startDate: addAuthStart,
+          startDate: addAuthStart.trim() || new Date().toISOString().slice(0, 10),
           endDate: addAuthEnd,
           authorizedHours: addAuthHours,
         }),
@@ -682,10 +678,9 @@ export function ReferralQueueWorkspace() {
                 />
               </label>
               <label className="block text-sm">
-                <span className="font-medium">Start date</span>
+                <span className="font-medium">Authorization start date (optional)</span>
                 <input
                   type="date"
-                  required
                   className="mt-1 w-full rounded-lg border border-neutral-200 px-3 py-2"
                   value={addAuthStart}
                   onChange={(e) => setAddAuthStart(e.target.value)}

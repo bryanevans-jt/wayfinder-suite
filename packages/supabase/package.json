@@ -87,6 +87,7 @@
     "./kra-billable-expected": "./src/kra-billable-expected.ts",
     "./kra-authorization-month-overlap": "./src/kra-authorization-month-overlap.ts",
     "./kra-uncounted-hours": "./src/kra-uncounted-hours.ts",
+    "./legacy-traditional-se": "./src/legacy-traditional-se.ts",
     "./billable-month-comparisons": "./src/billable-month-comparisons.ts",
     "./ijp-billing-settings": "./src/ijp-billing-settings.ts",
     "./ijp-billing-eligibility": "./src/ijp-billing-eligibility.ts",

@@ -551,10 +551,11 @@ export function ClientAuthorizationsPanel({
               />
             </label>
             <label className="block text-sm">
-              <span className="font-medium text-brand-black/80">Start date</span>
+              <span className="font-medium text-brand-black/80">
+                Authorization start date (optional)
+              </span>
               <input
                 type="date"
-                required
                 value={bootstrapStartDate}
                 onChange={(e) => setBootstrapStartDate(e.target.value)}
                 disabled={bootstrapBusy}
@@ -648,15 +649,19 @@ export function ClientAuthorizationsPanel({
               </select>
             </label>
             <label className="block text-sm">
-              <span className="font-medium text-brand-black/80">Start date</span>
+              <span className="font-medium text-brand-black/80">
+                Authorization start date (optional)
+              </span>
               <input
                 type="date"
-                required
                 value={startDate}
                 onChange={(e) => setStartDate(e.target.value)}
                 disabled={busy}
                 className="mt-1 w-full rounded-lg border border-neutral-200 px-3 py-2 text-sm"
               />
+              <span className="mt-1 block text-xs text-brand-black/55">
+                Leave blank to use today. Future dates are supported for all services.
+              </span>
             </label>
             <label className="block text-sm">
               <span className="font-medium text-brand-black/80">End date (optional)</span>

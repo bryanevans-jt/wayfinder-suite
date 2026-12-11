@@ -14,6 +14,10 @@ import {
 import { sortClientsByTriage, STALE_APPLICATION_DAYS } from "@wayfinder/supabase/caseload-triage";
 import { intakeStatusLabel } from "@wayfinder/supabase/referral-labels";
 import { USER_FACING_SYSTEM_ERROR } from "@wayfinder/supabase/error-log";
+import {
+  compareCaseloadLegacyPriority,
+  showLegacyTraditionalSeBadge,
+} from "@wayfinder/supabase/legacy-traditional-se";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { ViewArchivedToggle } from "@/components/view-archived-toggle";
@@ -235,10 +239,58 @@ export default async function EsClientsPage({ searchParams }: PageProps) {
     return { ...c, displayName: name };
   });
 
-  const sortedClients = sortClientsByTriage(
+  const authByClient = new Map<
+    string,
+    Array<{ startDate: string | null; createdAt: string | null; endDate: string | null }>
+  >();
+  if (admin && clientIds.length > 0) {
+    const { data: authRows } = await admin
+      .from("client_authorizations")
+      .select("client_id, start_date, created_at, end_date")
+      .in("client_id", clientIds);
+    for (const row of authRows ?? []) {
+      const cid = row.client_id as string;
+      const list = authByClient.get(cid) ?? [];
+      list.push({
+        startDate: (row.start_date as string | null) ?? null,
+        createdAt: (row.created_at as string | null) ?? null,
+        endDate: (row.end_date as string | null) ?? null,
+      });
+      authByClient.set(cid, list);
+    }
+  }
+
+  const legacyBadgeByClient = new Map<string, boolean>();
+  for (const c of clientRows) {
+    const serviceName = c.current_service_id
+      ? (serviceCatalogName.get(c.current_service_id) ?? null)
+      : null;
+    legacyBadgeByClient.set(
+      c.id,
+      showLegacyTraditionalSeBadge({
+        serviceName,
+        jobStartDate: c.job_start_date ?? null,
+        referredAt: c.referred_at ?? null,
+        clientCreatedAt: c.created_at ?? null,
+        authorizations: authByClient.get(c.id) ?? [],
+      })
+    );
+  }
+
+  // Billable (non-Legacy) first, then triage attention, then name.
+  const triageSorted = sortClientsByTriage(
     clientRows.map((c) => ({ id: c.id, name: c.displayName })),
     triageFlagsByClient
   ).map((row) => clientRows.find((c) => c.id === row.id)!);
+  const triageRank = new Map(triageSorted.map((c, i) => [c.id, i]));
+  const sortedClients = [...triageSorted].sort((a, b) => {
+    const legacyCmp = compareCaseloadLegacyPriority(
+      legacyBadgeByClient.get(a.id) === true,
+      legacyBadgeByClient.get(b.id) === true
+    );
+    if (legacyCmp !== 0) return legacyCmp;
+    return (triageRank.get(a.id) ?? 0) - (triageRank.get(b.id) ?? 0);
+  });
 
   let pipelineApplications: PipelineApplication[] = [];
   let meetingsPending = 0;
@@ -431,6 +483,7 @@ export default async function EsClientsPage({ searchParams }: PageProps) {
             ijpSignatureMonthLabel: ijpSignatureByClient.get(c.id) ?? null,
             ijpCollectSignatureOpen: ijpCollectByClient.has(c.id),
             authorizationWarning: authorizationWarningsByClient.get(c.id) ?? null,
+            showLegacyBadge: legacyBadgeByClient.get(c.id) === true,
           }))}
         />
       </div>

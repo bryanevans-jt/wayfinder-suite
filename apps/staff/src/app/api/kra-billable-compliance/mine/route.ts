@@ -75,10 +75,14 @@ export async function GET(request: Request) {
         expectedBillableMinutes: 0,
         expectedBillableHours: "0.0",
         percentOfExpectedHours: "—",
+        legacyBillableMinutes: 0,
+        legacyBillableHours: "0.0",
         clients: [],
       } as const);
 
     const { start, end } = calendarMonthBoundsFromKey(monthKey);
+    // Payroll-style total (all clients) — Legacy hours are returned separately and
+    // must not inflate the KRA Expected progress (totalBillableMinutes).
     const billedMinutes = await loadBillableMinutesForDateRange(
       admin,
       staffUserId,
@@ -87,7 +91,9 @@ export async function GET(request: Request) {
     );
 
     const thresholdHours =
-      mine.clients[0]?.thresholdHours ?? DEFAULT_KRA_HOURS_PER_CLIENT;
+      mine.clients.find((c) => c.countsTowardExpected)?.thresholdHours ??
+      mine.clients[0]?.thresholdHours ??
+      DEFAULT_KRA_HOURS_PER_CLIENT;
 
     return NextResponse.json({
       monthKey: rollup.monthKey,
@@ -98,6 +104,12 @@ export async function GET(request: Request) {
       expectedHoursPerClient: thresholdHours,
       expectedBillableMinutes: mine.expectedBillableMinutes,
       expectedBillableHours: mine.expectedBillableHours,
+      percentOfExpectedHours: mine.percentOfExpectedHours,
+      /** Non-Legacy KRA billable minutes toward Expected (110 / 125 style progress). */
+      kraBilledMinutes: mine.totalBillableMinutes,
+      kraBilledHours: mine.totalBillableHours,
+      legacyBillableMinutes: mine.legacyBillableMinutes,
+      legacyBillableHours: mine.legacyBillableHours,
       billedMinutes,
       row: mine,
     });

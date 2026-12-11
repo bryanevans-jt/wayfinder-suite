@@ -26,6 +26,7 @@ import {
   thresholdHoursForService,
   type KraBillableSettingsRow,
 } from "./kra-billable-settings";
+import { isLegacyTraditionalSeClient } from "./legacy-traditional-se";
 import { fetchAllPostgrestRows, fetchAllPostgrestRowsByIn } from "./postgrest-fetch-all";
 import { isStaffRole } from "./roles";
 
@@ -54,6 +55,11 @@ export type KraClientComplianceRow = {
   lastAssigneeInMonthUserId: string | null;
   /** False when auth covers under 50% of month days — listed but not counted in Expected. */
   countsTowardExpected: boolean;
+  /**
+   * Active-window Legacy Traditional Supported Employment client.
+   * Hours stay on the client row for visibility but never enter Expected / % of expected.
+   */
+  isLegacyTraditionalSe: boolean;
 };
 
 export type KraStaffComplianceRow = {
@@ -64,7 +70,7 @@ export type KraStaffComplianceRow = {
   metCount: number;
   missedCount: number;
   complianceLabel: string;
-  /** Total KRA-scope billable minutes for clients that count toward Expected. */
+  /** Total KRA-scope billable minutes for clients that count toward Expected (excludes Legacy TSE). */
   totalBillableMinutes: number;
   totalBillableHours: string;
   averageBillableHoursPerClient: string;
@@ -72,6 +78,9 @@ export type KraStaffComplianceRow = {
   expectedBillableHours: string;
   /** `(totalBillable / expected) * 100` display; em dash when expected is 0. */
   percentOfExpectedHours: string;
+  /** Hours logged on Legacy TSE clients — kept separate from Expected / progress totals. */
+  legacyBillableMinutes: number;
+  legacyBillableHours: string;
   clients: KraClientComplianceRow[];
 };
 
@@ -152,10 +161,20 @@ export async function loadKraBillableMonthSnapshot(
     uncounted: payload.uncounted ?? emptyUncounted(),
     rows: (payload.rows ?? []).map((r) => {
       const expectedBillableMinutes = r.expectedBillableMinutes ?? 0;
+      const clients = (r.clients ?? []).map((c) => ({
+        ...c,
+        countsTowardExpected: c.countsTowardExpected ?? true,
+        isLegacyTraditionalSe: c.isLegacyTraditionalSe === true,
+      }));
       const totalBillableMinutes =
         r.totalBillableMinutes ??
-        (r.clients ?? [])
-          .filter((c) => c.countsTowardExpected !== false)
+        clients
+          .filter((c) => c.countsTowardExpected !== false && !c.isLegacyTraditionalSe)
+          .reduce((sum, c) => sum + (c.kraBillableMinutes ?? 0), 0);
+      const legacyBillableMinutes =
+        r.legacyBillableMinutes ??
+        clients
+          .filter((c) => c.isLegacyTraditionalSe)
           .reduce((sum, c) => sum + (c.kraBillableMinutes ?? 0), 0);
       return {
         ...r,
@@ -169,10 +188,10 @@ export async function loadKraBillableMonthSnapshot(
         percentOfExpectedHours:
           r.percentOfExpectedHours ??
           formatPercentOfExpectedHours(totalBillableMinutes, expectedBillableMinutes),
-        clients: (r.clients ?? []).map((c) => ({
-          ...c,
-          countsTowardExpected: c.countsTowardExpected ?? true,
-        })),
+        legacyBillableMinutes,
+        legacyBillableHours:
+          r.legacyBillableHours ?? formatBillableHours(legacyBillableMinutes),
+        clients,
       };
     }),
   };
@@ -352,13 +371,41 @@ export async function loadKraBillableComplianceRollup(
           archived_at: string | null;
           intake_status: string | null;
           is_demo: boolean | null;
+          job_start_date: string | null;
+          referred_at: string | null;
+          created_at: string | null;
         }>(
           admin,
           "clients",
-          "id, current_service_id, full_name, contact_email, archived_at, intake_status, is_demo",
+          "id, current_service_id, full_name, contact_email, archived_at, intake_status, is_demo, job_start_date, referred_at, created_at",
           "id",
           clientIds,
           { order: { column: "id", ascending: true } }
+        ).catch(async () =>
+          // Older DBs may lack job_start_date / referred_at; retry without them.
+          (
+            await fetchAllPostgrestRowsByIn<{
+              id: string;
+              current_service_id: string | null;
+              full_name: string | null;
+              contact_email: string | null;
+              archived_at: string | null;
+              intake_status: string | null;
+              is_demo: boolean | null;
+              created_at: string | null;
+            }>(
+              admin,
+              "clients",
+              "id, current_service_id, full_name, contact_email, archived_at, intake_status, is_demo, created_at",
+              "id",
+              clientIds,
+              { order: { column: "id", ascending: true } }
+            )
+          ).map((row) => ({
+            ...row,
+            job_start_date: null as string | null,
+            referred_at: null as string | null,
+          }))
         )
       : [];
 
@@ -375,8 +422,15 @@ export async function loadKraBillableComplianceRollup(
   });
 
   const eligibleIds = eligibleClients.map((c) => c.id as string);
+  const serviceIdsForNames = [
+    ...new Set(
+      eligibleClients
+        .map((c) => c.current_service_id as string | null)
+        .filter((id): id is string => Boolean(id))
+    ),
+  ];
 
-  const [timeRows, authRows] = await Promise.all([
+  const [timeRows, authRows, serviceNameRows] = await Promise.all([
     eligibleIds.length > 0
       ? fetchAllPostgrestRowsByIn<TimeRow>(
           admin,
@@ -399,20 +453,45 @@ export async function loadKraBillableComplianceRollup(
           client_id: string;
           start_date: string;
           end_date: string | null;
+          created_at: string | null;
         }>(
           admin,
           "client_authorizations",
-          "client_id, start_date, end_date",
+          "client_id, start_date, end_date, created_at",
           "client_id",
           eligibleIds,
           { order: { column: "id", ascending: true } }
-        ).catch(() => [] as { client_id: string; start_date: string; end_date: string | null }[])
-      : Promise.resolve([] as { client_id: string; start_date: string; end_date: string | null }[]),
+        ).catch(() => [] as {
+          client_id: string;
+          start_date: string;
+          end_date: string | null;
+          created_at: string | null;
+        }[])
+      : Promise.resolve([] as {
+          client_id: string;
+          start_date: string;
+          end_date: string | null;
+          created_at: string | null;
+        }[]),
+    serviceIdsForNames.length > 0
+      ? fetchAllPostgrestRowsByIn<{ id: string; name: string | null }>(
+          admin,
+          "services",
+          "id, name",
+          "id",
+          serviceIdsForNames,
+          { order: { column: "id", ascending: true } }
+        )
+      : Promise.resolve([] as { id: string; name: string | null }[]),
   ]);
+
+  const serviceNameById = new Map(
+    serviceNameRows.map((s) => [s.id as string, (s.name as string | null) ?? null])
+  );
 
   const authPeriodsByClient = new Map<
     string,
-    Array<{ startDate: string | null; endDate: string | null }>
+    Array<{ startDate: string | null; endDate: string | null; createdAt: string | null }>
   >();
   for (const row of authRows) {
     const cid = row.client_id as string;
@@ -420,6 +499,7 @@ export async function loadKraBillableComplianceRollup(
     list.push({
       startDate: (row.start_date as string | null) ?? null,
       endDate: (row.end_date as string | null) ?? null,
+      createdAt: (row.created_at as string | null) ?? null,
     });
     authPeriodsByClient.set(cid, list);
   }
@@ -444,6 +524,9 @@ export async function loadKraBillableComplianceRollup(
 
   const staffClients = new Map<string, KraClientComplianceRow[]>();
 
+  // Legacy TSE exclusion uses the calendar month end (active only in Jan–Mar 2027).
+  const legacyAsOfYmd = end;
+
   for (const client of eligibleClients) {
     const clientId = client.id as string;
     const serviceId = client.current_service_id as string | null;
@@ -457,10 +540,24 @@ export async function loadKraBillableComplianceRollup(
       clientId;
     const lastAssignee = lastAssigneeByClient.get(clientId) ?? null;
     const assignees = assigneesByClient.get(clientId) ?? [];
-    const countsTowardExpected = clientCountsTowardKraExpected(
-      authPeriodsByClient.get(clientId) ?? [],
-      monthKey
+    const authPeriods = authPeriodsByClient.get(clientId) ?? [];
+    const isLegacy = isLegacyTraditionalSeClient(
+      {
+        serviceName: serviceId ? serviceNameById.get(serviceId) ?? null : null,
+        jobStartDate: (client as { job_start_date?: string | null }).job_start_date ?? null,
+        referredAt: (client as { referred_at?: string | null }).referred_at ?? null,
+        clientCreatedAt: (client as { created_at?: string | null }).created_at ?? null,
+        authorizations: authPeriods.map((a) => ({
+          startDate: a.startDate,
+          endDate: a.endDate,
+          createdAt: a.createdAt,
+        })),
+      },
+      legacyAsOfYmd
     );
+    const authCoverageOk = clientCountsTowardKraExpected(authPeriods, monthKey);
+    // Legacy TSE stays visible for logging but is excluded from Expected / met counts.
+    const countsTowardExpected = authCoverageOk && !isLegacy;
 
     for (const staffId of assignees) {
       if (!staffIdSet.has(staffId)) continue;
@@ -483,6 +580,7 @@ export async function loadKraBillableComplianceRollup(
         met: countsTowardExpected && kraMinutes >= thresholdMinutes,
         lastAssigneeInMonthUserId: lastAssignee,
         countsTowardExpected,
+        isLegacyTraditionalSe: isLegacy,
       };
       const list = staffClients.get(staffId) ?? [];
       list.push(row);
@@ -506,10 +604,12 @@ export async function loadKraBillableComplianceRollup(
   const rows: KraStaffComplianceRow[] = displayStaffIds.map((staffUserId) => {
     const clients = staffClients.get(staffUserId) ?? [];
     const expectedClients = clients.filter((c) => c.countsTowardExpected);
+    const legacyClients = clients.filter((c) => c.isLegacyTraditionalSe);
     const metCount = expectedClients.filter((c) => c.met).length;
     const inScopeClientCount = expectedClients.length;
     const missedCount = inScopeClientCount - metCount;
     const totalKraMinutes = expectedClients.reduce((s, c) => s + c.kraBillableMinutes, 0);
+    const legacyBillableMinutes = legacyClients.reduce((s, c) => s + c.kraBillableMinutes, 0);
     const avgMinutes = inScopeClientCount > 0 ? totalKraMinutes / inScopeClientCount : 0;
     const expectedBillableMinutes = expectedBillableMinutesForClients(expectedClients);
     return {
@@ -529,6 +629,8 @@ export async function loadKraBillableComplianceRollup(
         totalKraMinutes,
         expectedBillableMinutes
       ),
+      legacyBillableMinutes,
+      legacyBillableHours: formatBillableHours(legacyBillableMinutes),
       clients: clients.sort((a, b) => a.clientName.localeCompare(b.clientName)),
     };
   });
@@ -672,6 +774,8 @@ function emptyRollup(
         expectedBillableMinutes: 0,
         expectedBillableHours: "0.0",
         percentOfExpectedHours: "—",
+        legacyBillableMinutes: 0,
+        legacyBillableHours: "0.0",
         clients: [],
       })),
     uncounted: emptyUncounted(),

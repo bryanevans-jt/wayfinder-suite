@@ -73,6 +73,8 @@ export {
   isDeprecatedTnTraditionalService,
   isIndividualJobPlacementService,
   isIndividualJobPlacementServiceName,
+  isTraditionalSupportedEmploymentService,
+  isTraditionalSupportedEmploymentServiceName,
   parseServiceParts,
   resolveClientServiceIdForEdit,
   serviceDisplayName,

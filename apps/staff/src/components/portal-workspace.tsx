@@ -251,6 +251,9 @@ export function PortalWorkspace({
   const [clientFilterCounselor, setClientFilterCounselor] = useState("");
   const [clientFilterSupervisorId, setClientFilterSupervisorId] = useState("");
   const [clientWhere, setClientWhere] = useState<"" | ClientPipelineWhere>("");
+  const [clientLegacyFilter, setClientLegacyFilter] = useState<"all" | "billable" | "legacy">(
+    "all"
+  );
   const [clientSearch, setClientSearch] = useState("");
   const [staffProfile, setStaffProfile] = useState<{
     title: string;
@@ -463,6 +466,8 @@ export function PortalWorkspace({
         return false;
       }
       if (clientWhere && where !== clientWhere) return false;
+      if (clientLegacyFilter === "legacy" && !c.show_legacy_badge) return false;
+      if (clientLegacyFilter === "billable" && c.show_legacy_badge) return false;
       if (clientFilterOffice && c.office_id !== clientFilterOffice) return false;
       if (clientFilterEs && !c.es_user_ids.includes(clientFilterEs)) return false;
       if (clientFilterCounselor && c.counselor_id !== clientFilterCounselor) return false;
@@ -482,6 +487,7 @@ export function PortalWorkspace({
     clientFilterOffice,
     clientFilterEs,
     clientFilterCounselor,
+    clientLegacyFilter,
     clientSearch,
     clientWhere,
     mode,
@@ -1224,6 +1230,35 @@ export function PortalWorkspace({
               placeholder="Search name or email…"
               className="min-w-[180px] rounded-lg border border-neutral-300 px-3 py-2 text-sm"
             />
+            <div
+              className="inline-flex rounded-lg border border-neutral-200 bg-white p-0.5 text-sm"
+              role="group"
+              aria-label="Legacy caseload filter"
+            >
+              {(
+                [
+                  { id: "all", label: "All" },
+                  { id: "billable", label: "Billable" },
+                  { id: "legacy", label: "Legacy" },
+                ] as const
+              ).map((opt) => {
+                const active = clientLegacyFilter === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setClientLegacyFilter(opt.id)}
+                    className={`rounded-md px-3 py-1.5 font-medium ${
+                      active
+                        ? "bg-brand-green text-white"
+                        : "text-brand-black/70 hover:bg-neutral-50"
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
             <select
               value={clientFilterOffice}
               onChange={(e) => setClientFilterOffice(e.target.value)}

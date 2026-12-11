@@ -50,6 +50,8 @@ import {
   ClientAuthorizationsPanel,
   type ClientAuthorizationListItem,
 } from "@/components/client-authorizations-panel";
+import { LegacyTraditionalSeBadge } from "@/components/legacy-traditional-se-badge";
+import { showLegacyTraditionalSeBadge } from "@wayfinder/supabase/legacy-traditional-se";
 import { ClientAuthorizationHoursBanner } from "@/components/client-authorization-hours-banner";
 import { ClientAuthorizationWarningBanner } from "@/components/client-authorization-warning-banner";
 import { ClientStaffNotesPanel } from "@/components/client-staff-notes-panel";
@@ -711,6 +713,19 @@ export default async function EsClientDetailPage({ params, searchParams }: PageP
               Service complete
             </span>
           ) : null}
+          {showLegacyTraditionalSeBadge({
+            serviceName: service?.name ?? null,
+            jobStartDate: (client.job_start_date as string | null) ?? null,
+            referredAt: null,
+            clientCreatedAt: (client.created_at as string | null) ?? null,
+            authorizations: authorizationRows.map((r) => ({
+              startDate: r.start_date,
+              createdAt: r.created_at,
+              endDate: r.end_date,
+            })),
+          }) ? (
+            <LegacyTraditionalSeBadge />
+          ) : null}
         </div>
         {archiveLocksCasework && hasWriteAccess && !auditPreview ? (
           <p className="mt-3 max-w-2xl text-sm text-brand-black/70">
@@ -860,6 +875,7 @@ export default async function EsClientDetailPage({ params, searchParams }: PageP
               authorizedHours={
                 client.authorized_hours == null ? null : Number(client.authorized_hours)
               }
+              authorizationStartDate={authorizationStartDate}
               authorizationEndDate={client.authorization_end_date ?? null}
               authorizationNumber={(client.authorization_number as string | null) ?? null}
             />

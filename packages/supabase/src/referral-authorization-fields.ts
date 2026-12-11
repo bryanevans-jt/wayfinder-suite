@@ -145,9 +145,19 @@ export function parseAuthorizationEndDate(raw: unknown): ParseAuthorizationEndDa
   return { ok: true, value: trimmed };
 }
 
-/** Required for new authorization rows. */
+/**
+ * Optional Authorization Start Date for create/edit forms across all services.
+ * Empty / null → null (caller may default to today when inserting a row).
+ */
+export function parseOptionalAuthorizationStartDate(
+  raw: unknown
+): ParseAuthorizationEndDateResult {
+  return parseAuthorizationEndDate(raw);
+}
+
+/** Required when a start date must be present (e.g. after applying a today default). */
 export function parseAuthorizationStartDate(raw: unknown): ParseAuthorizationStartDateResult {
-  const parsed = parseAuthorizationEndDate(raw);
+  const parsed = parseOptionalAuthorizationStartDate(raw);
   if (!parsed.ok) {
     return parsed;
   }

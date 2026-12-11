@@ -7,7 +7,7 @@ import {
   canAddClientAuthorization,
   canViewClientAuthorizedHoursFields,
   parseAuthorizationEndDate,
-  parseAuthorizationStartDate,
+  parseOptionalAuthorizationStartDate,
   parseAuthorizedHours,
   serviceAllowsAuthorizationHoursAndEndDateFields,
   validateOptionalAuthorizationEndAgainstStart,
@@ -17,6 +17,7 @@ import {
   USER_FACING_FORBIDDEN,
   USER_FACING_NOT_FOUND,
 } from "@wayfinder/supabase/error-log";
+import { localDateStringInTz, STAFF_CLOCK_TIMEZONE } from "@wayfinder/supabase/staff-time-clock-shared";
 import { NextRequest, NextResponse } from "next/server";
 
 type RouteContext = { params: Promise<{ id: string }> };
@@ -58,10 +59,12 @@ export async function POST(request: NextRequest, context: RouteContext) {
     }
 
     const body = (await request.json()) as Record<string, unknown>;
-    const start = parseAuthorizationStartDate(body.startDate);
-    if (!start.ok) {
-      return NextResponse.json({ error: start.error }, { status: 400 });
+    const startParsed = parseOptionalAuthorizationStartDate(body.startDate);
+    if (!startParsed.ok) {
+      return NextResponse.json({ error: startParsed.error }, { status: 400 });
     }
+    const startDate =
+      startParsed.value ?? localDateStringInTz(new Date(), STAFF_CLOCK_TIMEZONE);
     const end = parseAuthorizationEndDate(body.endDate);
     if (!end.ok) {
       return NextResponse.json({ error: end.error }, { status: 400 });
@@ -71,7 +74,7 @@ export async function POST(request: NextRequest, context: RouteContext) {
       return NextResponse.json({ error: hours.error }, { status: 400 });
     }
     const endVsStart = validateOptionalAuthorizationEndAgainstStart({
-      startDate: start.value,
+      startDate,
       endDate: end.value,
     });
     if (!endVsStart.ok) {
@@ -94,7 +97,7 @@ export async function POST(request: NextRequest, context: RouteContext) {
       clientId: id,
       authorizationNumber: (body.authorizationNumber as string | undefined) ?? null,
       serviceId,
-      startDate: start.value,
+      startDate,
       endDate: end.value,
       authorizedHours: hours.value,
       notes: (body.notes as string | undefined) ?? null,

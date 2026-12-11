@@ -140,10 +140,17 @@ export function resolveClientServiceIdForEdit(
   return currentServiceId;
 }
 
+/** True for Traditional Supported Employment catalog / form name variants (incl. "(GA)"). */
+export function isTraditionalSupportedEmploymentServiceName(
+  serviceName: string | null | undefined
+): boolean {
+  const { baseName } = parseServiceParts((serviceName ?? "").trim(), null);
+  return baseName.toLowerCase() === "traditional supported employment";
+}
+
 /** GA Traditional Supported Employment (not Customized). */
 export function isTraditionalSupportedEmploymentService(row: ServiceRowInput): boolean {
-  const { baseName } = parseServiceParts(row.name, row.state);
-  return baseName.toLowerCase() === "traditional supported employment";
+  return isTraditionalSupportedEmploymentServiceName(row.name);
 }
 
 export function isJobCoachingService(row: ServiceRowInput): boolean {

@@ -4,6 +4,7 @@ import Link from "next/link";
 import type { PortalBootstrap } from "@/lib/portal-data";
 import { clientDisplayName } from "@wayfinder/branding";
 import { AuthorizationWarningBadge } from "@/components/authorization-warning-badge";
+import { LegacyTraditionalSeBadge } from "@/components/legacy-traditional-se-badge";
 import {
   clientPipelineWhere,
   CLIENT_PIPELINE_WHERE_LABELS,
@@ -45,6 +46,7 @@ export function ClientListRow({
           >
             {displayName}
           </button>
+          {client.show_legacy_badge ? <LegacyTraditionalSeBadge /> : null}
           <AuthorizationWarningBadge
             label={authorizationWarning?.label}
             tone={authorizationWarning?.tone}

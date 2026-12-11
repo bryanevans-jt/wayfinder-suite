@@ -5,6 +5,7 @@ import {
   useClientListPagination,
 } from "@/components/client-list-pagination";
 import { CaseloadTriageIcons } from "@/components/caseload-triage-icons";
+import { LegacyTraditionalSeBadge } from "@/components/legacy-traditional-se-badge";
 import {
   RESPONSIVE_TABLE_CLASS,
   ResponsiveTableShell,
@@ -14,11 +15,15 @@ import { restoreArchivedClient } from "@/app/dashboard/clients/[id]/actions";
 import type { AuthorizationWarningListFlag } from "@wayfinder/supabase/authorization-warnings-shared";
 import type { CaseloadTriageFlag } from "@wayfinder/supabase/caseload-triage";
 import { friendlyClientError } from "@wayfinder/supabase/error-log";
+import {
+  matchesCaseloadLegacyFilter,
+  type CaseloadLegacyFilter,
+} from "@wayfinder/supabase/legacy-traditional-se";
 import { AuthorizationWarningBadge } from "@/components/authorization-warning-badge";
 import { IjpCollectSignatureModal } from "@/components/ijp-collect-signature-modal";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useMemo, useState, useTransition } from "react";
 
 export type EsClientListRow = {
   id: string;
@@ -32,6 +37,8 @@ export type EsClientListRow = {
   ijpSignatureMonthLabel?: string | null;
   ijpCollectSignatureOpen?: boolean;
   authorizationWarning?: AuthorizationWarningListFlag | null;
+  /** Staff-only Legacy TSE badge (never Counselor View / PDFs). */
+  showLegacyBadge?: boolean;
 };
 
 type Props = {
@@ -40,13 +47,29 @@ type Props = {
   canManageSupport: boolean;
 };
 
+const FILTER_OPTIONS: Array<{ id: CaseloadLegacyFilter; label: string }> = [
+  { id: "all", label: "All" },
+  { id: "billable", label: "Billable" },
+  { id: "legacy", label: "Legacy" },
+];
+
 export function EsClientsTable({ clients, includeArchived, canManageSupport }: Props) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
+  const [legacyFilter, setLegacyFilter] = useState<CaseloadLegacyFilter>("all");
   const [ijpModal, setIjpModal] = useState<{ clientId: string; label: string } | null>(null);
+
+  const filteredClients = useMemo(
+    () =>
+      clients.filter((c) =>
+        matchesCaseloadLegacyFilter(legacyFilter, c.showLegacyBadge === true)
+      ),
+    [clients, legacyFilter]
+  );
+
   const { pageSize, setPageSize, page, setPage, totalPages, pageItems, totalCount } =
-    useClientListPagination(clients);
+    useClientListPagination(filteredClients);
 
   function restore(clientId: string, name: string) {
     if (
@@ -70,14 +93,42 @@ export function EsClientsTable({ clients, includeArchived, canManageSupport }: P
   return (
     <div className="mt-8 space-y-3">
       {error ? <p className="text-sm text-red-700">{error}</p> : null}
-      <ClientListPaginationControls
-        pageSize={pageSize}
-        onPageSizeChange={setPageSize}
-        page={page}
-        totalPages={totalPages}
-        totalCount={totalCount}
-        onPageChange={setPage}
-      />
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div
+          className="inline-flex rounded-lg border border-neutral-200 bg-white p-0.5 text-sm"
+          role="group"
+          aria-label="Caseload filter"
+        >
+          {FILTER_OPTIONS.map((opt) => {
+            const active = legacyFilter === opt.id;
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => {
+                  setLegacyFilter(opt.id);
+                  setPage(1);
+                }}
+                className={`rounded-md px-3 py-1.5 font-medium ${
+                  active
+                    ? "bg-brand-green text-white"
+                    : "text-brand-black/70 hover:bg-neutral-50"
+                }`}
+              >
+                {opt.label}
+              </button>
+            );
+          })}
+        </div>
+        <ClientListPaginationControls
+          pageSize={pageSize}
+          onPageSizeChange={setPageSize}
+          page={page}
+          totalPages={totalPages}
+          totalCount={totalCount}
+          onPageChange={setPage}
+        />
+      </div>
       <ResponsiveTableShell>
         <table className={RESPONSIVE_TABLE_CLASS}>
           <thead>
@@ -94,7 +145,7 @@ export function EsClientsTable({ clients, includeArchived, canManageSupport }: P
             </tr>
           </thead>
           <tbody>
-            {clients.length === 0 ? (
+            {filteredClients.length === 0 ? (
               <tr>
                 <td
                   colSpan={includeArchived ? 7 : 6}
@@ -102,7 +153,11 @@ export function EsClientsTable({ clients, includeArchived, canManageSupport }: P
                 >
                   {includeArchived
                     ? "No closed or archived clients assigned to you."
-                    : "No active clients assigned yet. New clients are added by your program administrator, or turn on View archived."}
+                    : legacyFilter === "legacy"
+                      ? "No Legacy Traditional Supported Employment clients on this caseload."
+                      : legacyFilter === "billable"
+                        ? "No billable (non-Legacy) clients match this filter."
+                        : "No active clients assigned yet. New clients are added by your program administrator, or turn on View archived."}
                 </td>
               </tr>
             ) : (
@@ -118,6 +173,7 @@ export function EsClientsTable({ clients, includeArchived, canManageSupport }: P
                     >
                       {c.displayName}
                     </Link>
+                    {c.showLegacyBadge ? <LegacyTraditionalSeBadge /> : null}
                     <CaseloadTriageIcons flags={c.triageFlags} />
                     <AuthorizationWarningBadge flag={c.authorizationWarning} />
                     {c.ijpSignatureMonthLabel ? (

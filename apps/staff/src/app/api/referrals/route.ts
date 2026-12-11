@@ -29,11 +29,12 @@ import { assignReferralFieldSpecialist } from "@wayfinder/supabase/referral-fiel
 import {
   canAddClientAuthorization,
   parseAuthorizationEndDate,
-  parseAuthorizationStartDate,
+  parseOptionalAuthorizationStartDate,
   parseAuthorizedHours,
   serviceAllowsAuthorizationHoursAndEndDateFields,
   validateOptionalAuthorizationEndAgainstStart,
 } from "@wayfinder/supabase/referral-authorization-fields";
+import { localDateStringInTz, STAFF_CLOCK_TIMEZONE } from "@wayfinder/supabase/staff-time-clock-shared";
 import { provisionCounselorLoginAfterReferral } from "@/lib/portal-staff-users";
 import { NextResponse } from "next/server";
 
@@ -622,10 +623,12 @@ export async function PATCH(request: Request) {
         { status: 400 }
       );
     }
-    const start = parseAuthorizationStartDate(body.startDate);
-    if (!start.ok) {
-      return NextResponse.json({ error: start.error }, { status: 400 });
+    const startParsed = parseOptionalAuthorizationStartDate(body.startDate);
+    if (!startParsed.ok) {
+      return NextResponse.json({ error: startParsed.error }, { status: 400 });
     }
+    const startDate =
+      startParsed.value ?? localDateStringInTz(new Date(), STAFF_CLOCK_TIMEZONE);
     const end = parseAuthorizationEndDate(body.endDate);
     if (!end.ok) {
       return NextResponse.json({ error: end.error }, { status: 400 });
@@ -635,7 +638,7 @@ export async function PATCH(request: Request) {
       return NextResponse.json({ error: hours.error }, { status: 400 });
     }
     const endVsStart = validateOptionalAuthorizationEndAgainstStart({
-      startDate: start.value,
+      startDate,
       endDate: end.value,
     });
     if (!endVsStart.ok) {
@@ -647,7 +650,7 @@ export async function PATCH(request: Request) {
       actorUserId: actor,
       authorizationNumber: body.authorizationNumber,
       serviceId,
-      startDate: start.value,
+      startDate,
       endDate: end.value,
       authorizedHours: hours.value,
       notes: body.notes ?? null,

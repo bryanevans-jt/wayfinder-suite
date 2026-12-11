@@ -18,6 +18,8 @@ export type EsCaseloadClientRow = {
   archived_at: string | null;
   intake_status?: string | null;
   job_start_date?: string | null;
+  referred_at?: string | null;
+  created_at?: string | null;
   is_demo?: boolean | null;
   authorized_hours?: number | null;
   authorization_end_date?: string | null;
@@ -155,7 +157,7 @@ export async function fetchEsCaseloadClients(
   const { data: clientRows, error: clientsErr } = await admin
     .from("clients")
     .select(
-      "id, user_id, profile_id, full_name, contact_email, current_service_id, current_stage_id, archived_at, intake_status, job_start_date, office_id, referral_state, is_demo, authorized_hours, authorization_end_date"
+      "id, user_id, profile_id, full_name, contact_email, current_service_id, current_stage_id, archived_at, intake_status, job_start_date, referred_at, created_at, office_id, referral_state, is_demo, authorized_hours, authorization_end_date"
     )
     .in("id", clientIds);
 

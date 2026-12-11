@@ -43,6 +43,8 @@ function stubStaffRow(
     expectedBillableMinutes: 0,
     expectedBillableHours: "0.0",
     percentOfExpectedHours: "—",
+    legacyBillableMinutes: 0,
+    legacyBillableHours: "0.0",
     clients: [],
   };
 }

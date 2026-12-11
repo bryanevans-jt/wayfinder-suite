@@ -7,6 +7,8 @@ import {
   canEditReferralAuthorizationFields,
   canViewClientAuthorizedHoursFields,
   parseAuthorizationEndDate,
+  parseAuthorizationStartDate,
+  parseOptionalAuthorizationStartDate,
   parseAuthorizedHours,
   serviceAllowsAuthorizationHoursAndEndDateFields,
   serviceSupportsAuthorizedHoursFields,
@@ -147,6 +149,28 @@ describe("parseAuthorizationEndDate", () => {
     assert.equal(parseAuthorizationEndDate("2026-13-01").ok, false);
     assert.equal(parseAuthorizationEndDate("2026-02-30").ok, false);
     assert.equal(parseAuthorizationEndDate("not-a-date").ok, false);
+  });
+});
+
+describe("parseOptionalAuthorizationStartDate", () => {
+  it("allows empty values for optional Authorization Start Date across all services", () => {
+    assert.deepEqual(parseOptionalAuthorizationStartDate(null), { ok: true, value: null });
+    assert.deepEqual(parseOptionalAuthorizationStartDate(""), { ok: true, value: null });
+  });
+
+  it("accepts a valid start date", () => {
+    assert.deepEqual(parseOptionalAuthorizationStartDate("2027-02-01"), {
+      ok: true,
+      value: "2027-02-01",
+    });
+  });
+
+  it("required parser still rejects blank start dates", () => {
+    assert.equal(parseAuthorizationStartDate("").ok, false);
+    assert.deepEqual(parseAuthorizationStartDate("2027-02-01"), {
+      ok: true,
+      value: "2027-02-01",
+    });
   });
 });
 

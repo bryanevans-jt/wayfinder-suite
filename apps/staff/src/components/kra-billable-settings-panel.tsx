@@ -134,7 +134,8 @@ export function KraBillableSettingsPanel() {
       <h2 className="text-lg font-semibold text-brand-black">KRA billable hours per client</h2>
       <p className="mt-1 text-sm text-brand-black/65">
         Minimum billable hours per client per calendar month for ES/TS KRAs. Shown on Billable Hours
-        for Admins. IJP and Traditional Supported Employment default to 10 hours.
+        for Admins. Individual Job Placement and Traditional Supported Employment default to 10
+        hours.
       </p>
 
       <div className="mt-4 space-y-3 text-sm">

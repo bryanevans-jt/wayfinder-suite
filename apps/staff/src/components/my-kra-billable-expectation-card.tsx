@@ -11,6 +11,13 @@ type MinePayload = {
   expectedHoursPerClient: number;
   expectedBillableMinutes?: number;
   expectedBillableHours?: string;
+  percentOfExpectedHours?: string;
+  /** Non-Legacy hours counted toward Expected (progress bar numerator). */
+  kraBilledMinutes?: number;
+  kraBilledHours?: string;
+  legacyBillableMinutes?: number;
+  legacyBillableHours?: string;
+  /** All payroll-style billed minutes (includes Legacy) — not used for Expected %. */
   billedMinutes?: number;
   row: KraStaffComplianceRow;
   error?: string;
@@ -55,7 +62,28 @@ export function MyKraBillableExpectationCard({ initialMonthKey }: Props) {
     payload?.expectedBillableHours ??
     payload?.row.expectedBillableHours ??
     "0.0";
-  const billedHours = formatBillableHours(payload?.billedMinutes ?? 0);
+  const expectedMinutes =
+    payload?.expectedBillableMinutes ?? payload?.row.expectedBillableMinutes ?? 0;
+  const kraBilledMinutes =
+    payload?.kraBilledMinutes ?? payload?.row.totalBillableMinutes ?? 0;
+  const kraBilledHours =
+    payload?.kraBilledHours ??
+    payload?.row.totalBillableHours ??
+    formatBillableHours(kraBilledMinutes);
+  const percentOfExpected =
+    payload?.percentOfExpectedHours ??
+    payload?.row.percentOfExpectedHours ??
+    "—";
+  const legacyHours =
+    payload?.legacyBillableHours ??
+    payload?.row.legacyBillableHours ??
+    formatBillableHours(payload?.legacyBillableMinutes ?? 0);
+  const legacyMinutes =
+    payload?.legacyBillableMinutes ?? payload?.row.legacyBillableMinutes ?? 0;
+  const progressPct =
+    expectedMinutes > 0
+      ? Math.min(100, Math.round((kraBilledMinutes / expectedMinutes) * 100))
+      : 0;
 
   return (
     <section className="mt-6 rounded-xl border border-brand-green/25 bg-gradient-to-br from-brand-green/5 to-white p-5 shadow-sm">
@@ -66,7 +94,8 @@ export function MyKraBillableExpectationCard({ initialMonthKey }: Props) {
           </h2>
           <p className="mt-1 text-sm text-brand-black/70">
             Your clients meeting the monthly billable-hour expectation
-            {payload?.monthLabel ? ` for ${payload.monthLabel}` : ""}.
+            {payload?.monthLabel ? ` for ${payload.monthLabel}` : ""}. Legacy Traditional
+            Supported Employment clients are excluded from Expected hours.
           </p>
         </div>
         {loading ? (
@@ -90,23 +119,50 @@ export function MyKraBillableExpectationCard({ initialMonthKey }: Props) {
         )}
       </div>
       {!loading && !error ? (
-        <div className="mt-4 grid gap-3 sm:grid-cols-2">
-          <div className="rounded-lg border border-neutral-100 bg-white/80 px-3 py-2.5">
-            <p className="text-xs font-medium uppercase tracking-wide text-brand-black/55">
-              Hours billed so far
-            </p>
-            <p className="mt-0.5 text-lg font-semibold tabular-nums text-brand-black">
-              {billedHours} hrs
-            </p>
+        <div className="mt-4 space-y-3">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="rounded-lg border border-neutral-100 bg-white/80 px-3 py-2.5">
+              <p className="text-xs font-medium uppercase tracking-wide text-brand-black/55">
+                Toward Expected
+              </p>
+              <p className="mt-0.5 text-lg font-semibold tabular-nums text-brand-black">
+                {kraBilledHours} / {expectedHours} hrs
+                {percentOfExpected !== "—" ? (
+                  <span className="ml-2 text-sm font-medium text-brand-black/55">
+                    ({percentOfExpected})
+                  </span>
+                ) : null}
+              </p>
+            </div>
+            <div className="rounded-lg border border-neutral-100 bg-white/80 px-3 py-2.5">
+              <p className="text-xs font-medium uppercase tracking-wide text-brand-black/55">
+                Expected this month
+              </p>
+              <p className="mt-0.5 text-lg font-semibold tabular-nums text-brand-black">
+                {expectedHours} hrs
+              </p>
+            </div>
           </div>
-          <div className="rounded-lg border border-neutral-100 bg-white/80 px-3 py-2.5">
-            <p className="text-xs font-medium uppercase tracking-wide text-brand-black/55">
-              Expected this month
-            </p>
-            <p className="mt-0.5 text-lg font-semibold tabular-nums text-brand-black">
-              {expectedHours} hrs
-            </p>
+          <div
+            className="h-2 overflow-hidden rounded-full bg-neutral-200"
+            role="progressbar"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={progressPct}
+            aria-label="Billable hours toward monthly Expected"
+          >
+            <div
+              className="h-full rounded-full bg-brand-green transition-[width]"
+              style={{ width: `${progressPct}%` }}
+            />
           </div>
+          {legacyMinutes > 0 ? (
+            <p className="text-xs text-brand-black/65">
+              Legacy Traditional Supported Employment hours this month:{" "}
+              <span className="font-semibold tabular-nums text-brand-black">{legacyHours} hrs</span>
+              {" "}(tracked separately; not included in Expected)
+            </p>
+          ) : null}
         </div>
       ) : null}
     </section>
