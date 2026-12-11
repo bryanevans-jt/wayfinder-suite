@@ -77,13 +77,16 @@ export type AccountsClientListFilters = {
   where?: ClientPipelineWhere | "";
   /** Exact current service display name; empty = all. */
   service?: string;
+  /** Exact stage title (as shown in the Stage column); empty = all. */
+  stage?: string;
 };
 
 export type AccountsClientFilterOptionField =
   | "assignedEsName"
   | "counselorName"
   | "officeName"
-  | "serviceName";
+  | "serviceName"
+  | "stageTitle";
 
 /** Unique trimmed non-empty labels from rows, sorted alphabetically. */
 export function collectAccountsClientFilterOptions(
@@ -114,6 +117,7 @@ export function filterAccountsClientListRows(
   const counselor = textSortValue(filters?.counselor);
   const office = textSortValue(filters?.office);
   const service = textSortValue(filters?.service);
+  const stage = textSortValue(filters?.stage);
   const where = (filters?.where ?? "") as "" | ClientPipelineWhere;
 
   return rows.filter((row) => {
@@ -121,6 +125,7 @@ export function filterAccountsClientListRows(
     if (counselor && textSortValue(row.counselorName) !== counselor) return false;
     if (office && textSortValue(row.officeName) !== office) return false;
     if (service && textSortValue(row.serviceName) !== service) return false;
+    if (stage && textSortValue(row.stageTitle) !== stage) return false;
     if (where && row.whereKey !== where) return false;
     if (!q) return true;
     const name = row.clientName.toLowerCase();

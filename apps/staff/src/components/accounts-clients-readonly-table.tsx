@@ -67,6 +67,7 @@ export function AccountsClientsReadonlyTable({
   const [counselorFilter, setCounselorFilter] = useState("");
   const [whereFilter, setWhereFilter] = useState<"" | ClientPipelineWhere>("");
   const [serviceFilter, setServiceFilter] = useState("");
+  const [stageFilter, setStageFilter] = useState("");
   const [sortKey, setSortKey] = useState<AccountsClientListSortKey>("client");
   const [sortDir, setSortDir] = useState<AccountsClientListSortDir>("asc");
 
@@ -86,6 +87,10 @@ export function AccountsClientsReadonlyTable({
     () => collectAccountsClientFilterOptions(rows, "serviceName"),
     [rows]
   );
+  const stageOptions = useMemo(
+    () => collectAccountsClientFilterOptions(rows, "stageTitle"),
+    [rows]
+  );
 
   const filtered = useMemo(
     () =>
@@ -95,6 +100,7 @@ export function AccountsClientsReadonlyTable({
         counselor: counselorFilter,
         where: whereFilter,
         service: serviceFilter,
+        stage: stageFilter,
       }),
     [
       rows,
@@ -104,6 +110,7 @@ export function AccountsClientsReadonlyTable({
       counselorFilter,
       whereFilter,
       serviceFilter,
+      stageFilter,
     ]
   );
   const sorted = useMemo(
@@ -119,7 +126,8 @@ export function AccountsClientsReadonlyTable({
     Boolean(specialistFilter) ||
     Boolean(counselorFilter) ||
     Boolean(whereFilter) ||
-    Boolean(serviceFilter);
+    Boolean(serviceFilter) ||
+    Boolean(stageFilter);
 
   function toggleSort(nextKey: AccountsClientListSortKey) {
     setPage(1);
@@ -225,6 +233,22 @@ export function AccountsClientsReadonlyTable({
         >
           <option value="">All services</option>
           {serviceOptions.map((name) => (
+            <option key={name} value={name}>
+              {name}
+            </option>
+          ))}
+        </select>
+        <select
+          value={stageFilter}
+          onChange={(e) => {
+            setStageFilter(e.target.value);
+            setPage(1);
+          }}
+          aria-label="Filter by stage"
+          className={selectClassName}
+        >
+          <option value="">All stages</option>
+          {stageOptions.map((name) => (
             <option key={name} value={name}>
               {name}
             </option>

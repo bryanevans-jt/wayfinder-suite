@@ -88,6 +88,7 @@ describe("collectAccountsClientFilterOptions", () => {
       counselorName: "Casey Counselor",
       officeName: "Valdosta - District 2",
       serviceName: "Individual Job Placement",
+      stageTitle: "  Job Development ",
     }),
     row({
       clientId: "c2",
@@ -96,6 +97,7 @@ describe("collectAccountsClientFilterOptions", () => {
       counselorName: "Casey Counselor",
       officeName: "Macon - District 1",
       serviceName: "Supported Employment",
+      stageTitle: "Intake Call",
     }),
     row({
       clientId: "c3",
@@ -104,6 +106,7 @@ describe("collectAccountsClientFilterOptions", () => {
       counselorName: "   ",
       officeName: null,
       serviceName: "  ",
+      stageTitle: "   ",
     }),
     row({
       clientId: "c4",
@@ -112,6 +115,7 @@ describe("collectAccountsClientFilterOptions", () => {
       counselorName: "Yara Counselor",
       officeName: "Valdosta - District 2",
       serviceName: "Individual Job Placement",
+      stageTitle: "Job Development",
     }),
   ];
 
@@ -131,6 +135,10 @@ describe("collectAccountsClientFilterOptions", () => {
     assert.deepEqual(collectAccountsClientFilterOptions(rows, "serviceName"), [
       "Individual Job Placement",
       "Supported Employment",
+    ]);
+    assert.deepEqual(collectAccountsClientFilterOptions(rows, "stageTitle"), [
+      "Intake Call",
+      "Job Development",
     ]);
   });
 });
@@ -250,6 +258,20 @@ describe("filterAccountsClientListRows", () => {
     );
   });
 
+  it("filters by stage dropdown alone", () => {
+    const hit = filterAccountsClientListRows(rows, "", {
+      stage: "Job Development",
+    });
+    assert.deepEqual(
+      hit.map((r) => r.clientId).sort(),
+      ["c1", "c2"]
+    );
+    assert.equal(
+      filterAccountsClientListRows(rows, "", { stage: "Missing Stage" }).length,
+      0
+    );
+  });
+
   it("combines dropdowns with each other and with name/email search", () => {
     const combined = filterAccountsClientListRows(rows, "ada", {
       specialist: "Pat Specialist",
@@ -257,6 +279,7 @@ describe("filterAccountsClientListRows", () => {
       office: "Valdosta - District 2",
       where: "in_service",
       service: "Individual Job Placement",
+      stage: "Job Development",
     });
     assert.deepEqual(
       combined.map((r) => r.clientId),
@@ -267,6 +290,11 @@ describe("filterAccountsClientListRows", () => {
       specialist: "Morgan Specialist",
     });
     assert.equal(none.length, 0);
+
+    const stageMiss = filterAccountsClientListRows(rows, "ada", {
+      stage: "Intake Call",
+    });
+    assert.equal(stageMiss.length, 0);
   });
 
   it("blank dropdown values do not exclude unassigned rows", () => {
@@ -276,6 +304,7 @@ describe("filterAccountsClientListRows", () => {
       office: undefined,
       where: "",
       service: undefined,
+      stage: "",
     });
     assert.equal(hit.length, 3);
     assert.ok(hit.some((r) => r.clientId === "c3"));
