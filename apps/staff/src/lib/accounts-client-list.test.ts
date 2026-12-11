@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   canAccessAccountsClientsList,
+  collectAccountsClientFilterOptions,
   compareAccountsClientOptionalLabel,
   filterAccountsClientListRows,
   resolveAccountsClientSupervisorUserId,
@@ -76,6 +77,54 @@ describe("resolveAccountsClientSupervisorUserId", () => {
   });
 });
 
+describe("collectAccountsClientFilterOptions", () => {
+  const rows = [
+    row({
+      clientId: "c1",
+      clientName: "Ada",
+      assignedEsName: "  Pat Specialist ",
+      counselorName: "Casey Counselor",
+      districtLabel: "District 2",
+    }),
+    row({
+      clientId: "c2",
+      clientName: "Grace",
+      assignedEsName: "Morgan Specialist",
+      counselorName: "Casey Counselor",
+      districtLabel: "District 1",
+    }),
+    row({
+      clientId: "c3",
+      clientName: "Zoe",
+      assignedEsName: null,
+      counselorName: "   ",
+      districtLabel: null,
+    }),
+    row({
+      clientId: "c4",
+      clientName: "Alan",
+      assignedEsName: "Pat Specialist",
+      counselorName: "Yara Counselor",
+      districtLabel: "District 2",
+    }),
+  ];
+
+  it("dedupes, trims, drops blanks, and sorts alphabetically", () => {
+    assert.deepEqual(collectAccountsClientFilterOptions(rows, "assignedEsName"), [
+      "Morgan Specialist",
+      "Pat Specialist",
+    ]);
+    assert.deepEqual(collectAccountsClientFilterOptions(rows, "counselorName"), [
+      "Casey Counselor",
+      "Yara Counselor",
+    ]);
+    assert.deepEqual(collectAccountsClientFilterOptions(rows, "districtLabel"), [
+      "District 1",
+      "District 2",
+    ]);
+  });
+});
+
 describe("filterAccountsClientListRows", () => {
   const rows = [
     row({
@@ -94,7 +143,19 @@ describe("filterAccountsClientListRows", () => {
       sortLastName: "Hopper",
       sortFirstName: "Grace",
       stageTitle: "Job Development",
+      assignedEsName: "Morgan Specialist",
+      counselorName: "Yara Counselor",
+      districtLabel: "District 1",
       supervisorName: "Sam Supervisor",
+    }),
+    row({
+      clientId: "c3",
+      clientName: "Zoe Unassigned",
+      sortLastName: "Unassigned",
+      sortFirstName: "Zoe",
+      assignedEsName: null,
+      counselorName: null,
+      districtLabel: null,
     }),
   ];
 
@@ -104,13 +165,96 @@ describe("filterAccountsClientListRows", () => {
     assert.equal(hit[0]?.clientId, "c1");
   });
 
-  it("filters by counselor and district", () => {
+  it("filters by counselor and district text search", () => {
     assert.equal(filterAccountsClientListRows(rows, "casey").length, 1);
     assert.equal(filterAccountsClientListRows(rows, "district 2").length, 1);
   });
 
   it("returns all rows for empty query", () => {
-    assert.equal(filterAccountsClientListRows(rows, "  ").length, 2);
+    assert.equal(filterAccountsClientListRows(rows, "  ").length, 3);
+  });
+
+  it("filters by specialist dropdown alone", () => {
+    const hit = filterAccountsClientListRows(rows, "", { specialist: "Pat Specialist" });
+    assert.deepEqual(
+      hit.map((r) => r.clientId),
+      ["c1"]
+    );
+  });
+
+  it("filters by counselor dropdown alone", () => {
+    const hit = filterAccountsClientListRows(rows, "", { counselor: "Yara Counselor" });
+    assert.deepEqual(
+      hit.map((r) => r.clientId),
+      ["c2"]
+    );
+  });
+
+  it("filters by district dropdown alone", () => {
+    const hit = filterAccountsClientListRows(rows, "", { district: "District 1" });
+    assert.deepEqual(
+      hit.map((r) => r.clientId),
+      ["c2"]
+    );
+  });
+
+  it("combines dropdowns with each other and with search", () => {
+    const combined = filterAccountsClientListRows(rows, "ada", {
+      specialist: "Pat Specialist",
+      counselor: "Casey Counselor",
+      district: "District 2",
+    });
+    assert.deepEqual(
+      combined.map((r) => r.clientId),
+      ["c1"]
+    );
+
+    const none = filterAccountsClientListRows(rows, "ada", {
+      specialist: "Morgan Specialist",
+    });
+    assert.equal(none.length, 0);
+  });
+
+  it("blank dropdown values do not exclude unassigned rows", () => {
+    const hit = filterAccountsClientListRows(rows, "", {
+      specialist: "  ",
+      counselor: "",
+      district: undefined,
+    });
+    assert.equal(hit.length, 3);
+    assert.ok(hit.some((r) => r.clientId === "c3"));
+  });
+
+  it("works with sorting after dropdown filters", () => {
+    const filtered = filterAccountsClientListRows(rows, "", {
+      district: "District 2",
+    });
+    const sorted = sortAccountsClientListRows(filtered, "specialist", "asc");
+    assert.deepEqual(
+      sorted.map((r) => r.clientId),
+      ["c1"]
+    );
+
+    const multi = filterAccountsClientListRows(
+      [
+        ...rows,
+        row({
+          clientId: "c4",
+          clientName: "Alan Turing",
+          sortLastName: "Turing",
+          sortFirstName: "Alan",
+          assignedEsName: "Morgan Specialist",
+          counselorName: "Casey Counselor",
+          districtLabel: "District 2",
+        }),
+      ],
+      "",
+      { district: "District 2" }
+    );
+    assert.deepEqual(
+      sortAccountsClientListRows(multi, "specialist", "asc").map((r) => r.clientId),
+      ["c4", "c1"]
+    );
   });
 });
 

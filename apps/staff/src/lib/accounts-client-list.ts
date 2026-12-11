@@ -46,6 +46,10 @@ export type AccountsClientListSortKey =
 
 export type AccountsClientListSortDir = "asc" | "desc";
 
+function textSortValue(value: string | null | undefined): string {
+  return (value ?? "").trim();
+}
+
 /** Accounts Clients list: view profiles, but not the ES/TS caseload board. */
 export function canAccessAccountsClientsList(
   role: string | null | undefined
@@ -53,14 +57,49 @@ export function canAccessAccountsClientsList(
   return canViewClientProfiles(role) && !isFieldSpecialistRole(role);
 }
 
-/** Pure: filter by name haystack (case-insensitive). */
+export type AccountsClientListFilters = {
+  /** Exact Employment Specialist display name; empty = all. */
+  specialist?: string;
+  /** Exact counselor display name; empty = all. */
+  counselor?: string;
+  /** Exact district/region label; empty = all. */
+  district?: string;
+};
+
+/** Unique trimmed non-empty labels from rows, sorted alphabetically. */
+export function collectAccountsClientFilterOptions(
+  rows: readonly AccountsClientListRow[],
+  field: "assignedEsName" | "counselorName" | "districtLabel"
+): string[] {
+  const values = new Set<string>();
+  for (const row of rows) {
+    const label = textSortValue(row[field]);
+    if (label) values.add(label);
+  }
+  return Array.from(values).sort((a, b) =>
+    a.localeCompare(b, undefined, { sensitivity: "base", numeric: true })
+  );
+}
+
+/**
+ * Pure: filter by text haystack (case-insensitive) and optional exact dropdowns
+ * for specialist / counselor / district.
+ */
 export function filterAccountsClientListRows(
   rows: readonly AccountsClientListRow[],
-  query: string
+  query: string,
+  filters?: AccountsClientListFilters
 ): AccountsClientListRow[] {
   const q = query.trim().toLowerCase();
-  if (!q) return [...rows];
+  const specialist = textSortValue(filters?.specialist);
+  const counselor = textSortValue(filters?.counselor);
+  const district = textSortValue(filters?.district);
+
   return rows.filter((row) => {
+    if (specialist && textSortValue(row.assignedEsName) !== specialist) return false;
+    if (counselor && textSortValue(row.counselorName) !== counselor) return false;
+    if (district && textSortValue(row.districtLabel) !== district) return false;
+    if (!q) return true;
     const hay = [
       row.clientName,
       row.serviceName ?? "",
@@ -74,10 +113,6 @@ export function filterAccountsClientListRows(
       .toLowerCase();
     return hay.includes(q);
   });
-}
-
-function textSortValue(value: string | null | undefined): string {
-  return (value ?? "").trim();
 }
 
 /**

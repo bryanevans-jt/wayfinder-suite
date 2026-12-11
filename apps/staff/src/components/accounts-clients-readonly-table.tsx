@@ -6,6 +6,7 @@ import {
 } from "@/components/client-list-pagination";
 import { ViewArchivedToggle } from "@/components/view-archived-toggle";
 import {
+  collectAccountsClientFilterOptions,
   filterAccountsClientListRows,
   sortAccountsClientListRows,
   type AccountsClientListRow,
@@ -59,12 +60,33 @@ export function AccountsClientsReadonlyTable({
   showArchivedToggle = true,
 }: Props) {
   const [query, setQuery] = useState("");
+  const [specialistFilter, setSpecialistFilter] = useState("");
+  const [counselorFilter, setCounselorFilter] = useState("");
+  const [districtFilter, setDistrictFilter] = useState("");
   const [sortKey, setSortKey] = useState<AccountsClientListSortKey>("client");
   const [sortDir, setSortDir] = useState<AccountsClientListSortDir>("asc");
 
+  const specialistOptions = useMemo(
+    () => collectAccountsClientFilterOptions(rows, "assignedEsName"),
+    [rows]
+  );
+  const counselorOptions = useMemo(
+    () => collectAccountsClientFilterOptions(rows, "counselorName"),
+    [rows]
+  );
+  const districtOptions = useMemo(
+    () => collectAccountsClientFilterOptions(rows, "districtLabel"),
+    [rows]
+  );
+
   const filtered = useMemo(
-    () => filterAccountsClientListRows(rows, query),
-    [rows, query]
+    () =>
+      filterAccountsClientListRows(rows, query, {
+        specialist: specialistFilter,
+        counselor: counselorFilter,
+        district: districtFilter,
+      }),
+    [rows, query, specialistFilter, counselorFilter, districtFilter]
   );
   const sorted = useMemo(
     () => sortAccountsClientListRows(filtered, sortKey, sortDir),
@@ -72,6 +94,12 @@ export function AccountsClientsReadonlyTable({
   );
   const { pageSize, setPageSize, page, setPage, totalPages, pageItems, totalCount } =
     useClientListPagination(sorted);
+
+  const filtersActive =
+    Boolean(query.trim()) ||
+    Boolean(specialistFilter) ||
+    Boolean(counselorFilter) ||
+    Boolean(districtFilter);
 
   function toggleSort(nextKey: AccountsClientListSortKey) {
     setPage(1);
@@ -83,11 +111,14 @@ export function AccountsClientsReadonlyTable({
     setSortDir("asc");
   }
 
+  const selectClassName =
+    "mt-1 block w-56 max-w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm";
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-end gap-3">
         <label className="text-sm text-brand-black/80">
-          Search by name
+          Search
           <input
             type="search"
             value={query}
@@ -95,9 +126,63 @@ export function AccountsClientsReadonlyTable({
               setQuery(e.target.value);
               setPage(1);
             }}
-            placeholder="Client name…"
+            placeholder="Client, specialist, counselor, district…"
             className="mt-1 block w-72 max-w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm"
           />
+        </label>
+        <label className="text-sm text-brand-black/80">
+          Employment Specialist
+          <select
+            value={specialistFilter}
+            onChange={(e) => {
+              setSpecialistFilter(e.target.value);
+              setPage(1);
+            }}
+            className={selectClassName}
+          >
+            <option value="">All Employment Specialists</option>
+            {specialistOptions.map((name) => (
+              <option key={name} value={name}>
+                {name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="text-sm text-brand-black/80">
+          Counselor
+          <select
+            value={counselorFilter}
+            onChange={(e) => {
+              setCounselorFilter(e.target.value);
+              setPage(1);
+            }}
+            className={selectClassName}
+          >
+            <option value="">All counselors</option>
+            {counselorOptions.map((name) => (
+              <option key={name} value={name}>
+                {name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="text-sm text-brand-black/80">
+          District
+          <select
+            value={districtFilter}
+            onChange={(e) => {
+              setDistrictFilter(e.target.value);
+              setPage(1);
+            }}
+            className={selectClassName}
+          >
+            <option value="">All districts</option>
+            {districtOptions.map((name) => (
+              <option key={name} value={name}>
+                {name}
+              </option>
+            ))}
+          </select>
         </label>
         {showArchivedToggle ? (
           <div className="pb-2">
@@ -108,7 +193,11 @@ export function AccountsClientsReadonlyTable({
         ) : null}
         <p className="pb-2 text-xs text-brand-black/55">
           {totalCount} client{totalCount === 1 ? "" : "s"}
-          {query.trim() ? " matching search" : includeArchived ? " (active + closed/archived)" : ""}{" "}
+          {filtersActive
+            ? " matching filters"
+            : includeArchived
+              ? " (active + closed/archived)"
+              : ""}{" "}
           · view-only
         </p>
       </div>
@@ -200,8 +289,8 @@ export function AccountsClientsReadonlyTable({
                   colSpan={8}
                   className="px-3 py-8 text-center text-brand-black/55"
                 >
-                  {query.trim()
-                    ? "No clients match that search."
+                  {filtersActive
+                    ? "No clients match those filters."
                     : includeArchived
                       ? "No clients found."
                       : "No active clients found. Turn on “View archived clients” to see Closed/Archived."}
