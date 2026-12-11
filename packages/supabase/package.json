@@ -68,6 +68,8 @@
     "./client-authorization-lock": "./src/client-authorization-lock.ts",
     "./client-authorizations": "./src/client-authorizations.ts",
     "./authorization-completion": "./src/authorization-completion.ts",
+    "./ended-authorizations": "./src/ended-authorizations.ts",
+    "./ended-authorizations-data": "./src/ended-authorizations-data.ts",
     "./prior-enrollment-search": "./src/prior-enrollment-search.ts",
     "./prior-enrollment-link": "./src/prior-enrollment-link.ts",
     "./referral-field-specialists": "./src/referral-field-specialists.ts",

@@ -154,6 +154,12 @@ const ijpBillingNav: StaffNavItem = {
   match: (p) => p.startsWith("/dashboard/ijp-billing"),
 };
 
+const endedAuthorizationsNav: StaffNavItem = {
+  href: "/dashboard/ended-authorizations",
+  label: "Ended Authorizations",
+  match: (p) => p.startsWith("/dashboard/ended-authorizations"),
+};
+
 const communityPartnersNav: StaffNavItem = {
   href: COMMUNITY_PARTNERS_PATH,
   label: "Community Partners",
@@ -389,6 +395,7 @@ export function staffNavSectionsForRole(
     if (isVocationalDirectorRole(staffRole)) {
       daily.push(reportingNav);
     }
+    daily.push(endedAuthorizationsNav);
     return withHelpAndProfile(
       [
         {
@@ -440,6 +447,7 @@ export function staffNavSectionsForRole(
                   referralQueueNav,
                   intakeBillingNav,
                   ijpBillingNav,
+                  endedAuthorizationsNav,
                   {
                     href: "/dashboard/wrt",
                     label: "WRT",
@@ -493,6 +501,7 @@ export function staffNavSectionsForRole(
                   referralQueueNav,
                   intakeBillingNav,
                   ijpBillingNav,
+                  endedAuthorizationsNav,
                   {
                     href: "/dashboard/wrt",
                     label: "WRT",
@@ -574,6 +583,7 @@ export function staffNavSectionsForRole(
                 },
                 intakeBillingNav,
                 ijpBillingNav,
+                endedAuthorizationsNav,
                 billableHoursNav,
                 dataExportsNav,
               ],
