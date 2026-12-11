@@ -19,7 +19,7 @@ describe("assigned vocational director IJP / contact-log role gates", () => {
     assert.equal(roleMayAccessAssignedIjpSignature("transition_director"), false);
   });
 
-  it("lets vocational directors write contact logs for assigned caseload", () => {
+  it("includes vocational directors on contact-log write surfaces (org-wide access mode)", () => {
     assert.equal(roleMayWorkAssignedCaseload("vocational_director"), true);
     assert.equal(roleMayWorkAssignedCaseload("transition_director"), false);
   });

@@ -77,7 +77,11 @@ export function caseloadAssigneeMutationGates(opts: {
   };
 }
 
-/** Roles that may write contact logs / IJP for clients they own via es_client_assignments. */
+/**
+ * Roles that may hit assigned-caseload write surfaces (contact logs, IJP).
+ * Vocational directors are included for contact-log APIs but write org-wide
+ * (see `contactLogClientAccessMode`); IJP signature stays assignment-bound.
+ */
 export function roleMayWorkAssignedCaseload(role: string | null | undefined): boolean {
   return (
     isFieldSpecialistRole(role) ||

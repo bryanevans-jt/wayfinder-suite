@@ -331,7 +331,7 @@ function sectionsForRole(role: string | null): Section[] {
           "As Director of Development & Vocational Services you oversee all vocational cases — above Regional Supervisors, Transition Specialists, and Employment Specialists — including unassigned clients. You can change specialist and supervisor assignments.",
         steps: [
           "Director Home → open Clients & caseloads, Billable Hours / KRA, or Rendezvous Team Calendar.",
-          "My caseload lists clients assigned directly to you (contact logs, IJP attestations, and the client activity report for those cases).",
+          "My caseload lists clients assigned directly to you (needed for IJP attestations). Contact logs and progress reports work for any client.",
           "Account → My Profile, Our Team, and Help.",
         ],
       },

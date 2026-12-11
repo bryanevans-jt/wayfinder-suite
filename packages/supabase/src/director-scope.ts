@@ -10,7 +10,9 @@
 
 import {
   isDirectorRole,
+  isFieldSpecialistRole,
   isReadOnlyStaffRole,
+  isSupervisorRole,
   isTransitionDirectorRole,
   isVocationalDirectorRole,
   normalizeRole,
@@ -115,8 +117,9 @@ export function isDirectorBlockedStaffPath(pathname: string): boolean {
 
 /**
  * Route-level gate shared by contact-logs-daily, VPR, vocational-service-rendered,
- * and client-activity-report: active vocational directors may submit/export for any
- * client (matches Reports org-wide caseload; assignment is not required).
+ * client-activity-report, and `/api/es/contact-log`: active vocational directors may
+ * submit/export/create notes for any client (matches Reports org-wide caseload;
+ * assignment is not required).
  *
  * `assignedToClient` is accepted for call-site compatibility and ignored.
  */
@@ -127,6 +130,27 @@ export function vocationalDirectorAssignedClientAccess(opts: {
   void opts.assignedToClient;
   if (!isVocationalDirectorRole(opts.role)) return "not_applicable";
   return "allow";
+}
+
+/**
+ * How `/api/es/contact-log` (and related write helpers) resolve client access by role.
+ * Vocational directors are org-wide; field specialists stay assignment-bound;
+ * supervisors use team scope. Other roles are denied here (callers may still have
+ * separate admin/portal paths).
+ */
+export type ContactLogClientAccessMode =
+  | "vocational_director_any_client"
+  | "field_assigned"
+  | "supervisor_scope"
+  | "deny";
+
+export function contactLogClientAccessMode(
+  role: string | null | undefined
+): ContactLogClientAccessMode {
+  if (isVocationalDirectorRole(role)) return "vocational_director_any_client";
+  if (isFieldSpecialistRole(role)) return "field_assigned";
+  if (isSupervisorRole(role)) return "supervisor_scope";
+  return "deny";
 }
 
 /** Paths directors may open (GET). Anything else under /dashboard or /api is blocked. */

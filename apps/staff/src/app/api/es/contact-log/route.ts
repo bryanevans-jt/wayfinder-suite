@@ -3,12 +3,8 @@ import { recordContactLogEvent } from "@/lib/contact-log-events";
 import { clientInSupervisorScope, loadSupervisorScope } from "@/lib/supervisor-client-scope";
 import { esIsAssignedToClient } from "@/lib/es-caseload-data";
 import { roleMayWorkAssignedCaseload } from "@wayfinder/supabase/caseload-assignee";
-import {
-  createServerClient,
-  isFieldSpecialistRole,
-  isSupervisorRole,
-  isVocationalDirectorRole,
-} from "@wayfinder/supabase";
+import { contactLogClientAccessMode } from "@wayfinder/supabase/director-scope";
+import { createServerClient } from "@wayfinder/supabase";
 import { createServiceRoleClient } from "@wayfinder/supabase/admin-server";
 import {
   finishActionFailure,
@@ -99,10 +95,14 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: false, error: "Client is required." }, { status: 400 });
   }
 
+  const accessMode = contactLogClientAccessMode(session.effectiveRole);
   let allowed = false;
-  if (isFieldSpecialistRole(session.effectiveRole) || isVocationalDirectorRole(session.effectiveRole)) {
+  if (accessMode === "vocational_director_any_client") {
+    // Org-wide: any client (parity with Reports / VPR after RAM-41).
+    allowed = true;
+  } else if (accessMode === "field_assigned") {
     allowed = await esIsAssignedToClient(session.effectiveUserId, clientId);
-  } else if (isSupervisorRole(session.effectiveRole)) {
+  } else if (accessMode === "supervisor_scope") {
     const scope = await loadSupervisorScope(admin, session.effectiveUserId);
     allowed = await clientInSupervisorScope(admin, scope, clientId);
   }
@@ -223,10 +223,13 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ ok: false, error: "Notes are required." }, { status: 400 });
   }
 
+  const accessMode = contactLogClientAccessMode(session.effectiveRole);
   let allowed = false;
-  if (isFieldSpecialistRole(session.effectiveRole) || isVocationalDirectorRole(session.effectiveRole)) {
+  if (accessMode === "vocational_director_any_client") {
+    allowed = true;
+  } else if (accessMode === "field_assigned") {
     allowed = await esIsAssignedToClient(session.effectiveUserId, clientId);
-  } else if (isSupervisorRole(session.effectiveRole)) {
+  } else if (accessMode === "supervisor_scope") {
     const scope = await loadSupervisorScope(admin, session.effectiveUserId);
     allowed = await clientInSupervisorScope(admin, scope, clientId);
   }

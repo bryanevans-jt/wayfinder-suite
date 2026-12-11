@@ -98,9 +98,9 @@ export default async function DirectorHomePage() {
         {isVocationalDirectorRole(role) ? (
           <li className="rounded-2xl border border-dashed border-brand-green/25 bg-brand-green/5 px-5 py-4 text-sm text-brand-black/65">
             Vocational services in scope: supported employment, IJP, WRT, and job coaching via client
-            and billable-hour views. Reassign specialists and supervisor links on any vocational
-            case. Clients assigned to you above also unlock contact logs, IJP attestations, and the
-            client activity report for those cases.
+            and billable-hour views. Reassign specialists and supervisor links on any case. You can
+            create contact logs and submit/export progress reports for any client. IJP attestations
+            still require the client to be assigned to you.
           </li>
         ) : null}
         <li>

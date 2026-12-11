@@ -11,6 +11,7 @@ import {
   isDirectorMutationAllowedPath,
   isDirectorVisibleStaffRole,
   isReadOnlySafeHttpMethod,
+  contactLogClientAccessMode,
   vocationalDirectorAssignedClientAccess,
   vocationalDirectorMaySeeClient,
 } from "./director-scope";
@@ -269,6 +270,7 @@ describe("vocationalDirectorAssignedClientAccess (progress-report routes)", () =
     "api/clients/[id]/vpr",
     "api/exports/vocational-service-rendered",
     "api/exports/client-activity-report",
+    "api/es/contact-log",
   ] as const;
 
   for (const route of routes) {
@@ -326,5 +328,26 @@ describe("vocationalDirectorAssignedClientAccess (progress-report routes)", () =
       );
     });
   }
+});
+
+describe("contactLogClientAccessMode", () => {
+  it("lets vocational directors create notes for any client (unassigned included)", () => {
+    assert.equal(
+      contactLogClientAccessMode("vocational_director"),
+      "vocational_director_any_client"
+    );
+  });
+
+  it("keeps field specialists assignment-bound and supervisors scope-bound", () => {
+    assert.equal(contactLogClientAccessMode("es"), "field_assigned");
+    assert.equal(contactLogClientAccessMode("transition_specialist"), "field_assigned");
+    assert.equal(contactLogClientAccessMode("supervisor"), "supervisor_scope");
+  });
+
+  it("denies transition directors and admin-tier on this ES contact-log path", () => {
+    assert.equal(contactLogClientAccessMode("transition_director"), "deny");
+    assert.equal(contactLogClientAccessMode("admin"), "deny");
+    assert.equal(contactLogClientAccessMode("operations_specialist"), "deny");
+  });
 });
 

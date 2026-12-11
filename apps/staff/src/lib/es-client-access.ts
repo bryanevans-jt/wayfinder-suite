@@ -1,8 +1,14 @@
-import { createServerClient, isFieldSpecialistRole, isSupervisorRole } from "@wayfinder/supabase";
+import {
+  createServerClient,
+  isFieldSpecialistRole,
+  isSupervisorRole,
+  isVocationalDirectorRole,
+} from "@wayfinder/supabase";
 import { createServiceRoleClient } from "@wayfinder/supabase/admin-server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { assertNotPreviewMutation, getAppSession } from "@wayfinder/supabase/preview-server";
 import { esIsAssignedToClient } from "@/lib/es-caseload-data";
+import { directorCanAccessClient } from "@/lib/director-client-access";
 import {
   clientInSupervisorScope,
   loadSupervisorScope,
@@ -42,7 +48,10 @@ export async function assertStaffClientWriteAccess(
 
   let allowed = false;
 
-  if (isFieldSpecialistRole(session.effectiveRole)) {
+  if (isVocationalDirectorRole(session.effectiveRole)) {
+    // Org-wide contact-log / casework writes (not assignment-bound).
+    allowed = await directorCanAccessClient(admin, session.effectiveRole, clientId);
+  } else if (isFieldSpecialistRole(session.effectiveRole)) {
     if (session.isTrainingDemoHandoff) {
       const { data: client } = await admin
         .from("clients")
