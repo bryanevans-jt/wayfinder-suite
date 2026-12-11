@@ -14,15 +14,17 @@ function row(
   partial: Partial<AccountsClientListRow> & { clientId: string; clientName: string }
 ): AccountsClientListRow {
   return {
+    contactEmail: null,
     sortLastName: "Z",
     sortFirstName: "A",
     serviceName: null,
     stageTitle: null,
     assignedEsName: null,
     counselorName: null,
-    districtLabel: null,
+    officeName: null,
     supervisorName: null,
     archivedAt: null,
+    whereKey: "in_service",
     ...partial,
   };
 }
@@ -84,28 +86,32 @@ describe("collectAccountsClientFilterOptions", () => {
       clientName: "Ada",
       assignedEsName: "  Pat Specialist ",
       counselorName: "Casey Counselor",
-      districtLabel: "District 2",
+      officeName: "Valdosta - District 2",
+      serviceName: "Individual Job Placement",
     }),
     row({
       clientId: "c2",
       clientName: "Grace",
       assignedEsName: "Morgan Specialist",
       counselorName: "Casey Counselor",
-      districtLabel: "District 1",
+      officeName: "Macon - District 1",
+      serviceName: "Supported Employment",
     }),
     row({
       clientId: "c3",
       clientName: "Zoe",
       assignedEsName: null,
       counselorName: "   ",
-      districtLabel: null,
+      officeName: null,
+      serviceName: "  ",
     }),
     row({
       clientId: "c4",
       clientName: "Alan",
       assignedEsName: "Pat Specialist",
       counselorName: "Yara Counselor",
-      districtLabel: "District 2",
+      officeName: "Valdosta - District 2",
+      serviceName: "Individual Job Placement",
     }),
   ];
 
@@ -118,9 +124,13 @@ describe("collectAccountsClientFilterOptions", () => {
       "Casey Counselor",
       "Yara Counselor",
     ]);
-    assert.deepEqual(collectAccountsClientFilterOptions(rows, "districtLabel"), [
-      "District 1",
-      "District 2",
+    assert.deepEqual(collectAccountsClientFilterOptions(rows, "officeName"), [
+      "Macon - District 1",
+      "Valdosta - District 2",
+    ]);
+    assert.deepEqual(collectAccountsClientFilterOptions(rows, "serviceName"), [
+      "Individual Job Placement",
+      "Supported Employment",
     ]);
   });
 });
@@ -130,44 +140,59 @@ describe("filterAccountsClientListRows", () => {
     row({
       clientId: "c1",
       clientName: "Ada Lovelace",
+      contactEmail: "ada@example.com",
       sortLastName: "Lovelace",
       sortFirstName: "Ada",
       serviceName: "Individual Job Placement",
       assignedEsName: "Pat Specialist",
       counselorName: "Casey Counselor",
-      districtLabel: "District 2",
+      officeName: "Valdosta - District 2",
+      whereKey: "in_service",
+      stageTitle: "Job Development",
     }),
     row({
       clientId: "c2",
       clientName: "Grace Hopper",
+      contactEmail: "grace@example.com",
       sortLastName: "Hopper",
       sortFirstName: "Grace",
       stageTitle: "Job Development",
+      serviceName: "Supported Employment",
       assignedEsName: "Morgan Specialist",
       counselorName: "Yara Counselor",
-      districtLabel: "District 1",
+      officeName: "Macon - District 1",
+      whereKey: "intake",
       supervisorName: "Sam Supervisor",
     }),
     row({
       clientId: "c3",
       clientName: "Zoe Unassigned",
+      contactEmail: null,
       sortLastName: "Unassigned",
       sortFirstName: "Zoe",
       assignedEsName: null,
       counselorName: null,
-      districtLabel: null,
+      officeName: null,
+      whereKey: "closed",
+      archivedAt: "2026-01-01T00:00:00Z",
     }),
   ];
 
-  it("filters by client name case-insensitively", () => {
+  it("searches by client name case-insensitively", () => {
     const hit = filterAccountsClientListRows(rows, "lovelace");
     assert.equal(hit.length, 1);
     assert.equal(hit[0]?.clientId, "c1");
   });
 
-  it("filters by counselor and district text search", () => {
-    assert.equal(filterAccountsClientListRows(rows, "casey").length, 1);
-    assert.equal(filterAccountsClientListRows(rows, "district 2").length, 1);
+  it("searches by client email", () => {
+    const hit = filterAccountsClientListRows(rows, "grace@example");
+    assert.equal(hit.length, 1);
+    assert.equal(hit[0]?.clientId, "c2");
+  });
+
+  it("does not match specialist/office text in the name/email search box", () => {
+    assert.equal(filterAccountsClientListRows(rows, "casey").length, 0);
+    assert.equal(filterAccountsClientListRows(rows, "valdosta").length, 0);
   });
 
   it("returns all rows for empty query", () => {
@@ -190,19 +215,48 @@ describe("filterAccountsClientListRows", () => {
     );
   });
 
-  it("filters by district dropdown alone", () => {
-    const hit = filterAccountsClientListRows(rows, "", { district: "District 1" });
+  it("filters by office dropdown alone", () => {
+    const hit = filterAccountsClientListRows(rows, "", {
+      office: "Macon - District 1",
+    });
     assert.deepEqual(
       hit.map((r) => r.clientId),
       ["c2"]
     );
   });
 
-  it("combines dropdowns with each other and with search", () => {
+  it("filters by where-they-are / stage pipeline alone", () => {
+    assert.deepEqual(
+      filterAccountsClientListRows(rows, "", { where: "intake" }).map((r) => r.clientId),
+      ["c2"]
+    );
+    assert.deepEqual(
+      filterAccountsClientListRows(rows, "", { where: "closed" }).map((r) => r.clientId),
+      ["c3"]
+    );
+    assert.deepEqual(
+      filterAccountsClientListRows(rows, "", { where: "in_service" }).map((r) => r.clientId),
+      ["c1"]
+    );
+  });
+
+  it("filters by service dropdown alone", () => {
+    const hit = filterAccountsClientListRows(rows, "", {
+      service: "Supported Employment",
+    });
+    assert.deepEqual(
+      hit.map((r) => r.clientId),
+      ["c2"]
+    );
+  });
+
+  it("combines dropdowns with each other and with name/email search", () => {
     const combined = filterAccountsClientListRows(rows, "ada", {
       specialist: "Pat Specialist",
       counselor: "Casey Counselor",
-      district: "District 2",
+      office: "Valdosta - District 2",
+      where: "in_service",
+      service: "Individual Job Placement",
     });
     assert.deepEqual(
       combined.map((r) => r.clientId),
@@ -219,22 +273,15 @@ describe("filterAccountsClientListRows", () => {
     const hit = filterAccountsClientListRows(rows, "", {
       specialist: "  ",
       counselor: "",
-      district: undefined,
+      office: undefined,
+      where: "",
+      service: undefined,
     });
     assert.equal(hit.length, 3);
     assert.ok(hit.some((r) => r.clientId === "c3"));
   });
 
   it("works with sorting after dropdown filters", () => {
-    const filtered = filterAccountsClientListRows(rows, "", {
-      district: "District 2",
-    });
-    const sorted = sortAccountsClientListRows(filtered, "specialist", "asc");
-    assert.deepEqual(
-      sorted.map((r) => r.clientId),
-      ["c1"]
-    );
-
     const multi = filterAccountsClientListRows(
       [
         ...rows,
@@ -245,11 +292,13 @@ describe("filterAccountsClientListRows", () => {
           sortFirstName: "Alan",
           assignedEsName: "Morgan Specialist",
           counselorName: "Casey Counselor",
-          districtLabel: "District 2",
+          officeName: "Valdosta - District 2",
+          serviceName: "Individual Job Placement",
+          whereKey: "in_service",
         }),
       ],
       "",
-      { district: "District 2" }
+      { office: "Valdosta - District 2" }
     );
     assert.deepEqual(
       sortAccountsClientListRows(multi, "specialist", "asc").map((r) => r.clientId),
@@ -276,7 +325,7 @@ describe("sortAccountsClientListRows", () => {
       sortFirstName: "Zoe",
       assignedEsName: null,
       counselorName: "Yara Counselor",
-      districtLabel: null,
+      officeName: null,
     }),
     row({
       clientId: "c-pat",
@@ -285,7 +334,7 @@ describe("sortAccountsClientListRows", () => {
       sortFirstName: "Ada",
       assignedEsName: "Pat Specialist",
       counselorName: "Casey Counselor",
-      districtLabel: "District 3",
+      officeName: "Valdosta - District 3",
     }),
     row({
       clientId: "c-morgan",
@@ -294,7 +343,7 @@ describe("sortAccountsClientListRows", () => {
       sortFirstName: "Grace",
       assignedEsName: "Morgan Specialist",
       counselorName: null,
-      districtLabel: "District 1",
+      officeName: "Macon - District 1",
     }),
   ];
 
@@ -314,11 +363,11 @@ describe("sortAccountsClientListRows", () => {
     assert.deepEqual(desc, ["c-null-es", "c-pat", "c-morgan"]);
   });
 
-  it("sorts by district ascending and descending with nulls last", () => {
-    const asc = sortAccountsClientListRows(rows, "district", "asc").map((r) => r.clientId);
+  it("sorts by office ascending and descending with nulls last", () => {
+    const asc = sortAccountsClientListRows(rows, "office", "asc").map((r) => r.clientId);
     assert.deepEqual(asc, ["c-morgan", "c-pat", "c-null-es"]);
 
-    const desc = sortAccountsClientListRows(rows, "district", "desc").map((r) => r.clientId);
+    const desc = sortAccountsClientListRows(rows, "office", "desc").map((r) => r.clientId);
     assert.deepEqual(desc, ["c-pat", "c-morgan", "c-null-es"]);
   });
 

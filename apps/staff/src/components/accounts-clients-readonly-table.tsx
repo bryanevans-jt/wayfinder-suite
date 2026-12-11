@@ -6,12 +6,14 @@ import {
 } from "@/components/client-list-pagination";
 import { ViewArchivedToggle } from "@/components/view-archived-toggle";
 import {
+  CLIENT_PIPELINE_WHERE_LABELS,
   collectAccountsClientFilterOptions,
   filterAccountsClientListRows,
   sortAccountsClientListRows,
   type AccountsClientListRow,
   type AccountsClientListSortDir,
   type AccountsClientListSortKey,
+  type ClientPipelineWhere,
 } from "@/lib/accounts-client-list";
 import { isRemovedFromEsCaseload } from "@wayfinder/supabase/client-archive";
 import Link from "next/link";
@@ -60,12 +62,18 @@ export function AccountsClientsReadonlyTable({
   showArchivedToggle = true,
 }: Props) {
   const [query, setQuery] = useState("");
+  const [officeFilter, setOfficeFilter] = useState("");
   const [specialistFilter, setSpecialistFilter] = useState("");
   const [counselorFilter, setCounselorFilter] = useState("");
-  const [districtFilter, setDistrictFilter] = useState("");
+  const [whereFilter, setWhereFilter] = useState<"" | ClientPipelineWhere>("");
+  const [serviceFilter, setServiceFilter] = useState("");
   const [sortKey, setSortKey] = useState<AccountsClientListSortKey>("client");
   const [sortDir, setSortDir] = useState<AccountsClientListSortDir>("asc");
 
+  const officeOptions = useMemo(
+    () => collectAccountsClientFilterOptions(rows, "officeName"),
+    [rows]
+  );
   const specialistOptions = useMemo(
     () => collectAccountsClientFilterOptions(rows, "assignedEsName"),
     [rows]
@@ -74,19 +82,29 @@ export function AccountsClientsReadonlyTable({
     () => collectAccountsClientFilterOptions(rows, "counselorName"),
     [rows]
   );
-  const districtOptions = useMemo(
-    () => collectAccountsClientFilterOptions(rows, "districtLabel"),
+  const serviceOptions = useMemo(
+    () => collectAccountsClientFilterOptions(rows, "serviceName"),
     [rows]
   );
 
   const filtered = useMemo(
     () =>
       filterAccountsClientListRows(rows, query, {
+        office: officeFilter,
         specialist: specialistFilter,
         counselor: counselorFilter,
-        district: districtFilter,
+        where: whereFilter,
+        service: serviceFilter,
       }),
-    [rows, query, specialistFilter, counselorFilter, districtFilter]
+    [
+      rows,
+      query,
+      officeFilter,
+      specialistFilter,
+      counselorFilter,
+      whereFilter,
+      serviceFilter,
+    ]
   );
   const sorted = useMemo(
     () => sortAccountsClientListRows(filtered, sortKey, sortDir),
@@ -97,9 +115,11 @@ export function AccountsClientsReadonlyTable({
 
   const filtersActive =
     Boolean(query.trim()) ||
+    Boolean(officeFilter) ||
     Boolean(specialistFilter) ||
     Boolean(counselorFilter) ||
-    Boolean(districtFilter);
+    Boolean(whereFilter) ||
+    Boolean(serviceFilter);
 
   function toggleSort(nextKey: AccountsClientListSortKey) {
     setPage(1);
@@ -112,86 +132,110 @@ export function AccountsClientsReadonlyTable({
   }
 
   const selectClassName =
-    "mt-1 block w-56 max-w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm";
+    "rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm";
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-end gap-3">
-        <label className="text-sm text-brand-black/80">
-          Search
-          <input
-            type="search"
-            value={query}
-            onChange={(e) => {
-              setQuery(e.target.value);
-              setPage(1);
-            }}
-            placeholder="Client, specialist, counselor, district…"
-            className="mt-1 block w-72 max-w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm"
-          />
-        </label>
-        <label className="text-sm text-brand-black/80">
-          Employment Specialist
-          <select
-            value={specialistFilter}
-            onChange={(e) => {
-              setSpecialistFilter(e.target.value);
-              setPage(1);
-            }}
-            className={selectClassName}
-          >
-            <option value="">All Employment Specialists</option>
-            {specialistOptions.map((name) => (
-              <option key={name} value={name}>
-                {name}
+      <div className="flex flex-wrap items-center gap-3">
+        <input
+          type="search"
+          value={query}
+          onChange={(e) => {
+            setQuery(e.target.value);
+            setPage(1);
+          }}
+          placeholder="Search name or email…"
+          aria-label="Search name or email"
+          className="min-w-[180px] rounded-lg border border-neutral-300 px-3 py-2 text-sm"
+        />
+        <select
+          value={officeFilter}
+          onChange={(e) => {
+            setOfficeFilter(e.target.value);
+            setPage(1);
+          }}
+          aria-label="Filter by office"
+          className={selectClassName}
+        >
+          <option value="">All offices</option>
+          {officeOptions.map((name) => (
+            <option key={name} value={name}>
+              {name}
+            </option>
+          ))}
+        </select>
+        <select
+          value={specialistFilter}
+          onChange={(e) => {
+            setSpecialistFilter(e.target.value);
+            setPage(1);
+          }}
+          aria-label="Filter by Employment Specialist"
+          className={selectClassName}
+        >
+          <option value="">All Employment Specialists</option>
+          {specialistOptions.map((name) => (
+            <option key={name} value={name}>
+              {name}
+            </option>
+          ))}
+        </select>
+        <select
+          value={counselorFilter}
+          onChange={(e) => {
+            setCounselorFilter(e.target.value);
+            setPage(1);
+          }}
+          aria-label="Filter by counselor"
+          className={selectClassName}
+        >
+          <option value="">All counselors</option>
+          {counselorOptions.map((name) => (
+            <option key={name} value={name}>
+              {name}
+            </option>
+          ))}
+        </select>
+        <select
+          value={whereFilter}
+          onChange={(e) => {
+            setWhereFilter(e.target.value as "" | ClientPipelineWhere);
+            setPage(1);
+          }}
+          aria-label="Where they are"
+          className={selectClassName}
+        >
+          <option value="">Where they are</option>
+          {(Object.keys(CLIENT_PIPELINE_WHERE_LABELS) as ClientPipelineWhere[]).map(
+            (key) => (
+              <option key={key} value={key}>
+                {CLIENT_PIPELINE_WHERE_LABELS[key]}
               </option>
-            ))}
-          </select>
-        </label>
-        <label className="text-sm text-brand-black/80">
-          Counselor
-          <select
-            value={counselorFilter}
-            onChange={(e) => {
-              setCounselorFilter(e.target.value);
-              setPage(1);
-            }}
-            className={selectClassName}
-          >
-            <option value="">All counselors</option>
-            {counselorOptions.map((name) => (
-              <option key={name} value={name}>
-                {name}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="text-sm text-brand-black/80">
-          District
-          <select
-            value={districtFilter}
-            onChange={(e) => {
-              setDistrictFilter(e.target.value);
-              setPage(1);
-            }}
-            className={selectClassName}
-          >
-            <option value="">All districts</option>
-            {districtOptions.map((name) => (
-              <option key={name} value={name}>
-                {name}
-              </option>
-            ))}
-          </select>
-        </label>
+            )
+          )}
+        </select>
+        <select
+          value={serviceFilter}
+          onChange={(e) => {
+            setServiceFilter(e.target.value);
+            setPage(1);
+          }}
+          aria-label="Filter by service"
+          className={selectClassName}
+        >
+          <option value="">All services</option>
+          {serviceOptions.map((name) => (
+            <option key={name} value={name}>
+              {name}
+            </option>
+          ))}
+        </select>
         {showArchivedToggle ? (
-          <div className="pb-2">
-            <Suspense fallback={null}>
-              <ViewArchivedToggle />
-            </Suspense>
-          </div>
+          <Suspense fallback={null}>
+            <ViewArchivedToggle />
+          </Suspense>
         ) : null}
-        <p className="pb-2 text-xs text-brand-black/55">
+        <p className="text-xs text-brand-black/55">
           {totalCount} client{totalCount === 1 ? "" : "s"}
           {filtersActive
             ? " matching filters"
@@ -214,8 +258,16 @@ export function AccountsClientsReadonlyTable({
                 onToggle={toggleSort}
               />
               <th className="px-3 py-2 font-medium">Status</th>
+              <SortableHeader
+                label="Office"
+                sortKey="office"
+                activeKey={sortKey}
+                activeDir={sortDir}
+                onToggle={toggleSort}
+              />
               <th className="px-3 py-2 font-medium">Current Service</th>
               <th className="px-3 py-2 font-medium">Current Stage</th>
+              <th className="px-3 py-2 font-medium">Where</th>
               <SortableHeader
                 label="Employment Specialist"
                 sortKey="specialist"
@@ -226,13 +278,6 @@ export function AccountsClientsReadonlyTable({
               <SortableHeader
                 label="Counselor"
                 sortKey="counselor"
-                activeKey={sortKey}
-                activeDir={sortDir}
-                onToggle={toggleSort}
-              />
-              <SortableHeader
-                label="District"
-                sortKey="district"
                 activeKey={sortKey}
                 activeDir={sortDir}
                 onToggle={toggleSort}
@@ -252,6 +297,9 @@ export function AccountsClientsReadonlyTable({
                     >
                       {row.clientName}
                     </Link>
+                    {row.contactEmail ? (
+                      <p className="text-xs text-brand-black/55">{row.contactEmail}</p>
+                    ) : null}
                   </td>
                   <td className="px-3 py-2">
                     {archived ? (
@@ -263,19 +311,22 @@ export function AccountsClientsReadonlyTable({
                     )}
                   </td>
                   <td className="px-3 py-2 text-brand-black/85">
+                    {row.officeName ?? "—"}
+                  </td>
+                  <td className="px-3 py-2 text-brand-black/85">
                     {row.serviceName ?? "—"}
                   </td>
                   <td className="px-3 py-2 text-brand-black/85">
                     {row.stageTitle ?? "—"}
                   </td>
                   <td className="px-3 py-2 text-brand-black/85">
+                    {CLIENT_PIPELINE_WHERE_LABELS[row.whereKey]}
+                  </td>
+                  <td className="px-3 py-2 text-brand-black/85">
                     {row.assignedEsName ?? "—"}
                   </td>
                   <td className="px-3 py-2 text-brand-black/85">
                     {row.counselorName ?? "—"}
-                  </td>
-                  <td className="px-3 py-2 text-brand-black/85">
-                    {row.districtLabel ?? "—"}
                   </td>
                   <td className="px-3 py-2 text-brand-black/85">
                     {row.supervisorName ?? "—"}
@@ -286,7 +337,7 @@ export function AccountsClientsReadonlyTable({
             {pageItems.length === 0 ? (
               <tr>
                 <td
-                  colSpan={8}
+                  colSpan={9}
                   className="px-3 py-8 text-center text-brand-black/55"
                 >
                   {filtersActive

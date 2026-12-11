@@ -19,30 +19,39 @@ import {
   fetchAllPostgrestRowsByIn,
 } from "@wayfinder/supabase/postgrest-fetch-all";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { parseOfficeDistrictOrRegion } from "@/lib/office-directory";
+import {
+  CLIENT_PIPELINE_WHERE_LABELS,
+  clientPipelineWhere,
+  type ClientPipelineWhere,
+} from "@/lib/client-pipeline-where";
 import { loadStaffNameById } from "@/lib/staff-names";
+
+export { CLIENT_PIPELINE_WHERE_LABELS, type ClientPipelineWhere };
 
 export type AccountsClientListRow = {
   clientId: string;
   clientName: string;
+  contactEmail: string | null;
   sortLastName: string;
   sortFirstName: string;
   serviceName: string | null;
   stageTitle: string | null;
   assignedEsName: string | null;
   counselorName: string | null;
-  /** District/region label from the office name (e.g. "District 3"), or null. */
-  districtLabel: string | null;
+  /** Full GVRA office name (e.g. "Valdosta - District 1"). */
+  officeName: string | null;
   supervisorName: string | null;
   /** ISO timestamp when closed/archived; null for active clients. */
   archivedAt: string | null;
+  /** Same pipeline bucket as the admin portal "Where they are" filter. */
+  whereKey: ClientPipelineWhere;
 };
 
 export type AccountsClientListSortKey =
   | "client"
   | "specialist"
   | "counselor"
-  | "district";
+  | "office";
 
 export type AccountsClientListSortDir = "asc" | "desc";
 
@@ -62,14 +71,24 @@ export type AccountsClientListFilters = {
   specialist?: string;
   /** Exact counselor display name; empty = all. */
   counselor?: string;
-  /** Exact district/region label; empty = all. */
-  district?: string;
+  /** Exact GVRA office name; empty = all. */
+  office?: string;
+  /** Pipeline "where they are" key; empty = all. */
+  where?: ClientPipelineWhere | "";
+  /** Exact current service display name; empty = all. */
+  service?: string;
 };
+
+export type AccountsClientFilterOptionField =
+  | "assignedEsName"
+  | "counselorName"
+  | "officeName"
+  | "serviceName";
 
 /** Unique trimmed non-empty labels from rows, sorted alphabetically. */
 export function collectAccountsClientFilterOptions(
   rows: readonly AccountsClientListRow[],
-  field: "assignedEsName" | "counselorName" | "districtLabel"
+  field: AccountsClientFilterOptionField
 ): string[] {
   const values = new Set<string>();
   for (const row of rows) {
@@ -82,8 +101,8 @@ export function collectAccountsClientFilterOptions(
 }
 
 /**
- * Pure: filter by text haystack (case-insensitive) and optional exact dropdowns
- * for specialist / counselor / district.
+ * Pure: filter by client name/email search and optional exact dropdowns matching
+ * the admin portal Clients filter bar (plus service).
  */
 export function filterAccountsClientListRows(
   rows: readonly AccountsClientListRow[],
@@ -93,25 +112,20 @@ export function filterAccountsClientListRows(
   const q = query.trim().toLowerCase();
   const specialist = textSortValue(filters?.specialist);
   const counselor = textSortValue(filters?.counselor);
-  const district = textSortValue(filters?.district);
+  const office = textSortValue(filters?.office);
+  const service = textSortValue(filters?.service);
+  const where = (filters?.where ?? "") as "" | ClientPipelineWhere;
 
   return rows.filter((row) => {
     if (specialist && textSortValue(row.assignedEsName) !== specialist) return false;
     if (counselor && textSortValue(row.counselorName) !== counselor) return false;
-    if (district && textSortValue(row.districtLabel) !== district) return false;
+    if (office && textSortValue(row.officeName) !== office) return false;
+    if (service && textSortValue(row.serviceName) !== service) return false;
+    if (where && row.whereKey !== where) return false;
     if (!q) return true;
-    const hay = [
-      row.clientName,
-      row.serviceName ?? "",
-      row.stageTitle ?? "",
-      row.assignedEsName ?? "",
-      row.counselorName ?? "",
-      row.districtLabel ?? "",
-      row.supervisorName ?? "",
-    ]
-      .join(" ")
-      .toLowerCase();
-    return hay.includes(q);
+    const name = row.clientName.toLowerCase();
+    const email = (row.contactEmail ?? "").toLowerCase();
+    return name.includes(q) || email.includes(q);
   });
 }
 
@@ -142,8 +156,8 @@ function compareAccountsClientListByKey(
   if (sortKey === "counselor") {
     return compareAccountsClientOptionalLabel(a.counselorName, b.counselorName);
   }
-  if (sortKey === "district") {
-    return compareAccountsClientOptionalLabel(a.districtLabel, b.districtLabel);
+  if (sortKey === "office") {
+    return compareAccountsClientOptionalLabel(a.officeName, b.officeName);
   }
   return compareClientNameSortKeys(
     {
@@ -160,7 +174,7 @@ function compareAccountsClientListByKey(
 }
 
 /**
- * Pure client-directory sort. Missing specialist/counselor/district values stay
+ * Pure client-directory sort. Missing specialist/counselor/office values stay
  * at the end for both directions; ties break on client name.
  */
 export function sortAccountsClientListRows(
@@ -180,7 +194,7 @@ export function sortAccountsClientListRows(
             ? a.assignedEsName
             : sortKey === "counselor"
               ? a.counselorName
-              : a.districtLabel
+              : a.officeName
         );
       const bEmpty =
         sortKey !== "client" &&
@@ -189,7 +203,7 @@ export function sortAccountsClientListRows(
             ? b.assignedEsName
             : sortKey === "counselor"
               ? b.counselorName
-              : b.districtLabel
+              : b.officeName
         );
       if (aEmpty !== bEmpty) return aEmpty ? 1 : -1;
       return primary * dir;
@@ -460,31 +474,38 @@ export async function loadAccountsClientsList(
       ? counselorById.get(client.counselor_id)
       : null;
     const office = client.office_id ? officeById.get(client.office_id) : null;
-    const officeName = (office?.name ?? "").trim();
-    const districtLabel = officeName
-      ? parseOfficeDistrictOrRegion(officeName) ?? officeName
-      : null;
+    const officeName = (office?.name ?? "").trim() || null;
+    const stageTitle = stage?.title ?? null;
+    const archivedAt = (client.archived_at as string | null) ?? null;
+    const contactEmail = (client.contact_email ?? "").trim() || null;
 
     return {
       clientId: client.id,
       clientName: displayName,
+      contactEmail,
       sortLastName: sort.lastName,
       sortFirstName: sort.firstName,
       serviceName: service?.name
         ? displayServiceCatalogName(service.name)
         : null,
-      stageTitle: stage?.title ?? null,
+      stageTitle,
       assignedEsName: esUserId
         ? (staffNames.get(esUserId) ?? "Employment Specialist")
         : null,
       counselorName: counselor
         ? (counselor.full_name ?? "").trim() || "Counselor"
         : null,
-      districtLabel,
+      officeName,
       supervisorName: supervisorUserId
         ? (staffNames.get(supervisorUserId) ?? "Supervisor")
         : null,
-      archivedAt: (client.archived_at as string | null) ?? null,
+      archivedAt,
+      whereKey: clientPipelineWhere({
+        archived_at: archivedAt,
+        intake_status: client.intake_status,
+        current_stage_id: client.current_stage_id,
+        stage_title: stageTitle,
+      }),
     };
   });
 
