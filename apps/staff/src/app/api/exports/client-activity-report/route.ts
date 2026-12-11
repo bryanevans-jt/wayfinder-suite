@@ -1,7 +1,6 @@
 import { assertStaffExportSession } from "@/lib/export-access";
 import { formatClientActivityReportText } from "@/lib/client-activity-report";
 import { requireStaffClientAccess } from "@/lib/app-session";
-import { esIsAssignedToClient } from "@/lib/es-caseload-data";
 import { activityLogsToCsv, loadActivityLogs } from "@/lib/portal-data";
 import { createServiceRoleClient } from "@wayfinder/supabase/admin-server";
 import {
@@ -43,16 +42,13 @@ export async function GET(request: Request) {
 
   const vdGate = vocationalDirectorAssignedClientAccess({
     role: session.effectiveRole,
-    assignedToClient: isVocationalDirectorRole(session.effectiveRole)
-      ? await esIsAssignedToClient(session.effectiveUserId, clientId)
-      : false,
   });
   if (vdGate === "deny") {
     return NextResponse.json({ error: USER_FACING_FORBIDDEN }, { status: 403 });
   }
   if (vdGate === "allow") {
     exportRole = "vocational_director";
-    // Full client timeline for assigned casework (same as supervisor).
+    // Full client timeline for any client (same as supervisor / Reports org-wide).
     filterToOwnEsRows = false;
   } else {
     const auth = await assertStaffExportSession(["es", "supervisor"]);

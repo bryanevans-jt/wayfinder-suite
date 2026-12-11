@@ -5,10 +5,8 @@ import {
   isAdminTierRole,
   isFieldSpecialistRole,
   isSupervisorRole,
-  isVocationalDirectorRole,
 } from "@wayfinder/supabase/roles";
 import { getAppSession } from "@wayfinder/supabase/preview-server";
-import { esIsAssignedToClient } from "@/lib/es-caseload-data";
 import { loadClientDisplayNameById } from "@/lib/client-display-names";
 import { loadStaffNameById } from "@/lib/staff-names";
 import {
@@ -50,12 +48,7 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: "Missing required parameters." }, { status: 400 });
   }
 
-  const vdGate = vocationalDirectorAssignedClientAccess({
-    role,
-    assignedToClient: isVocationalDirectorRole(role)
-      ? await esIsAssignedToClient(session.effectiveUserId, clientId)
-      : false,
-  });
+  const vdGate = vocationalDirectorAssignedClientAccess({ role });
   if (vdGate === "deny") {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }

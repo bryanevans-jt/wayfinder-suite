@@ -6,7 +6,6 @@ import {
   loadContactLogsForEasternDay,
 } from "@/lib/contact-log-daily-copy";
 import { requireStaffClientAccess } from "@/lib/app-session";
-import { esIsAssignedToClient } from "@/lib/es-caseload-data";
 import { createServiceRoleClient } from "@wayfinder/supabase/admin-server";
 import { formatBillableHours } from "@wayfinder/supabase/client-billable";
 import { vocationalDirectorAssignedClientAccess } from "@wayfinder/supabase/director-scope";
@@ -16,7 +15,6 @@ import {
   USER_FACING_FORBIDDEN,
 } from "@wayfinder/supabase/error-log";
 import { getAppSession } from "@wayfinder/supabase/preview-server";
-import { isVocationalDirectorRole } from "@wayfinder/supabase/roles";
 import { NextResponse } from "next/server";
 
 export async function GET(request: Request) {
@@ -43,9 +41,6 @@ export async function GET(request: Request) {
 
   const vdGate = vocationalDirectorAssignedClientAccess({
     role: session.effectiveRole,
-    assignedToClient: isVocationalDirectorRole(session.effectiveRole)
-      ? await esIsAssignedToClient(session.effectiveUserId, clientId)
-      : false,
   });
   if (vdGate === "deny") {
     return NextResponse.json({ error: USER_FACING_FORBIDDEN }, { status: 403 });

@@ -4,11 +4,9 @@ import { vocationalDirectorAssignedClientAccess } from "@wayfinder/supabase/dire
 import {
   isFieldSpecialistRole,
   isSupervisorRole,
-  isVocationalDirectorRole,
 } from "@wayfinder/supabase/roles";
 import { getAppSession, assertNotPreviewMutation } from "@wayfinder/supabase/preview-server";
 import { requireStaffClientAccess } from "@/lib/app-session";
-import { esIsAssignedToClient } from "@/lib/es-caseload-data";
 import { loadClientDisplayNameById } from "@/lib/client-display-names";
 import { loadStaffNameById } from "@/lib/staff-names";
 import {
@@ -44,12 +42,7 @@ export async function POST(request: Request, context: RouteContext) {
   const role = session.effectiveRole;
   const { id: clientId } = await context.params;
 
-  const vdGate = vocationalDirectorAssignedClientAccess({
-    role,
-    assignedToClient: isVocationalDirectorRole(role)
-      ? await esIsAssignedToClient(session.effectiveUserId, clientId)
-      : false,
-  });
+  const vdGate = vocationalDirectorAssignedClientAccess({ role });
   if (vdGate === "deny") {
     return NextResponse.json({ error: USER_FACING_FORBIDDEN }, { status: 403 });
   }
@@ -68,7 +61,7 @@ export async function POST(request: Request, context: RouteContext) {
     );
   }
 
-  // Vocational directors already passed assigned-caseload gate; other roles use normal scope.
+  // Vocational directors may report on any client; other roles use normal scope.
   if (vdGate !== "allow") {
     const allowed = await requireStaffClientAccess(session, clientId);
     if (!allowed) {

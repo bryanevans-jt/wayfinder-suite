@@ -84,9 +84,9 @@ export const DIRECTOR_BLOCKED_PATH_PREFIXES = [
 ] as const;
 
 /**
- * Assigned-caseload export exceptions: vocational directors may hit these
- * `/api/exports/*` routes only when assigned via es_client_assignments
- * (enforced in each route handler).
+ * Export path exceptions: vocational directors may hit these `/api/exports/*`
+ * routes for any client (enforced in each route handler via
+ * `vocationalDirectorAssignedClientAccess`).
  */
 export const DIRECTOR_ASSIGNED_CASELOAD_EXPORT_PATHS = [
   "/api/exports/client-activity-report",
@@ -115,14 +115,18 @@ export function isDirectorBlockedStaffPath(pathname: string): boolean {
 
 /**
  * Route-level gate shared by contact-logs-daily, VPR, vocational-service-rendered,
- * and client-activity-report: vocational directors only when assigned to the client.
+ * and client-activity-report: active vocational directors may submit/export for any
+ * client (matches Reports org-wide caseload; assignment is not required).
+ *
+ * `assignedToClient` is accepted for call-site compatibility and ignored.
  */
 export function vocationalDirectorAssignedClientAccess(opts: {
   role: string | null | undefined;
-  assignedToClient: boolean;
+  assignedToClient?: boolean;
 }): "allow" | "deny" | "not_applicable" {
+  void opts.assignedToClient;
   if (!isVocationalDirectorRole(opts.role)) return "not_applicable";
-  return opts.assignedToClient ? "allow" : "deny";
+  return "allow";
 }
 
 /** Paths directors may open (GET). Anything else under /dashboard or /api is blocked. */

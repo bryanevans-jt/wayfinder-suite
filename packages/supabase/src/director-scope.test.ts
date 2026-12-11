@@ -272,7 +272,7 @@ describe("vocationalDirectorAssignedClientAccess (progress-report routes)", () =
   ] as const;
 
   for (const route of routes) {
-    it(`${route}: allows assigned vocational director`, () => {
+    it(`${route}: allows vocational director for assigned or unassigned clients`, () => {
       assert.equal(
         vocationalDirectorAssignedClientAccess({
           role: "vocational_director",
@@ -280,15 +280,18 @@ describe("vocationalDirectorAssignedClientAccess (progress-report routes)", () =
         }),
         "allow"
       );
-    });
-
-    it(`${route}: denies unassigned vocational director`, () => {
       assert.equal(
         vocationalDirectorAssignedClientAccess({
           role: "vocational_director",
           assignedToClient: false,
         }),
-        "deny"
+        "allow"
+      );
+      assert.equal(
+        vocationalDirectorAssignedClientAccess({
+          role: "vocational_director",
+        }),
+        "allow"
       );
     });
 
@@ -310,6 +313,13 @@ describe("vocationalDirectorAssignedClientAccess (progress-report routes)", () =
       assert.equal(
         vocationalDirectorAssignedClientAccess({
           role: "supervisor",
+          assignedToClient: false,
+        }),
+        "not_applicable"
+      );
+      assert.equal(
+        vocationalDirectorAssignedClientAccess({
+          role: "admin",
           assignedToClient: false,
         }),
         "not_applicable"
