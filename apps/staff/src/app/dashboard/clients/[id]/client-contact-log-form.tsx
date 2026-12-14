@@ -104,6 +104,7 @@ export function ClientContactLogForm({
     ? contactLogLock.message
     : null;
   const catchUpOnly = Boolean(contactLogLock?.locked && contactLogLock.periods.length > 0);
+  const exceptionActive = Boolean(contactLogLock?.exceptionActive);
 
   function save() {
     setError(null);
@@ -203,6 +204,12 @@ export function ClientContactLogForm({
           {catchUpOnly
             ? " You can still log contact for a service date inside a past authorization period below."
             : null}
+        </p>
+      ) : null}
+      {exceptionActive && !contactLogLockedMessage ? (
+        <p className="mt-2 rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-sm text-sky-950">
+          Logging is allowed under an approved exception while authorization has ended. When a new
+          authorization is entered, time on dates within its range counts toward it automatically.
         </p>
       ) : null}
       <p className="mt-1 text-xs text-brand-black/60">

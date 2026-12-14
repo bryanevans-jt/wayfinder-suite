@@ -81,8 +81,19 @@ import {
   buildContactLogLockClientProps,
   evaluateClientContactLogLock,
 } from "@wayfinder/supabase/client-authorization-lock";
+import {
+  authorizationCoversToday,
+  autoRevokeContactLogExceptionIfAuthCoversToday,
+  findBillableEntriesNotCoveredByAuthorizations,
+  isContactLogExceptionEffectivelyActive,
+  listContactLogExceptionsForClient,
+  loadActiveContactLogException,
+  roleMayManageContactLogExceptions,
+} from "@wayfinder/supabase/contact-log-exceptions";
 import { localDateStringInTz, STAFF_CLOCK_TIMEZONE } from "@wayfinder/supabase/staff-time-clock-shared";
 import { HospitalityCheckInPanel } from "@/components/hospitality-check-in-panel";
+import { ClientContactLogExceptionPanel } from "@/components/client-contact-log-exception-panel";
+import { ClientUncountedTimeEntriesNote } from "@/components/client-uncounted-time-entries-note";
 import { ClientJobStartDateForm } from "./client-job-start-date-form";
 import { ClientApplicationForm } from "./client-application-form";
 import { ClientContactLogForm } from "./client-contact-log-form";
@@ -658,10 +669,59 @@ export default async function EsClientDetailPage({ params, searchParams }: PageP
     serviceName: service?.name ?? null,
     todayYmd,
   });
+  const authCoversToday = authorizationCoversToday(authPeriods, todayYmd);
+  const viewerException = await loadActiveContactLogException(admin, {
+    clientId: client.id as string,
+    staffUserId: session.effectiveUserId,
+  });
+  if (viewerException?.id && authCoversToday) {
+    await autoRevokeContactLogExceptionIfAuthCoversToday(admin, {
+      exceptionId: viewerException.id,
+      revokedBy: null,
+      authorizationCoversToday: true,
+    });
+  }
+  const contactLogExceptionActive =
+    Boolean(viewerException?.id) &&
+    isContactLogExceptionEffectivelyActive({
+      revokedAt: viewerException?.revoked_at,
+      authorizationCoversToday: authCoversToday,
+    });
   const contactLogLockClient = buildContactLogLockClientProps({
     role,
     lock: contactLogLock,
     authorizations: authPeriods,
+    exceptionActive: contactLogExceptionActive,
+  });
+
+  const canManageContactLogExceptions =
+    roleMayManageContactLogExceptions(role) && !auditPreview && !session.isPreviewing;
+  const contactLogExceptionRows = canManageContactLogExceptions
+    ? await listContactLogExceptionsForClient(admin, client.id as string)
+    : [];
+  const exceptionStaffIds = [
+    ...new Set(contactLogExceptionRows.map((r) => r.staff_user_id).filter(Boolean)),
+  ];
+  const exceptionStaffNames =
+    exceptionStaffIds.length > 0
+      ? await loadStaffNameById(admin, exceptionStaffIds)
+      : new Map<string, string>();
+
+  const { data: recentTimeEntries } = await admin
+    .from("es_time_entries")
+    .select("id, service_date, duration_minutes, status")
+    .eq("client_id", client.id as string)
+    .gte("service_date", "2026-12-01")
+    .order("service_date", { ascending: false })
+    .limit(200);
+  const uncountedEntries = findBillableEntriesNotCoveredByAuthorizations({
+    authorizations: authPeriods,
+    entries: (recentTimeEntries ?? []) as Array<{
+      id: string;
+      service_date: string | null;
+      duration_minutes: number;
+      status: string | null;
+    }>,
   });
 
   const authorizationStartDate = currentAuthRow?.start_date ?? null;
@@ -912,7 +972,40 @@ export default async function EsClientDetailPage({ params, searchParams }: PageP
               canBootstrapAuthorization={canBootstrapAuthorization}
               showBeginNewServiceHint={archiveLocksCasework}
             />
+            {uncountedEntries.length > 0 ? (
+              <ClientUncountedTimeEntriesNote
+                entries={uncountedEntries.map((e) => ({
+                  serviceDate: e.serviceDate,
+                  durationMinutes: e.durationMinutes,
+                }))}
+              />
+            ) : null}
           </>
+        ) : null}
+
+        {canManageContactLogExceptions ? (
+          <ClientContactLogExceptionPanel
+            clientId={client.id as string}
+            assignedSpecialist={
+              assignedEsUserId
+                ? {
+                    id: assignedEsUserId,
+                    name: assignedEsName ?? "Assigned specialist",
+                  }
+                : null
+            }
+            initialExceptions={contactLogExceptionRows.map((r) => ({
+              id: r.id,
+              staffUserId: r.staff_user_id,
+              staffName: exceptionStaffNames.get(r.staff_user_id) ?? "Specialist",
+              grantedAt: r.granted_at,
+              revokedAt: r.revoked_at,
+              note: r.note,
+              active: !r.revoked_at,
+            }))}
+            canWrite={canManageContactLogExceptions}
+            authorizationCoversToday={authCoversToday}
+          />
         ) : null}
 
         {canEditPriorEnrollmentLink || client.prior_client_id ? (

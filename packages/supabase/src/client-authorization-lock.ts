@@ -59,6 +59,8 @@ export type ContactLogLockClientProps = {
   locked: boolean;
   message: string | null;
   periods: AuthorizationDateRange[];
+  /** Active admin exception — form stays unlocked with a note. */
+  exceptionActive?: boolean;
 };
 
 export function toAuthorizationDateRanges(
@@ -93,7 +95,17 @@ export function buildContactLogLockClientProps(opts: {
   role: string | null | undefined;
   lock: ClientContactLogLockEvaluation;
   authorizations: ClientAuthorizationPeriod[];
+  /** When true, field specialists stay unlocked under an approved exception. */
+  exceptionActive?: boolean;
 }): ContactLogLockClientProps | null {
+  if (opts.exceptionActive && fieldSpecialistContactLogLocked(opts.role, opts.lock)) {
+    return {
+      locked: false,
+      message: null,
+      periods: toAuthorizationDateRanges(opts.authorizations),
+      exceptionActive: true,
+    };
+  }
   if (!fieldSpecialistContactLogLocked(opts.role, opts.lock)) {
     return null;
   }
@@ -185,7 +197,12 @@ export function contactLogSaveBlockedForRole(opts: {
   role: string | null | undefined;
   lock: ClientContactLogLockEvaluation;
   serviceDateYmd?: string | null;
+  /** Admin-granted exception for this staff+client (still honors assignment elsewhere). */
+  exceptionActive?: boolean;
 }): { blocked: boolean; message: string | null } {
+  if (opts.exceptionActive) {
+    return { blocked: false, message: null };
+  }
   if (!fieldSpecialistContactLogLocked(opts.role, opts.lock)) {
     return { blocked: false, message: null };
   }

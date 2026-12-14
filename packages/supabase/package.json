@@ -68,6 +68,7 @@
     "./authorization-billed-hours": "./src/authorization-billed-hours.ts",
     "./client-authorization-lock": "./src/client-authorization-lock.ts",
     "./client-authorizations": "./src/client-authorizations.ts",
+    "./contact-log-exceptions": "./src/contact-log-exceptions.ts",
     "./authorization-completion": "./src/authorization-completion.ts",
     "./ended-authorizations": "./src/ended-authorizations.ts",
     "./ended-authorizations-data": "./src/ended-authorizations-data.ts",

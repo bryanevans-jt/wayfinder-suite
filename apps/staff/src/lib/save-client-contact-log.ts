@@ -18,6 +18,12 @@ import {
   loadClientAuthorizations,
   mapAuthorizationRowsToPeriods,
 } from "@wayfinder/supabase/client-authorizations";
+import {
+  authorizationCoversToday,
+  autoRevokeContactLogExceptionIfAuthCoversToday,
+  isContactLogExceptionEffectivelyActive,
+  loadActiveContactLogException,
+} from "@wayfinder/supabase/contact-log-exceptions";
 import { localDateStringInTz, STAFF_CLOCK_TIMEZONE } from "@wayfinder/supabase/staff-time-clock-shared";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { recordContactLogEvent } from "@/lib/contact-log-events";
@@ -99,18 +105,38 @@ export async function saveClientContactLog(
           },
         ]
       : [];
+  const authPeriods =
+    authRows.length > 0 ? mapAuthorizationRowsToPeriods(authRows) : fallbackPeriod;
   const lock = evaluateClientContactLogLock({
-    authorizations:
-      authRows.length > 0 ? mapAuthorizationRowsToPeriods(authRows) : fallbackPeriod,
+    authorizations: authPeriods,
     serviceName,
     todayYmd,
   });
+  const coversToday = authorizationCoversToday(authPeriods, todayYmd);
+  const exceptionRow = await loadActiveContactLogException(admin, {
+    clientId: input.clientId,
+    staffUserId: userId,
+  });
+  if (exceptionRow?.id && coversToday) {
+    await autoRevokeContactLogExceptionIfAuthCoversToday(admin, {
+      exceptionId: exceptionRow.id,
+      revokedBy: null,
+      authorizationCoversToday: true,
+    });
+  }
+  const exceptionActive =
+    Boolean(exceptionRow?.id) &&
+    isContactLogExceptionEffectivelyActive({
+      revokedAt: exceptionRow?.revoked_at,
+      authorizationCoversToday: coversToday,
+    });
   const serviceDateYmd =
     input.contactServiceDate?.trim() || input.time?.serviceDate?.trim() || todayYmd;
   const block = contactLogSaveBlockedForRole({
     role: input.actorRole,
     lock,
     serviceDateYmd,
+    exceptionActive,
   });
   if (block.blocked) {
     return { ok: false, error: block.message ?? "Authorization ended — contact logs paused." };
