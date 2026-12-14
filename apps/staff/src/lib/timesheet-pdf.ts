@@ -60,14 +60,15 @@ export type ClientTimesheetPdfBuildResult = {
 const PAGE_WIDTH = 612;
 const PAGE_HEIGHT = 792;
 const MARGIN = 48;
-const LOGO_MAX_WIDTH = 200;
-const BODY_SIZE = 10;
-const HEADING_SIZE = 13;
-const TITLE_SIZE = 16;
-const LINE_HEIGHT = 12;
-const ROW_PAD_TOP = 6;
-const ROW_PAD_BOTTOM = 6;
-const FOOTER_RESERVE = 28;
+/** ~60% of the prior 200pt logo width so more rows fit per page. */
+const LOGO_MAX_WIDTH = 120;
+const BODY_SIZE = 8;
+const HEADING_SIZE = 10;
+const TITLE_SIZE = 13;
+const LINE_HEIGHT = 10;
+const ROW_PAD_TOP = 4;
+const ROW_PAD_BOTTOM = 4;
+const FOOTER_RESERVE = 24;
 const CONTENT_BOTTOM = MARGIN + FOOTER_RESERVE;
 const GRID_COLOR = rgb(0.75, 0.75, 0.75);
 
@@ -289,7 +290,7 @@ function drawPageChrome(
       width: logo.width,
       height: logo.height,
     });
-    y -= logo.height + 24;
+    y -= logo.height + 14;
   }
 
   const title = "Timesheet — Vocational Services";
@@ -301,7 +302,7 @@ function drawPageChrome(
     font: fontBold,
     color: rgb(0.12, 0.35, 0.2),
   });
-  y -= 28;
+  y -= 20;
 
   for (const line of metaLines) {
     drawSafeText(page, line, {
@@ -311,10 +312,10 @@ function drawPageChrome(
       font,
       color: rgb(0.15, 0.15, 0.15),
     });
-    y -= 18;
+    y -= 14;
   }
 
-  return y - 8;
+  return y - 6;
 }
 
 function stampPageNumbers(pdfDoc: PDFDocument, font: PDFFont) {
@@ -322,11 +323,11 @@ function stampPageNumbers(pdfDoc: PDFDocument, font: PDFFont) {
   const total = pages.length;
   for (let i = 0; i < total; i += 1) {
     const label = sanitizePdfWinAnsiText(`Page ${i + 1} of ${total}`);
-    const width = font.widthOfTextAtSize(label, 9);
+    const width = font.widthOfTextAtSize(label, 8);
     pages[i].drawText(label, {
       x: (PAGE_WIDTH - width) / 2,
       y: MARGIN - 6,
-      size: 9,
+      size: 8,
       font,
       color: rgb(0.35, 0.35, 0.35),
     });
@@ -349,7 +350,7 @@ export async function buildClientTimesheetPdfWithLayout(
   );
   const totalMinutes = sortedEntries.reduce((sum, entry) => sum + entry.duration_minutes, 0);
   const totalHoursLabel = `Total for client: ${minutesToDecimalHours(totalMinutes)} hours`;
-  const totalBlockHeight = HEADING_SIZE + 16;
+  const totalBlockHeight = HEADING_SIZE + 12;
 
   const layoutRows: TimesheetPdfLaidOutRow[] = [];
   let page = pdfDoc.addPage([PAGE_WIDTH, PAGE_HEIGHT]);

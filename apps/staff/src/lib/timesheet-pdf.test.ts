@@ -36,7 +36,7 @@ function sampleEntry(
 
 describe("buildClientTimesheetPdfWithLayout", () => {
   it("paginates many entries onto multiple pages and draws every entry", async () => {
-    const entries = Array.from({ length: 40 }, (_, i) =>
+    const entries = Array.from({ length: 55 }, (_, i) =>
       sampleEntry(i, {
         narrative:
           "Long narrative that wraps across several lines so row height grows and forces pagination across pages of the timesheet export for vocational services documentation.",
@@ -75,6 +75,28 @@ describe("buildClientTimesheetPdfWithLayout", () => {
     for (let p = 0; p < layout.pageCount; p += 1) {
       assert.ok(pageIndexes.has(p), `missing page index ${p}`);
     }
+  });
+
+  it("fits more short single-line entries on the first page with compact typography", async () => {
+    const entries = Array.from({ length: 28 }, (_, i) => sampleEntry(i));
+    const { layout } = await buildClientTimesheetPdfWithLayout({
+      clientName: "Sample Client",
+      esName: "Specialist Name",
+      weekStart: "2026-11-01",
+      weekEnd: "2026-11-30",
+      periodLabel: "November 2026",
+      entries,
+      approvedAt: null,
+      approvedByName: null,
+      publicDir: "/tmp/does-not-exist-logos",
+    });
+
+    const page0Entries = layout.rows.filter((r) => r.kind === "entry" && r.pageIndex === 0);
+    assert.ok(
+      page0Entries.length >= 18,
+      `expected denser first page, got ${page0Entries.length} entries`
+    );
+    assert.equal(layout.entryRowCount, entries.length);
   });
 
   it("keeps horizontal dividers outside row text baselines", async () => {
