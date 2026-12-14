@@ -56,6 +56,7 @@
     "./es-field-specialist-contact": "./src/es-field-specialist-contact.ts",
     "./contact-log-suggestions": "./src/contact-log-suggestions.ts",
     "./contact-logs-query": "./src/contact-logs-query.ts",
+    "./contact-log-billed-hours": "./src/contact-log-billed-hours.ts",
     "./client-archive": "./src/client-archive.ts",
     "./archived-caseload-visibility": "./src/archived-caseload-visibility.ts",
     "./reusable-signin-token": "./src/reusable-signin-token.ts",

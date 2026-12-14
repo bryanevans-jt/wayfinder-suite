@@ -32,6 +32,7 @@ export function StaffClientActivityTimeline({
     <ClientActivityTimeline
       feed={feed}
       showInternalNotes
+      showBilledHours
       renderContactFooter={
         allowCorrection
           ? (item) =>

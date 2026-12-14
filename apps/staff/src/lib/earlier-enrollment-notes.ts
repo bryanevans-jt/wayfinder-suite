@@ -10,6 +10,10 @@ import {
   type ClientActivityFeedItem,
 } from "@wayfinder/branding";
 import { buildClientActivityFkIds } from "@wayfinder/supabase/client-activity-fk";
+import {
+  listContactLogLinkedTimeEntries,
+  mapContactLogTimelineBilledHours,
+} from "@wayfinder/supabase/contact-log-billed-hours";
 import { listContactLogsForClientIds } from "@wayfinder/supabase/contact-logs-query";
 import {
   EARLIER_ENROLLMENT_CHAIN_DEPTH_CAP,
@@ -187,6 +191,12 @@ export async function loadEarlierEnrollmentNotesBlocks(
     const priorLogs = await listContactLogsForClientIds(admin, fks, {
       orderAscending: true,
     }).catch(() => []);
+    const billedByLogId = mapContactLogTimelineBilledHours(
+      await listContactLogLinkedTimeEntries(
+        admin,
+        priorLogs.map((log) => log.id)
+      )
+    );
     const { data: priorStages } = await admin
       .from("client_stage_events")
       .select("id, created_at, milestone_id, service_milestones(title)")
@@ -207,6 +217,7 @@ export async function loadEarlierEnrollmentNotesBlocks(
         public_outcome: log.public_outcome ?? log.outcome,
         notes: log.notes,
         logged_by: log.logged_by,
+        billed_hours: billedByLogId.get(log.id) ?? null,
       })) as Parameters<typeof buildClientActivityFeed>[0]["logs"],
       stageEvents: (priorStages ?? []) as Parameters<
         typeof buildClientActivityFeed

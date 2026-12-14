@@ -12,6 +12,10 @@ import {
   isSupervisorRole,
   listContactLogsForClientIds,
 } from "@wayfinder/supabase";
+import {
+  listContactLogLinkedTimeEntries,
+  mapContactLogTimelineBilledHours,
+} from "@wayfinder/supabase/contact-log-billed-hours";
 import { isArchivedClient, isPendingArchive } from "@wayfinder/supabase/client-archive";
 import {
   canAssignClientEs,
@@ -458,12 +462,20 @@ export default async function EsClientDetailPage({ params, searchParams }: PageP
   const meetingServiceNameById = new Map((meetingServices ?? []).map((s) => [s.id, s.name]));
   const meetingEsNameById = new Map((meetingEsProfiles ?? []).map((p) => [p.id, p.full_name]));
 
+  const billedByLogId = mapContactLogTimelineBilledHours(
+    await listContactLogLinkedTimeEntries(
+      admin,
+      logs.map((row) => row.id)
+    )
+  );
+
   const normalizedLogs = logs.map((row) => ({
     id: row.id,
     created_at: row.created_at,
     public_outcome: row.public_outcome ?? row.outcome,
     notes: row.notes,
     logged_by: row.logged_by,
+    billed_hours: billedByLogId.get(row.id) ?? null,
   }));
 
   const { data: enrollmentMeta } = await admin

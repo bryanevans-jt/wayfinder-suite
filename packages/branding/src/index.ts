@@ -26,7 +26,11 @@ export {
 } from "./constants";
 export { buildJtReportsPrefillUrl, buildReportsAppUrl, reportsAppBaseUrl, type JtReportPrefillType } from "./jt-reports-prefill";
 export { buildRendezvousAppUrl, rendezvousAppBaseUrl } from "./rendezvous-url";
-export { ClientActivityTimeline, type ClientActivityFeedItem } from "./client-activity-timeline";
+export {
+  ClientActivityTimeline,
+  formatClientActivityBilledHoursLabel,
+  type ClientActivityFeedItem,
+} from "./client-activity-timeline";
 export {
   buildClientActivityFeed,
   milestoneTitleFromEmbed,

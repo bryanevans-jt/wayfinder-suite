@@ -17,6 +17,7 @@ export function buildClientActivityFeed(input: {
     public_outcome?: string | null;
     notes?: string | null;
     logged_by?: string | null;
+    billed_hours?: number | null;
   }[];
   stageEvents?: {
     id: string;
@@ -52,6 +53,9 @@ export function buildClientActivityFeed(input: {
       public_outcome: row.public_outcome ?? null,
       notes: row.notes ?? null,
       logged_by: row.logged_by ?? null,
+      ...(row.billed_hours != null && row.billed_hours > 0
+        ? { billed_hours: row.billed_hours }
+        : {}),
     });
   }
 

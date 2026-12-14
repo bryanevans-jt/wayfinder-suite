@@ -10,6 +10,8 @@ export type ClientActivityFeedItem =
       public_outcome: string | null;
       notes: string | null;
       logged_by?: string | null;
+      /** Staff-only: half-hour-rounded billed hours when showBilledHours is on. */
+      billed_hours?: number | null;
     }
   | { kind: "milestone"; id: string; at: string; title: string }
   | {
@@ -38,16 +40,30 @@ type Props = {
   emptyMessage?: string;
   /** When false, internal ES notes are hidden (counselor and client views). */
   showInternalNotes?: boolean;
+  /**
+   * Staff client profile only: show "1.5 hrs billed" on contact cards that
+   * carry billed_hours. Counselor/client/demos leave this off.
+   */
+  showBilledHours?: boolean;
   /** Optional footer under contact log cards (e.g. ES correction controls). */
   renderContactFooter?: (
     item: Extract<ClientActivityFeedItem, { kind: "contact" }>
   ) => ReactNode;
 };
 
+/** Matches authorization half-hour display + singular "1 hr billed". */
+export function formatClientActivityBilledHoursLabel(hours: number): string {
+  const rounded = Math.round(Number(hours) * 2) / 2;
+  if (!Number.isFinite(rounded) || rounded <= 0) return "";
+  const amount = Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
+  return amount === "1" ? "1 hr billed" : `${amount} hrs billed`;
+}
+
 export function ClientActivityTimeline({
   feed,
   emptyMessage = "No activity yet for this client.",
   showInternalNotes = false,
+  showBilledHours = false,
   renderContactFooter,
 }: Props) {
   if (feed.length === 0) {
@@ -138,6 +154,13 @@ export function ClientActivityTimeline({
               <p className="mt-2 text-base leading-snug text-brand-black">
                 {item.public_outcome?.trim() ? item.public_outcome : "—"}
               </p>
+              {showBilledHours &&
+              item.billed_hours != null &&
+              item.billed_hours > 0 ? (
+                <p className="mt-1 text-sm text-brand-black/60">
+                  {formatClientActivityBilledHoursLabel(item.billed_hours)}
+                </p>
+              ) : null}
               {showInternalNotes && item.notes?.trim() ? (
                 <p className="mt-3 border-t border-neutral-100 pt-3 text-sm text-brand-black/75">
                   <span className="font-medium text-brand-black/55">
