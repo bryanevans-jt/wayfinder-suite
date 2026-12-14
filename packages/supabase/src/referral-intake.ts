@@ -33,18 +33,27 @@ import {
   GA_REFERRAL_SERVICE_LABELS,
   GA_WEBSITE_REFERRAL_SERVICES,
 } from "./referral-services";
-import { referralMaySetClientAuthorizationFields } from "./authorization-completion";
+import {
+  referralMaySetClientAuthorizationFields,
+  resolveProfileAuthorizationStartDateYmd,
+  shouldSeedAuthorizationOnActivation,
+} from "./authorization-completion";
 import {
   canEditReferralAuthorizationFields,
   parseAuthorizationEndDate,
   parseAuthorizedHours,
 } from "./referral-authorization-fields";
-import { insertClientAuthorization } from "./client-authorizations";
+import {
+  ensureInitialClientAuthorizationFromProfile,
+  insertClientAuthorization,
+} from "./client-authorizations";
+import { normalizeAuthYmd } from "./client-authorization-lock";
 import { isMissingSchemaError } from "./schema-fallback";
 import {
   loadActiveAdminTierUserEmails,
   parseReferralNotifyEmails,
 } from "./referral-notify-emails";
+import { localDateStringInTz, STAFF_CLOCK_TIMEZONE } from "./staff-time-clock-shared";
 
 export { loadDirectReferralAssignEnabled } from "./referral-field-specialists";
 export {
@@ -1107,13 +1116,28 @@ export async function activateReferralToFirstStage(
     stageId?: string | null;
   }
 ): Promise<{ ok: true } | { error: string }> {
-  const { data: client, error } = await admin
+  const clientSelectWithAuth =
+    "id, full_name, contact_email, intake_status, authorization_number, authorized_hours, authorization_end_date, current_service_id, current_stage_id, office_id, counselor_id, referred_at, created_at";
+  const clientSelectCore =
+    "id, full_name, contact_email, intake_status, authorization_number, current_service_id, current_stage_id, office_id, counselor_id, referred_at, created_at";
+  let clientLoad = await admin
     .from("clients")
-    .select(
-      "id, full_name, contact_email, intake_status, authorization_number, current_service_id, current_stage_id, office_id, counselor_id, referred_at"
-    )
+    .select(clientSelectWithAuth)
     .eq("id", opts.clientId)
     .maybeSingle();
+  if (
+    clientLoad.error &&
+    /authorized_hours|authorization_end_date|does not exist|Could not find the '|schema cache/i.test(
+      clientLoad.error.message
+    )
+  ) {
+    clientLoad = await admin
+      .from("clients")
+      .select(clientSelectCore)
+      .eq("id", opts.clientId)
+      .maybeSingle();
+  }
+  const { data: client, error } = clientLoad;
 
   if (error || !client) return { error: error?.message ?? "Client not found" };
 
@@ -1225,6 +1249,47 @@ export async function activateReferralToFirstStage(
     authorizationNumber: authNumber || override || "PENDING",
     participantId,
   }).catch(() => undefined);
+
+  // Seed first authorization history row from referral/profile fields when missing.
+  {
+    const profileEnd =
+      normalizeAuthYmd(client.authorization_end_date as string | null) ?? null;
+    const profileHours =
+      client.authorized_hours == null || !Number.isFinite(Number(client.authorized_hours))
+        ? null
+        : Number(client.authorized_hours);
+    if (
+      shouldSeedAuthorizationOnActivation({
+        serviceId,
+        authorizationNumber: authNumber || null,
+        authorizationEndDate: profileEnd,
+        authorizedHours: profileHours,
+      })
+    ) {
+      const todayYmd = localDateStringInTz(new Date(), STAFF_CLOCK_TIMEZONE);
+      const createdAtYmd = client.created_at
+        ? localDateStringInTz(new Date(client.created_at as string), STAFF_CLOCK_TIMEZONE)
+        : null;
+      const referredAtYmd = client.referred_at
+        ? localDateStringInTz(new Date(client.referred_at as string), STAFF_CLOCK_TIMEZONE)
+        : null;
+      const startDateYmd = resolveProfileAuthorizationStartDateYmd({
+        createdAtYmd,
+        referredAtYmd,
+        endDateYmd: profileEnd,
+        todayYmd,
+      });
+      await ensureInitialClientAuthorizationFromProfile(admin, {
+        clientId: opts.clientId,
+        serviceId,
+        authorizationNumber: authNumber || null,
+        authorizationEndDate: profileEnd,
+        authorizedHours: profileHours,
+        startDateYmd,
+        createdBy: opts.actorUserId,
+      }).catch(() => undefined);
+    }
+  }
 
   await admin.from("client_intake_events").insert({
     client_id: opts.clientId,

@@ -3,6 +3,8 @@ import {
   authorizationNumberCorrectionUpdate,
   clientHasLaterOrFutureAuthorization,
   duplicateAuthorizationNumberWarning,
+  isProfileAuthorizationSentinel,
+  resolveProfileAuthorizationStartDateYmd,
   roleMayCorrectAuthorizationEndDate,
   roleMayCorrectAuthorizationNumber,
   shouldClearAutoCompletionAfterEndDateCorrection,
@@ -13,6 +15,7 @@ import {
   assertClientProfileAccess,
   jsonClientProfileError,
 } from "@/lib/client-profile-auth";
+import { ensureInitialClientAuthorizationFromProfile } from "@wayfinder/supabase/client-authorizations";
 import { parseAuthorizationEndDate } from "@wayfinder/supabase/referral-authorization-fields";
 import { localDateStringInTz, STAFF_CLOCK_TIMEZONE } from "@wayfinder/supabase/staff-time-clock-shared";
 import { USER_FACING_FORBIDDEN } from "@wayfinder/supabase/error-log";
@@ -164,6 +167,14 @@ async function correctAuthorizationEndDate(opts: {
     return NextResponse.json({ error: "Authorization end date is required." }, { status: 400 });
   }
 
+  if (isProfileAuthorizationSentinel(authId)) {
+    return await correctProfileAuthorizationEndDate({
+      auth,
+      clientId,
+      endDate: parsedEnd.value,
+    });
+  }
+
   const { data: row, error: loadErr } = await auth.admin
     .from("client_authorizations")
     .select(
@@ -188,7 +199,12 @@ async function correctAuthorizationEndDate(opts: {
 
   const previousEnd = (row.end_date as string | null)?.slice(0, 10) ?? null;
   if (previousEnd === validated.endDate) {
-    return NextResponse.json({ ok: true, unchanged: true, endDate: validated.endDate });
+    return NextResponse.json({
+      ok: true,
+      unchanged: true,
+      id: authId,
+      endDate: validated.endDate,
+    });
   }
 
   // User-session client so auth.uid() is set for the immutability trigger.
@@ -254,7 +270,144 @@ async function correctAuthorizationEndDate(opts: {
 
   return NextResponse.json({
     ok: true,
+    id: authId,
     endDate: validated.endDate,
     clearedAutoCompletion: clearAuto,
+  });
+}
+
+/** Create the first history row from profile fields with the corrected end date. */
+async function correctProfileAuthorizationEndDate(opts: {
+  auth: Awaited<ReturnType<typeof assertClientProfileAccess>>;
+  clientId: string;
+  endDate: string;
+}) {
+  const { auth, clientId, endDate } = opts;
+
+  const { count, error: countErr } = await auth.admin
+    .from("client_authorizations")
+    .select("id", { count: "exact", head: true })
+    .eq("client_id", clientId);
+  if (countErr) {
+    return NextResponse.json({ error: countErr.message }, { status: 500 });
+  }
+  if ((count ?? 0) > 0) {
+    return NextResponse.json(
+      {
+        error:
+          "This client already has authorization history. Refresh and edit the history row.",
+      },
+      { status: 400 }
+    );
+  }
+
+  const { data: client, error: clientErr } = await auth.admin
+    .from("clients")
+    .select(
+      "id, authorization_number, authorized_hours, authorization_end_date, current_service_id, created_at, referred_at"
+    )
+    .eq("id", clientId)
+    .maybeSingle();
+  if (clientErr) {
+    return NextResponse.json({ error: clientErr.message }, { status: 500 });
+  }
+  if (!client) {
+    return NextResponse.json({ error: "Client not found." }, { status: 404 });
+  }
+
+  const serviceId = (client.current_service_id as string | null)?.trim() || "";
+  if (!serviceId) {
+    return NextResponse.json(
+      { error: "This client has no current service — assign a service before correcting." },
+      { status: 400 }
+    );
+  }
+
+  const todayYmd = localDateStringInTz(new Date(), STAFF_CLOCK_TIMEZONE);
+  const createdAtYmd = client.created_at
+    ? localDateStringInTz(new Date(client.created_at as string), STAFF_CLOCK_TIMEZONE)
+    : null;
+  const referredAtYmd = client.referred_at
+    ? localDateStringInTz(new Date(client.referred_at as string), STAFF_CLOCK_TIMEZONE)
+    : null;
+  const startDate = resolveProfileAuthorizationStartDateYmd({
+    createdAtYmd,
+    referredAtYmd,
+    endDateYmd: endDate,
+    todayYmd,
+  });
+
+  const validated = validateAuthorizationEndDateCorrection({
+    startDate,
+    endDate,
+  });
+  if (!validated.ok) {
+    return NextResponse.json({ error: validated.error }, { status: 400 });
+  }
+
+  const previousEnd =
+    (client.authorization_end_date as string | null)?.trim().slice(0, 10) || null;
+  const hours =
+    client.authorized_hours == null || !Number.isFinite(Number(client.authorized_hours))
+      ? null
+      : Number(client.authorized_hours);
+
+  const seeded = await ensureInitialClientAuthorizationFromProfile(auth.admin, {
+    clientId,
+    serviceId,
+    authorizationNumber: (client.authorization_number as string | null) ?? null,
+    authorizationEndDate: validated.endDate,
+    authorizedHours: hours,
+    startDateYmd: startDate,
+    createdBy: auth.session.actorUserId,
+  });
+  if ("error" in seeded) {
+    return NextResponse.json({ error: seeded.error }, { status: 400 });
+  }
+  if (!seeded.id) {
+    return NextResponse.json(
+      { error: "Could not create authorization history from the client profile." },
+      { status: 400 }
+    );
+  }
+
+  // If a concurrent request created a row first, still apply the corrected end date.
+  if (!seeded.created) {
+    const supabase = await createServerClient();
+    const { error: updErr } = await supabase
+      .from("client_authorizations")
+      .update({ end_date: validated.endDate })
+      .eq("id", seeded.id)
+      .eq("client_id", clientId);
+    if (updErr) {
+      const msg = updErr.message ?? "Could not update end date.";
+      if (/cannot be changed|admin tier may correct/i.test(msg)) {
+        return NextResponse.json({ error: USER_FACING_FORBIDDEN }, { status: 403 });
+      }
+      return NextResponse.json({ error: msg }, { status: 400 });
+    }
+  }
+
+  await auth.admin.from("client_intake_events").insert({
+    client_id: clientId,
+    actor_user_id: auth.session.effectiveUserId,
+    event_type: "authorization_end_date_corrected",
+    from_value: previousEnd,
+    to_value: validated.endDate,
+    metadata: {
+      authorizationId: seeded.id,
+      from: previousEnd,
+      to: validated.endDate,
+      createdFromProfile: seeded.created,
+      clearedAutoCompletion: false,
+    },
+  });
+
+  return NextResponse.json({
+    ok: true,
+    id: seeded.id,
+    endDate: validated.endDate,
+    createdFromProfile: seeded.created,
+    clearedAutoCompletion: false,
   });
 }

@@ -59,6 +59,7 @@ import { ClientAuthorizationWarningBanner } from "@/components/client-authorizat
 import { ClientStaffNotesPanel } from "@/components/client-staff-notes-panel";
 import {
   authorizationIsComplete,
+  buildProfileAuthorizationDisplayItem,
   canManageAuthorizationCompletion,
   roleMayCorrectAuthorizationEndDate,
   roleMayBootstrapClientAuthorization,
@@ -609,6 +610,7 @@ export default async function EsClientDetailPage({ params, searchParams }: PageP
           .eq("id", client.current_service_id as string)
       : await admin.from("services").select("id, name").order("name", { ascending: true })
     : { data: [] as { id: string; name: string }[] };
+  const todayYmd = localDateStringInTz(new Date(), STAFF_CLOCK_TIMEZONE);
   const authorizationList: ClientAuthorizationListItem[] = authorizationRows.map((r) => ({
     id: r.id,
     authorizationNumber: r.authorization_number,
@@ -620,9 +622,24 @@ export default async function EsClientDetailPage({ params, searchParams }: PageP
     completedAt: r.completed_at ?? null,
     completionSource: r.completion_source ?? null,
   }));
+  if (authorizationList.length === 0 && client.authorization_end_date) {
+    const profileItem = buildProfileAuthorizationDisplayItem({
+      authorizationNumber: (client.authorization_number as string | null) ?? null,
+      serviceName: service?.name ?? null,
+      authorizedHours:
+        client.authorized_hours == null ? null : Number(client.authorized_hours),
+      endDate: client.authorization_end_date,
+      createdAtYmd: client.created_at
+        ? localDateStringInTz(new Date(client.created_at), STAFF_CLOCK_TIMEZONE)
+        : null,
+      todayYmd,
+    });
+    if (profileItem) {
+      authorizationList.push(profileItem);
+    }
+  }
   const currentAuthComplete = authorizationIsComplete(currentAuthRow);
 
-  const todayYmd = localDateStringInTz(new Date(), STAFF_CLOCK_TIMEZONE);
   const authPeriods =
     authorizationRows.length > 0
       ? mapAuthorizationRowsToPeriods(authorizationRows)

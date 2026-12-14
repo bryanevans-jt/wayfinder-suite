@@ -2,18 +2,23 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   AUTHORIZATION_AUTO_COMPLETE_GRACE_DAYS,
+  PROFILE_AUTHORIZATION_SENTINEL_ID,
   authorizationEligibleForAutoComplete,
   authorizationNumberCorrectionUpdate,
+  buildProfileAuthorizationDisplayItem,
   canManageAuthorizationCompletion,
   clientHasLaterOrFutureAuthorization,
   duplicateAuthorizationNumberWarning,
+  isProfileAuthorizationSentinel,
   referralMaySetClientAuthorizationFields,
+  resolveProfileAuthorizationStartDateYmd,
   roleMayCorrectAuthorizationEndDate,
   roleMayBootstrapClientAuthorization,
   roleMayCorrectAuthorizationNumber,
   selectAuthorizationsForAutoComplete,
   serviceCompleteBadgeLabel,
   shouldClearAutoCompletionAfterEndDateCorrection,
+  shouldSeedAuthorizationOnActivation,
   validateAuthorizationEndDateCorrection,
   validateAuthorizationNumberCorrection,
 } from "./authorization-completion";
@@ -241,6 +246,149 @@ describe("validateAuthorizationEndDateCorrection", () => {
       endDate: null,
     });
     assert.equal(missing.ok, false);
+  });
+
+  it("rejects missing start when correcting an end date", () => {
+    const missingStart = validateAuthorizationEndDateCorrection({
+      startDate: null,
+      endDate: "2026-01-31",
+    });
+    assert.equal(missingStart.ok, false);
+  });
+});
+
+describe("profile authorization display + activation seed helpers", () => {
+  it("builds a sentinel list item from profile fields for end-date correction", () => {
+    const item = buildProfileAuthorizationDisplayItem({
+      authorizationNumber: "AUTH-100",
+      serviceName: "Job Coaching",
+      authorizedHours: 40,
+      endDate: "2026-06-30",
+      createdAtYmd: "2026-01-15",
+      todayYmd: "2026-03-01",
+    });
+    assert.ok(item);
+    assert.equal(item?.id, PROFILE_AUTHORIZATION_SENTINEL_ID);
+    assert.equal(isProfileAuthorizationSentinel(item?.id), true);
+    assert.equal(item?.startDate, "2026-01-15");
+    assert.equal(item?.endDate, "2026-06-30");
+    assert.equal(item?.authorizationNumber, "AUTH-100");
+    assert.equal(item?.authorizedHours, 40);
+
+    assert.equal(
+      buildProfileAuthorizationDisplayItem({
+        authorizationNumber: null,
+        serviceName: null,
+        authorizedHours: null,
+        endDate: null,
+        createdAtYmd: "2026-01-15",
+        todayYmd: "2026-03-01",
+      }),
+      null
+    );
+  });
+
+  it("resolves start date from created_at, then referred_at, then today, then end", () => {
+    assert.equal(
+      resolveProfileAuthorizationStartDateYmd({
+        createdAtYmd: "2026-01-10",
+        referredAtYmd: "2026-01-01",
+        endDateYmd: "2026-06-30",
+        todayYmd: "2026-03-01",
+      }),
+      "2026-01-10"
+    );
+    assert.equal(
+      resolveProfileAuthorizationStartDateYmd({
+        createdAtYmd: null,
+        referredAtYmd: "2026-01-01",
+        endDateYmd: "2026-06-30",
+        todayYmd: "2026-03-01",
+      }),
+      "2026-01-01"
+    );
+    assert.equal(
+      resolveProfileAuthorizationStartDateYmd({
+        createdAtYmd: null,
+        referredAtYmd: null,
+        endDateYmd: "2026-06-30",
+        todayYmd: "2026-03-01",
+      }),
+      "2026-03-01"
+    );
+    assert.equal(
+      resolveProfileAuthorizationStartDateYmd({
+        createdAtYmd: null,
+        referredAtYmd: null,
+        endDateYmd: "2026-06-30",
+        todayYmd: "",
+      }),
+      "2026-06-30"
+    );
+  });
+
+  it("gates activation seeding on service plus at least one auth field", () => {
+    assert.equal(
+      shouldSeedAuthorizationOnActivation({
+        serviceId: "svc-1",
+        authorizationNumber: "AUTH-1",
+        authorizationEndDate: null,
+        authorizedHours: null,
+      }),
+      true
+    );
+    assert.equal(
+      shouldSeedAuthorizationOnActivation({
+        serviceId: "svc-1",
+        authorizationNumber: null,
+        authorizationEndDate: "2026-06-30",
+        authorizedHours: null,
+      }),
+      true
+    );
+    assert.equal(
+      shouldSeedAuthorizationOnActivation({
+        serviceId: "svc-1",
+        authorizationNumber: null,
+        authorizationEndDate: null,
+        authorizedHours: 20,
+      }),
+      true
+    );
+    assert.equal(
+      shouldSeedAuthorizationOnActivation({
+        serviceId: null,
+        authorizationNumber: "AUTH-1",
+        authorizationEndDate: "2026-06-30",
+        authorizedHours: 20,
+      }),
+      false
+    );
+    assert.equal(
+      shouldSeedAuthorizationOnActivation({
+        serviceId: "svc-1",
+        authorizationNumber: null,
+        authorizationEndDate: null,
+        authorizedHours: null,
+      }),
+      false
+    );
+  });
+
+  it("keeps end>=start when profile start falls back to end date", () => {
+    const start = resolveProfileAuthorizationStartDateYmd({
+      createdAtYmd: null,
+      referredAtYmd: null,
+      endDateYmd: "2026-06-30",
+      todayYmd: "",
+    });
+    assert.deepEqual(
+      validateAuthorizationEndDateCorrection({
+        startDate: start,
+        endDate: "2026-06-30",
+      }),
+      { ok: true, endDate: "2026-06-30" }
+    );
   });
 });
 

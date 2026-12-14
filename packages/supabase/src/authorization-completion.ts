@@ -78,6 +78,99 @@ export function validateAuthorizationEndDateCorrection(opts: {
   return { ok: true, endDate: end };
 }
 
+/**
+ * Synthetic list id when the client only has denormalized profile auth fields
+ * (no client_authorizations row yet). Saving "Edit end date" creates the first row.
+ */
+export const PROFILE_AUTHORIZATION_SENTINEL_ID = "profile";
+
+export function isProfileAuthorizationSentinel(id: string | null | undefined): boolean {
+  return (id ?? "").trim() === PROFILE_AUTHORIZATION_SENTINEL_ID;
+}
+
+/**
+ * Clients have no authorization_start_date column. Prefer created_at / referred_at
+ * (already converted to YYYY-MM-DD by the caller), then today, then the end date
+ * so end>=start validation can still succeed.
+ */
+export function resolveProfileAuthorizationStartDateYmd(opts: {
+  createdAtYmd: string | null | undefined;
+  referredAtYmd?: string | null | undefined;
+  endDateYmd: string | null | undefined;
+  todayYmd: string;
+}): string {
+  const created = normalizeAuthYmd(opts.createdAtYmd);
+  if (created) return created;
+  const referred = normalizeAuthYmd(opts.referredAtYmd);
+  if (referred) return referred;
+  const today = normalizeAuthYmd(opts.todayYmd);
+  if (today) return today;
+  return normalizeAuthYmd(opts.endDateYmd) ?? opts.todayYmd.slice(0, 10);
+}
+
+export type ProfileAuthorizationDisplayItem = {
+  id: typeof PROFILE_AUTHORIZATION_SENTINEL_ID;
+  authorizationNumber: string | null;
+  serviceName: string | null;
+  startDate: string;
+  endDate: string;
+  authorizedHours: number | null;
+  notes: string | null;
+  completedAt: null;
+  completionSource: null;
+};
+
+/** Build a panel row from profile fields when history is empty but an end date exists. */
+export function buildProfileAuthorizationDisplayItem(opts: {
+  authorizationNumber: string | null | undefined;
+  serviceName: string | null | undefined;
+  authorizedHours: number | null | undefined;
+  endDate: string | null | undefined;
+  createdAtYmd: string | null | undefined;
+  referredAtYmd?: string | null | undefined;
+  todayYmd: string;
+}): ProfileAuthorizationDisplayItem | null {
+  const endDate = normalizeAuthYmd(opts.endDate);
+  if (!endDate) return null;
+  const startDate = resolveProfileAuthorizationStartDateYmd({
+    createdAtYmd: opts.createdAtYmd,
+    referredAtYmd: opts.referredAtYmd,
+    endDateYmd: endDate,
+    todayYmd: opts.todayYmd,
+  });
+  const hours =
+    opts.authorizedHours == null || !Number.isFinite(Number(opts.authorizedHours))
+      ? null
+      : Number(opts.authorizedHours);
+  return {
+    id: PROFILE_AUTHORIZATION_SENTINEL_ID,
+    authorizationNumber: (opts.authorizationNumber ?? "").trim() || null,
+    serviceName: (opts.serviceName ?? "").trim() || null,
+    startDate,
+    endDate,
+    authorizedHours: hours,
+    notes: "From client profile (no authorization history row yet).",
+    completedAt: null,
+    completionSource: null,
+  };
+}
+
+/**
+ * Whether activation should seed the first history row from referral/profile fields.
+ * Requires a service; skips when there is nothing auth-related to persist.
+ */
+export function shouldSeedAuthorizationOnActivation(opts: {
+  serviceId: string | null | undefined;
+  authorizationNumber: string | null | undefined;
+  authorizationEndDate: string | null | undefined;
+  authorizedHours: number | null | undefined;
+}): boolean {
+  if (!(opts.serviceId ?? "").trim()) return false;
+  if ((opts.authorizationNumber ?? "").trim()) return true;
+  if (normalizeAuthYmd(opts.authorizationEndDate)) return true;
+  return opts.authorizedHours != null && Number.isFinite(Number(opts.authorizedHours));
+}
+
 /** Trim and require a non-empty authorization number for in-place correction. */
 export function validateAuthorizationNumberCorrection(opts: {
   authorizationNumber: string | null | undefined;

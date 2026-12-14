@@ -395,6 +395,74 @@ export type InsertClientAuthorizationInput = {
   createdBy?: string | null;
 };
 
+/**
+ * Idempotent: insert the first client_authorizations row from denormalized client
+ * fields when history is empty. Returns existing id when a row already exists.
+ * Skips when serviceId is missing. Callers that want auth-field gating should use
+ * `shouldSeedAuthorizationOnActivation` first.
+ */
+export async function ensureInitialClientAuthorizationFromProfile(
+  admin: SupabaseClient,
+  opts: {
+    clientId: string;
+    serviceId: string | null | undefined;
+    authorizationNumber: string | null | undefined;
+    authorizationEndDate: string | null | undefined;
+    authorizedHours: number | null | undefined;
+    startDateYmd: string;
+    createdBy?: string | null;
+  }
+): Promise<
+  | { ok: true; id: string; created: true }
+  | { ok: true; id: string; created: false }
+  | { ok: true; id: null; created: false; skipped: true }
+  | { error: string }
+> {
+  const serviceId = (opts.serviceId ?? "").trim();
+  if (!serviceId) {
+    return { ok: true, id: null, created: false, skipped: true };
+  }
+
+  const { data: existing, error: existingErr } = await admin
+    .from("client_authorizations")
+    .select("id")
+    .eq("client_id", opts.clientId)
+    .order("start_date", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (existingErr) {
+    if (isMissingSchemaError(existingErr.message)) {
+      return {
+        error:
+          "Client authorizations require migration 20261207140000_client_authorizations.sql.",
+      };
+    }
+    return { error: existingErr.message };
+  }
+  if (existing?.id) {
+    return { ok: true, id: existing.id as string, created: false };
+  }
+
+  const endYmd = normalizeAuthYmd(opts.authorizationEndDate);
+  const hours =
+    opts.authorizedHours == null || !Number.isFinite(Number(opts.authorizedHours))
+      ? null
+      : Number(opts.authorizedHours);
+  const inserted = await insertClientAuthorization(admin, {
+    clientId: opts.clientId,
+    authorizationNumber: (opts.authorizationNumber ?? "").trim() || null,
+    serviceId,
+    startDate: opts.startDateYmd.slice(0, 10),
+    endDate: endYmd,
+    authorizedHours: hours,
+    createdBy: opts.createdBy ?? null,
+  });
+  if ("error" in inserted) {
+    return { error: inserted.error };
+  }
+  return { ok: true, id: inserted.id, created: true };
+}
+
 export async function insertClientAuthorization(
   admin: SupabaseClient,
   input: InsertClientAuthorizationInput

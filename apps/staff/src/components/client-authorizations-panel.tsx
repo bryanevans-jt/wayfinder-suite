@@ -1,6 +1,7 @@
 "use client";
 
 import { displayServiceCatalogName } from "@wayfinder/branding";
+import { isProfileAuthorizationSentinel } from "@wayfinder/supabase/authorization-completion";
 import { friendlyClientError, USER_FACING_SYSTEM_ERROR } from "@wayfinder/supabase/error-log";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -197,8 +198,11 @@ export function ClientAuthorizationsPanel({
     }
   }
 
+  const hasRealAuthorizationHistory = authorizations.some(
+    (a) => !isProfileAuthorizationSentinel(a.id)
+  );
   const showBootstrapForm =
-    canBootstrapAuthorization && authorizations.length === 0 && !showBeginNewServiceHint;
+    canBootstrapAuthorization && !hasRealAuthorizationHistory && !showBeginNewServiceHint;
 
   async function setCompletion(authId: string, action: "complete" | "undo") {
     if (!canManageCompletion) return;
@@ -282,8 +286,10 @@ export function ClientAuthorizationsPanel({
       );
       const data = (await res.json()) as {
         error?: string;
+        id?: string;
         endDate?: string;
         clearedAutoCompletion?: boolean;
+        createdFromProfile?: boolean;
       };
       if (!res.ok) {
         throw new Error(data.error ?? USER_FACING_SYSTEM_ERROR);
@@ -293,7 +299,9 @@ export function ClientAuthorizationsPanel({
           a.id === authId
             ? {
                 ...a,
+                id: data.id ?? a.id,
                 endDate: data.endDate ?? next,
+                notes: data.createdFromProfile ? null : a.notes,
                 ...(data.clearedAutoCompletion
                   ? { completedAt: null, completionSource: null }
                   : {}),
@@ -402,7 +410,7 @@ export function ClientAuthorizationsPanel({
                   <p className="mt-1 text-xs text-brand-black/50">{a.notes}</p>
                 ) : null}
                 <div className="mt-2 flex flex-wrap items-center gap-3">
-                  {canCorrectAuthorizationNumber ? (
+                  {canCorrectAuthorizationNumber && !isProfileAuthorizationSentinel(a.id) ? (
                     editingAuthNumberId === a.id ? (
                       <div className="flex flex-wrap items-end gap-2">
                         <label className="block text-xs">
@@ -485,7 +493,7 @@ export function ClientAuthorizationsPanel({
                       </button>
                     )
                   ) : null}
-                  {canManageCompletion && a.endDate ? (
+                  {canManageCompletion && a.endDate && !isProfileAuthorizationSentinel(a.id) ? (
                     complete ? (
                       <button
                         type="button"
