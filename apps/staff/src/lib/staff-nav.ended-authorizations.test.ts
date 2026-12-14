@@ -10,20 +10,20 @@ function hasEndedAuthNav(role: string): boolean {
 }
 
 describe("Ended Authorizations nav", () => {
-  it("shows for Super Admin, Admin, Ops, Accounts, and Directors", () => {
+  it("shows for Super Admin, Admin, Ops, Accounts, and vocational director", () => {
     for (const role of [
       "super_admin",
       "admin",
       "operations_specialist",
       "accountant",
       "vocational_director",
-      "transition_director",
     ]) {
       assert.equal(hasEndedAuthNav(role), true, role);
     }
   });
 
-  it("hides for field specialists and supervisors", () => {
+  it("hides for transition director, field specialists, and supervisors", () => {
+    assert.equal(hasEndedAuthNav("transition_director"), false);
     assert.equal(hasEndedAuthNav("es"), false);
     assert.equal(hasEndedAuthNav("transition_specialist"), false);
     assert.equal(hasEndedAuthNav("supervisor"), false);

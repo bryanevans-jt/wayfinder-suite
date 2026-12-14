@@ -3,6 +3,7 @@ import { loadEndedAuthorizations } from "@wayfinder/supabase/ended-authorization
 import {
   canManageEndedAuthorizationMeta,
   canViewEndedAuthorizationsPage,
+  endedAuthorizationsIncludeHiddenAllowed,
   type EndedAuthorizationTab,
 } from "@wayfinder/supabase/ended-authorizations";
 import { getAppSession, assertNotPreviewMutation } from "@wayfinder/supabase/preview-server";
@@ -18,9 +19,10 @@ export async function GET(request: NextRequest) {
   const sp = request.nextUrl.searchParams;
   const tabParam = (sp.get("tab") ?? "ended").trim().toLowerCase();
   const tab: EndedAuthorizationTab = tabParam === "expiring" ? "expiring" : "ended";
-  const includeHidden =
-    sp.get("includeHidden") === "1" &&
-    canManageEndedAuthorizationMeta(session.effectiveRole);
+  const includeHidden = endedAuthorizationsIncludeHiddenAllowed(
+    session.effectiveRole,
+    sp.get("includeHidden")
+  );
 
   try {
     const admin = createServiceRoleClient();

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   DIRECTOR_ASSIGNED_CASELOAD_EXPORT_PATHS,
+  VOCATIONAL_DIRECTOR_ENDED_AUTHORIZATIONS_PATH_PREFIXES,
   directorCanMutateCasework,
   directorMayEditClientCasework,
   directorVisibleStaffRoles,
@@ -11,6 +12,7 @@ import {
   isDirectorMutationAllowedPath,
   isDirectorVisibleStaffRole,
   isReadOnlySafeHttpMethod,
+  isVocationalDirectorEndedAuthorizationsPath,
   contactLogClientAccessMode,
   vocationalDirectorAssignedClientAccess,
   vocationalDirectorMaySeeClient,
@@ -145,6 +147,45 @@ describe("director role helpers", () => {
     }
     assert.equal(isDirectorAssignedCaseloadExportPath("/api/exports/caseload"), false);
     assert.equal(isDirectorAssignedCaseloadExportPath("/api/exports/billable"), false);
+  });
+
+  it("allows Ended Authorizations page/GET/PDF for vocational director only", () => {
+    assert.deepEqual([...VOCATIONAL_DIRECTOR_ENDED_AUTHORIZATIONS_PATH_PREFIXES], [
+      "/dashboard/ended-authorizations",
+      "/api/ended-authorizations",
+      "/api/exports/ended-authorizations",
+    ]);
+    for (const path of VOCATIONAL_DIRECTOR_ENDED_AUTHORIZATIONS_PATH_PREFIXES) {
+      assert.equal(isVocationalDirectorEndedAuthorizationsPath(path), true);
+      assert.equal(isDirectorBlockedStaffPath(path), false);
+      assert.equal(isDirectorAllowedStaffPath(path, "vocational_director"), true);
+      assert.equal(isDirectorAllowedStaffPath(path, "transition_director"), false);
+    }
+    assert.equal(
+      isDirectorAllowedStaffPath(
+        "/api/exports/ended-authorizations/pdf",
+        "vocational_director"
+      ),
+      true
+    );
+    assert.equal(
+      isDirectorAllowedStaffPath(
+        "/api/exports/ended-authorizations/pdf",
+        "transition_director"
+      ),
+      false
+    );
+  });
+
+  it("blocks Ended Authorizations POST mutations for directors", () => {
+    assert.equal(
+      isDirectorMutationAllowedPath("/api/ended-authorizations", "vocational_director"),
+      false
+    );
+    assert.equal(
+      isDirectorMutationAllowedPath("/api/ended-authorizations", "transition_director"),
+      false
+    );
   });
 
   it("uses division-aware mutation allow-lists", () => {

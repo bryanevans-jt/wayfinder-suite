@@ -9,9 +9,9 @@ import {
 import {
   isAccountantRole,
   isAdminTierRole,
-  isDirectorRole,
   isOperationsSpecialistRole,
   isSuperAdminRole,
+  isVocationalDirectorRole,
   normalizeRole,
 } from "./roles";
 import { addDaysIso } from "./staff-pto-shared";
@@ -30,9 +30,14 @@ export type EndedAuthorizationCandidate = {
   serviceId?: string | null;
 };
 
-/** View page + PDF: Super Admin, Admin, Ops, Accounts, Directors. */
+/**
+ * View page + PDF: Super Admin, Admin, Ops, Accounts, and vocational director
+ * (read-only). Transition director is intentionally excluded.
+ */
 export function canViewEndedAuthorizationsPage(role: string | null | undefined): boolean {
-  return isAdminTierRole(role) || isAccountantRole(role) || isDirectorRole(role);
+  return (
+    isAdminTierRole(role) || isAccountantRole(role) || isVocationalDirectorRole(role)
+  );
 }
 
 /** Activate new authorization from the page: Super Admin, Admin, Ops, Accounts. Directors view-only. */
@@ -44,6 +49,17 @@ export function canActivateEndedAuthorization(role: string | null | undefined): 
 export function canManageEndedAuthorizationMeta(role: string | null | undefined): boolean {
   const r = normalizeRole(role);
   return isSuperAdminRole(r) || r === "admin" || isOperationsSpecialistRole(r);
+}
+
+/**
+ * Whether `includeHidden=1` is honored. Only meta managers may see hidden rows;
+ * everyone else is treated as includeHidden=0 (param ignored silently).
+ */
+export function endedAuthorizationsIncludeHiddenAllowed(
+  role: string | null | undefined,
+  includeHiddenParam: string | null | undefined
+): boolean {
+  return includeHiddenParam === "1" && canManageEndedAuthorizationMeta(role);
 }
 
 export function hasAuthorizationEndDate(endDate: string | null | undefined): boolean {

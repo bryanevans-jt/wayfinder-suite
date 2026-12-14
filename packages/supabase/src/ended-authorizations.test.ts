@@ -6,6 +6,7 @@ import {
   canViewEndedAuthorizationsPage,
   clientHasNewerActiveAuthorization,
   endedAuthorizationBilledHoursWindow,
+  endedAuthorizationsIncludeHiddenAllowed,
   filterEndedAuthorizationCandidates,
   isEndedAuthorization,
   isEndedAuthorizationHideActive,
@@ -215,13 +216,15 @@ describe("November billed hours window", () => {
 });
 
 describe("role gates", () => {
-  it("allows view for accounts and directors; activate excludes directors; meta is admin-tier ops", () => {
+  it("allows view for accounts and vocational director only among directors; activate excludes directors; meta is admin-tier ops", () => {
     assert.equal(canViewEndedAuthorizationsPage("accountant"), true);
     assert.equal(canViewEndedAuthorizationsPage("vocational_director"), true);
+    assert.equal(canViewEndedAuthorizationsPage("transition_director"), false);
     assert.equal(canViewEndedAuthorizationsPage("es"), false);
 
     assert.equal(canActivateEndedAuthorization("accountant"), true);
     assert.equal(canActivateEndedAuthorization("operations_specialist"), true);
+    assert.equal(canActivateEndedAuthorization("vocational_director"), false);
     assert.equal(canActivateEndedAuthorization("transition_director"), false);
 
     assert.equal(canManageEndedAuthorizationMeta("super_admin"), true);
@@ -229,5 +232,15 @@ describe("role gates", () => {
     assert.equal(canManageEndedAuthorizationMeta("operations_specialist"), true);
     assert.equal(canManageEndedAuthorizationMeta("accountant"), false);
     assert.equal(canManageEndedAuthorizationMeta("vocational_director"), false);
+  });
+
+  it("honors includeHidden only for meta managers", () => {
+    assert.equal(endedAuthorizationsIncludeHiddenAllowed("admin", "1"), true);
+    assert.equal(endedAuthorizationsIncludeHiddenAllowed("operations_specialist", "1"), true);
+    assert.equal(endedAuthorizationsIncludeHiddenAllowed("super_admin", "1"), true);
+    assert.equal(endedAuthorizationsIncludeHiddenAllowed("vocational_director", "1"), false);
+    assert.equal(endedAuthorizationsIncludeHiddenAllowed("accountant", "1"), false);
+    assert.equal(endedAuthorizationsIncludeHiddenAllowed("admin", "0"), false);
+    assert.equal(endedAuthorizationsIncludeHiddenAllowed("admin", null), false);
   });
 });

@@ -96,6 +96,16 @@ export const DIRECTOR_ASSIGNED_CASELOAD_EXPORT_PATHS = [
   "/api/exports/vocational-service-rendered",
 ] as const;
 
+/**
+ * Ended Authorizations — vocational director read-only only (page, GET API, PDF).
+ * Not on mutation allow-lists; transition director must not gain these paths.
+ */
+export const VOCATIONAL_DIRECTOR_ENDED_AUTHORIZATIONS_PATH_PREFIXES = [
+  "/dashboard/ended-authorizations",
+  "/api/ended-authorizations",
+  "/api/exports/ended-authorizations",
+] as const;
+
 /** @deprecated Prefer DIRECTOR_ASSIGNED_CASELOAD_EXPORT_PATHS. */
 export const DIRECTOR_ASSIGNED_CASELOAD_EXPORT_PATH =
   DIRECTOR_ASSIGNED_CASELOAD_EXPORT_PATHS[0];
@@ -106,8 +116,18 @@ export function isDirectorAssignedCaseloadExportPath(pathname: string): boolean 
   );
 }
 
+export function isVocationalDirectorEndedAuthorizationsPath(pathname: string): boolean {
+  return VOCATIONAL_DIRECTOR_ENDED_AUTHORIZATIONS_PATH_PREFIXES.some(
+    (p) => pathname === p || pathname.startsWith(`${p}/`)
+  );
+}
+
 export function isDirectorBlockedStaffPath(pathname: string): boolean {
   if (isDirectorAssignedCaseloadExportPath(pathname)) {
+    return false;
+  }
+  // Unblock at the exports prefix level; role gate is in isDirectorAllowedStaffPath.
+  if (isVocationalDirectorEndedAuthorizationsPath(pathname)) {
     return false;
   }
   return DIRECTOR_BLOCKED_PATH_PREFIXES.some(
@@ -264,6 +284,10 @@ export function isDirectorAllowedStaffPath(
     return true;
   }
   if (isDirectorBlockedStaffPath(pathname)) return false;
+  // Ended Authorizations: vocational director read-only only (not transition director).
+  if (isVocationalDirectorEndedAuthorizationsPath(pathname)) {
+    return isVocationalDirectorRole(role);
+  }
   // Vocational directors do not get Pre-ETS.
   if (
     isVocationalDirectorRole(role) &&

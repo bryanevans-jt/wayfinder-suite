@@ -1,6 +1,7 @@
 import { createServiceRoleClient } from "@wayfinder/supabase/admin-server";
 import {
   canViewEndedAuthorizationsPage,
+  endedAuthorizationsIncludeHiddenAllowed,
   type EndedAuthorizationTab,
 } from "@wayfinder/supabase/ended-authorizations";
 import { loadEndedAuthorizations } from "@wayfinder/supabase/ended-authorizations-data";
@@ -25,7 +26,10 @@ export async function GET(request: NextRequest) {
     groupByRaw === "specialist" || groupByRaw === "office" || groupByRaw === "counselor"
       ? groupByRaw
       : "all";
-  const includeHidden = sp.get("includeHidden") === "1";
+  const includeHidden = endedAuthorizationsIncludeHiddenAllowed(
+    session.effectiveRole,
+    sp.get("includeHidden")
+  );
 
   const admin = createServiceRoleClient();
   const payload = await loadEndedAuthorizations(admin, {
