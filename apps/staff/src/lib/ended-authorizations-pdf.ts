@@ -23,6 +23,55 @@ const MARGIN = 36;
 const BODY_SIZE = 8;
 const TITLE_SIZE = 14;
 
+/**
+ * Code points Helvetica/StandardFonts can encode (WinAnsi). Built from pdf-lib's
+ * encoder — anything outside this set must be replaced before drawText.
+ */
+const WIN_ANSI_CODE_POINTS = new Set<number>([
+  ...Array.from({ length: 0x7f - 0x20 }, (_, i) => 0x20 + i),
+  ...Array.from({ length: 0x100 - 0xa0 }, (_, i) => 0xa0 + i),
+  0x152, 0x153, 0x160, 0x161, 0x178, 0x17d, 0x17e, 0x192, 0x2c6, 0x2dc, 0x2013, 0x2014,
+  0x2018, 0x2019, 0x201a, 0x201c, 0x201d, 0x201e, 0x2020, 0x2021, 0x2022, 0x2026, 0x2030,
+  0x2039, 0x203a, 0x20ac, 0x2122,
+]);
+
+/**
+ * Make text safe for pdf-lib StandardFonts (WinAnsi). Maps the date-range arrow
+ * and drops/replaces any other unsupported characters so drawText cannot throw.
+ */
+export function sanitizePdfWinAnsiText(text: string): string {
+  const prepared = text
+    .replace(/\s*\u2192\s*/g, " to ")
+    .replace(/\s*\u2190\s*/g, " from ")
+    .replace(/[\t\r\n]+/g, " ");
+
+  let out = "";
+  for (const ch of prepared) {
+    const code = ch.codePointAt(0);
+    if (code == null) continue;
+    if (code > 0xffff) {
+      out += "?";
+      continue;
+    }
+    out += WIN_ANSI_CODE_POINTS.has(code) ? ch : "?";
+  }
+  return out;
+}
+
+function drawSafeText(
+  page: PDFPage,
+  text: string,
+  opts: {
+    x: number;
+    y: number;
+    size: number;
+    font: PDFFont;
+    color: ReturnType<typeof rgb>;
+  }
+) {
+  page.drawText(sanitizePdfWinAnsiText(text), opts);
+}
+
 function resolveLogo(publicDir: string): { bytes: Uint8Array; kind: "png" | "jpg" } | null {
   for (const rel of [DEVELOPER_BADGE_LOGO_PATH, WAYFINDER_LOGO_PATH, WAYFINDER_PWA_ICON_PATH]) {
     const filePath = path.join(publicDir, rel.replace(/^\//, ""));
@@ -125,7 +174,7 @@ export async function buildEndedAuthorizationsPdf(
       });
       top -= 44;
     }
-    p.drawText(input.title, {
+    drawSafeText(p, input.title, {
       x: MARGIN,
       y: top - 14,
       size: TITLE_SIZE,
@@ -133,7 +182,7 @@ export async function buildEndedAuthorizationsPdf(
       color: rgb(0.05, 0.25, 0.15),
     });
     top -= 28;
-    p.drawText(input.subtitle, {
+    drawSafeText(p, input.subtitle, {
       x: MARGIN,
       y: top - 10,
       size: BODY_SIZE,
@@ -151,7 +200,7 @@ export async function buildEndedAuthorizationsPdf(
 
     if (input.groupBy !== "all") {
       ensureSpace(28);
-      page.drawText(key, {
+      drawSafeText(page, key, {
         x: MARGIN,
         y: y - 12,
         size: 11,
@@ -166,7 +215,7 @@ export async function buildEndedAuthorizationsPdf(
       const line1 = `${row.clientName} · ${row.serviceName ?? "Service"} · Auth #${
         row.authorizationNumber?.trim() || "—"
       }`;
-      page.drawText(line1.slice(0, 120), {
+      drawSafeText(page, line1.slice(0, 120), {
         x: MARGIN,
         y: y - 10,
         size: BODY_SIZE,
@@ -181,8 +230,8 @@ export async function buildEndedAuthorizationsPdf(
           : row.daysUntilEnding != null
             ? `${row.daysUntilEnding} day(s) until ending`
             : "";
-      const line2 = `${row.startDate} → ${row.endDate}${timing ? ` · ${timing}` : ""} · Hours ${hoursLine(row)}`;
-      page.drawText(line2.slice(0, 140), {
+      const line2 = `${row.startDate} to ${row.endDate}${timing ? ` · ${timing}` : ""} · Hours ${hoursLine(row)}`;
+      drawSafeText(page, line2.slice(0, 140), {
         x: MARGIN,
         y: y - 10,
         size: BODY_SIZE,
@@ -201,7 +250,7 @@ export async function buildEndedAuthorizationsPdf(
       } · Counselor: ${counselor} · Renewal: ${renewalLine(row)}${
         row.hidden ? " · Hidden" : ""
       }`;
-      page.drawText(line3.slice(0, 150), {
+      drawSafeText(page, line3.slice(0, 150), {
         x: MARGIN,
         y: y - 10,
         size: BODY_SIZE,
@@ -213,7 +262,7 @@ export async function buildEndedAuthorizationsPdf(
   }
 
   if (input.rows.length === 0) {
-    page.drawText("No authorizations for this export.", {
+    drawSafeText(page, "No authorizations for this export.", {
       x: MARGIN,
       y: y - 12,
       size: BODY_SIZE,

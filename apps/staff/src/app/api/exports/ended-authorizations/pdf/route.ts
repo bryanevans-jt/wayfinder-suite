@@ -38,13 +38,27 @@ export async function GET(request: NextRequest) {
     tab === "ended" ? "Ended Authorizations" : "Expiring Soon Authorizations";
   const subtitle = `As of ${payload.todayYmd} (America/New_York) · Grouped by ${groupBy} · ${payload.rows.length} row(s)`;
 
-  const pdfBytes = await buildEndedAuthorizationsPdf({
-    title,
-    subtitle,
-    groupBy,
-    rows: payload.rows,
-    publicDir,
-  });
+  let pdfBytes: Uint8Array;
+  try {
+    pdfBytes = await buildEndedAuthorizationsPdf({
+      title,
+      subtitle,
+      groupBy,
+      rows: payload.rows,
+      publicDir,
+    });
+  } catch (err) {
+    console.error("[ended-authorizations/pdf] PDF generation failed", err);
+    const message =
+      "The Ended Authorizations PDF could not be generated. Please try again, or contact Bryan if this keeps happening.";
+    return new NextResponse(
+      `<!DOCTYPE html><html><head><meta charset="utf-8"><title>PDF unavailable</title></head><body><p>${message}</p></body></html>`,
+      {
+        status: 500,
+        headers: { "Content-Type": "text/html; charset=utf-8" },
+      }
+    );
+  }
 
   const stem = tab === "ended" ? "ended-authorizations" : "expiring-authorizations";
   return new NextResponse(Buffer.from(pdfBytes), {
