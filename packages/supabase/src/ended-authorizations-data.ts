@@ -79,6 +79,16 @@ function clientDisplay(c: ClientDbRow): string {
   return c.id;
 }
 
+/** profiles has no email column — select only columns that exist. */
+export const ENDED_AUTHORIZATIONS_STAFF_PROFILE_SELECT = "id, full_name";
+
+export function staffNameFromProfileRow(
+  row: { full_name?: string | null },
+  fallback = "Staff"
+): string {
+  return (row.full_name ?? "").trim() || fallback;
+}
+
 export async function loadEndedAuthorizations(
   admin: SupabaseClient,
   opts: {
@@ -276,18 +286,23 @@ export async function loadEndedAuthorizations(
 
   let nameByStaffId = opts.nameByStaffId ?? new Map<string, string>();
   if (!opts.nameByStaffId && staffIds.length > 0) {
-    const { data: profiles } = await admin
+    const { data: profiles, error: profileErr } = await admin
       .from("profiles")
-      .select("id, full_name, email")
+      .select(ENDED_AUTHORIZATIONS_STAFF_PROFILE_SELECT)
       .in("id", staffIds);
-    nameByStaffId = new Map(
-      (profiles ?? []).map((p) => [
-        p.id as string,
-        ((p.full_name as string | null)?.trim() ||
-          (p.email as string | null)?.trim() ||
-          "Staff") as string,
-      ])
-    );
+    if (profileErr) {
+      console.error(
+        "loadEndedAuthorizations: profiles name lookup failed:",
+        profileErr.message
+      );
+    } else {
+      nameByStaffId = new Map(
+        (profiles ?? []).map((p) => [
+          p.id as string,
+          staffNameFromProfileRow(p as { full_name?: string | null }),
+        ])
+      );
+    }
   }
 
   const authById = new Map(authRows.map((r) => [r.id, r]));

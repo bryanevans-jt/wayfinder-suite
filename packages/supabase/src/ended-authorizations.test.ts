@@ -14,6 +14,10 @@ import {
   pickMostRecentAuthorizationPerClient,
   type EndedAuthorizationCandidate,
 } from "./ended-authorizations";
+import {
+  ENDED_AUTHORIZATIONS_STAFF_PROFILE_SELECT,
+  staffNameFromProfileRow,
+} from "./ended-authorizations-data";
 
 describe("ended authorization date filters", () => {
   it("ignores blank end_date for ended and expiring", () => {
@@ -242,5 +246,18 @@ describe("role gates", () => {
     assert.equal(endedAuthorizationsIncludeHiddenAllowed("accountant", "1"), false);
     assert.equal(endedAuthorizationsIncludeHiddenAllowed("admin", "0"), false);
     assert.equal(endedAuthorizationsIncludeHiddenAllowed("admin", null), false);
+  });
+});
+
+describe("ended authorizations staff profile select", () => {
+  it("selects only id and full_name (profiles has no email)", () => {
+    assert.equal(ENDED_AUTHORIZATIONS_STAFF_PROFILE_SELECT, "id, full_name");
+    assert.equal(/\bemail\b/i.test(ENDED_AUTHORIZATIONS_STAFF_PROFILE_SELECT), false);
+  });
+
+  it("maps full_name with Staff fallback (no email)", () => {
+    assert.equal(staffNameFromProfileRow({ full_name: "  Jordan Lee  " }), "Jordan Lee");
+    assert.equal(staffNameFromProfileRow({ full_name: null }), "Staff");
+    assert.equal(staffNameFromProfileRow({ full_name: "   " }, "Specialist"), "Specialist");
   });
 });

@@ -1590,6 +1590,33 @@ function assignmentRoleLabel(role: string | null | undefined): string {
   return "Specialist";
 }
 
+/** Columns that exist on public.es_client_assignment_events (no created_at). */
+export const ES_CLIENT_ASSIGNMENT_EVENTS_AUDIT_SELECT =
+  "id, client_id, es_user_id, actor_user_id, source, effective_at";
+
+/** Timestamp for historical KRA assignment rows — table uses effective_at only. */
+export function kraAssignmentEventTimestamp(ev: {
+  effective_at?: string | null;
+}): string {
+  return ((ev.effective_at ?? "").trim() || new Date(0).toISOString());
+}
+
+/**
+ * Ignore only a missing *table* for assignment history sources.
+ * Missing-column errors must surface (they used to be swallowed by a broad
+ * "does not exist" guard and hid broken selects).
+ */
+export function shouldIgnoreMissingAssignmentHistoryTable(
+  message: string,
+  table: "client_intake_events" | "es_client_assignment_events"
+): boolean {
+  const escaped = table.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(
+    `relation ["']?public\\.?${escaped}["']? does not exist|Could not find the table ['"]public\\.${escaped}['"]`,
+    "i"
+  ).test(message);
+}
+
 /**
  * Specialist assignment changes for Audit Activity.
  * Merges `client_intake_events` (es_assignment_changed) with historical
@@ -1611,15 +1638,18 @@ export async function loadAssignmentChangeRows(
         .limit(limit),
       admin
         .from("es_client_assignment_events")
-        .select("id, client_id, es_user_id, actor_user_id, source, effective_at, created_at")
+        .select(ES_CLIENT_ASSIGNMENT_EVENTS_AUDIT_SELECT)
         .order("effective_at", { ascending: false })
         .limit(limit),
     ]);
 
-  if (intakeErr && !/client_intake_events|does not exist|schema cache/i.test(intakeErr.message)) {
+  if (intakeErr && !shouldIgnoreMissingAssignmentHistoryTable(intakeErr.message, "client_intake_events")) {
     throw new Error(intakeErr.message);
   }
-  if (kraErr && !/es_client_assignment_events|does not exist|schema cache/i.test(kraErr.message)) {
+  if (
+    kraErr &&
+    !shouldIgnoreMissingAssignmentHistoryTable(kraErr.message, "es_client_assignment_events")
+  ) {
     throw new Error(kraErr.message);
   }
 
@@ -1646,16 +1676,15 @@ export async function loadAssignmentChangeRows(
     });
   }
   for (const ev of kraEvents ?? []) {
-    const createdAt =
-      ((ev.effective_at as string | null) ?? (ev.created_at as string | null) ?? "").trim() ||
-      new Date(0).toISOString();
     raw.push({
       id: `kra-${ev.id as string}`,
       clientId: ev.client_id as string,
       actorUserId: (ev.actor_user_id as string | null) ?? null,
       beforeId: null,
       afterId: ((ev.es_user_id as string | null) ?? "").trim() || null,
-      createdAt,
+      createdAt: kraAssignmentEventTimestamp({
+        effective_at: ev.effective_at as string | null,
+      }),
       prefer: false,
     });
   }
