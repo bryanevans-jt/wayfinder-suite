@@ -9,7 +9,12 @@ import {
   type ClientAuthorizationRow,
 } from "./client-authorizations";
 import { normalizeAuthYmd } from "./client-authorization-lock";
-import { isAccountantRole, isAdminTierRole, isSuperAdminRole } from "./roles";
+import {
+  isAccountantRole,
+  isAdminTierRole,
+  isOperationsSpecialistRole,
+  isSuperAdminRole,
+} from "./roles";
 import { isMissingSchemaError } from "./schema-fallback";
 import { addCalendarDaysYmd } from "./authorization-completion-dates";
 
@@ -42,10 +47,10 @@ export function roleMayCorrectAuthorizationEndDate(role: string | null | undefin
 
 /**
  * Who may UPDATE client_authorizations.authorization_number in place (typo / catch-up fixes).
- * Super Admin only — does not create a new period or change dates/units/status.
+ * Super Admin or Operations Specialist — does not create a new period or change dates/units/status.
  */
 export function roleMayCorrectAuthorizationNumber(role: string | null | undefined): boolean {
-  return isSuperAdminRole(role);
+  return isSuperAdminRole(role) || isOperationsSpecialistRole(role);
 }
 
 /**

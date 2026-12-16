@@ -144,10 +144,10 @@ describe("roleMayCorrectAuthorizationEndDate", () => {
 });
 
 describe("roleMayCorrectAuthorizationNumber", () => {
-  it("allows only super_admin", () => {
+  it("allows super_admin and operations_specialist (not admin)", () => {
     assert.equal(roleMayCorrectAuthorizationNumber("super_admin"), true);
     assert.equal(roleMayCorrectAuthorizationNumber("admin"), false);
-    assert.equal(roleMayCorrectAuthorizationNumber("operations_specialist"), false);
+    assert.equal(roleMayCorrectAuthorizationNumber("operations_specialist"), true);
     assert.equal(roleMayCorrectAuthorizationNumber("accountant"), false);
     assert.equal(roleMayCorrectAuthorizationNumber("es"), false);
     assert.equal(roleMayCorrectAuthorizationNumber("supervisor"), false);
@@ -155,6 +155,7 @@ describe("roleMayCorrectAuthorizationNumber", () => {
     assert.equal(roleMayCorrectAuthorizationNumber(null), false);
   });
 });
+
 
 describe("roleMayBootstrapClientAuthorization", () => {
   it("allows only super_admin (not admin, accounts, or field roles)", () => {

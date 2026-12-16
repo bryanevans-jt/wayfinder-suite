@@ -26,7 +26,7 @@ type RouteContext = { params: Promise<{ id: string; authId: string }> };
 /**
  * In-place authorization corrections:
  * - endDate: admin-tier typo fix (user-session client for end_date immutability trigger)
- * - authorizationNumber: super_admin-only number correction (updates that column only)
+ * - authorizationNumber: super_admin or operations_specialist number correction (updates that column only)
  *
  * Neither path creates a new authorization, changes units/status/intake, or sends notifications.
  */

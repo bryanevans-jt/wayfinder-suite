@@ -30,7 +30,7 @@ type Props = {
   canManageCompletion?: boolean;
   /** Admin tier only — typo-fix end date (same as auth_user_is_admin_tier). */
   canCorrectEndDate?: boolean;
-  /** Super Admin only — correct authorization number in place (no new period). */
+  /** Super Admin or Operations Specialist — correct authorization number in place (no new period). */
   canCorrectAuthorizationNumber?: boolean;
   /**
    * Super Admin only — create the first authorization when history is empty
