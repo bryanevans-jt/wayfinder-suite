@@ -401,7 +401,7 @@ export function staffNavSectionsForRole(
       [
         {
           label: "Oversight",
-          items: daily,
+          items: withPtoNav(daily, staffRole),
         },
       ],
       staffRole
