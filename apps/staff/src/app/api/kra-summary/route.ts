@@ -5,6 +5,10 @@ import { respondWithLoggedError } from "@wayfinder/supabase/error-log";
 import { isStaffRole } from "@wayfinder/supabase/roles";
 import { NextResponse } from "next/server";
 import {
+  calendarMonthBoundsFromKey,
+  loadBillableMinutesForDateRange,
+} from "@/lib/es-time-data";
+import {
   KRA_SUMMARY_SECRET_ENV,
   KRA_SUMMARY_SECRET_HEADER,
   buildKraSummaryPayload,
@@ -93,8 +97,22 @@ export async function GET(request: Request) {
       const row =
         rollup.rows.find((r) => r.staffUserId === staffUserId) ??
         emptyStaffComplianceRow(staffUserId);
+      const { start, end } = calendarMonthBoundsFromKey(monthKey);
+      // Match Billable Hours / payroll monthly totals for this team member.
+      const totalBillableMinutes = await loadBillableMinutesForDateRange(
+        admin,
+        staffUserId,
+        start,
+        end
+      );
       months.push(
-        staffRowToMonthSummary(rollup.monthKey, rollup.monthLabel, rollup.frozen, row)
+        staffRowToMonthSummary(
+          rollup.monthKey,
+          rollup.monthLabel,
+          rollup.frozen,
+          row,
+          totalBillableMinutes
+        )
       );
     }
 

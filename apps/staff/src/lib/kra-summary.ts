@@ -22,6 +22,13 @@ export type KraMonthSummary = {
   missedCount: number;
   inScopeClientCount: number;
   averageBillableHoursPerClient: string;
+  /**
+   * Payroll / Billable Hours page total for this team member in the calendar month
+   * (all billable services; demo clients excluded). Not KRA client-threshold scope.
+   */
+  totalBillableMinutes: number;
+  /** `totalBillableMinutes / 60`, rounded to 2 decimal places. */
+  totalBillableHours: number;
 };
 
 export type KraSummaryPayload = {
@@ -35,8 +42,18 @@ export type KraSummaryPayload = {
     metCount: number;
     inScopeClientCount: number;
     averageBillableHoursPerClient: string;
+    /** Sum of monthly payroll billable minutes across the quarter. */
+    totalBillableMinutes: number;
+    /** Quarter minutes / 60, rounded to 2 decimal places. */
+    totalBillableHours: number;
   };
 };
+
+/** Hours from minutes, half-up to 2 decimal places (Careers monthly KRA thresholds). */
+export function roundBillableHoursFromMinutes(minutes: number): number {
+  const safe = Number.isFinite(minutes) ? Math.max(0, minutes) : 0;
+  return Math.round((safe / 60) * 100) / 100;
+}
 
 /**
  * A month is "met" when every in-scope client met the billable-hour threshold
@@ -106,8 +123,13 @@ export function staffRowToMonthSummary(
     | "inScopeClientCount"
     | "complianceLabel"
     | "averageBillableHoursPerClient"
-  >
+  >,
+  /** Payroll billable minutes for this team member (Billable Hours page). */
+  totalBillableMinutes = 0
 ): KraMonthSummary {
+  const minutes = Number.isFinite(totalBillableMinutes)
+    ? Math.max(0, totalBillableMinutes)
+    : 0;
   return {
     monthKey,
     monthLabel,
@@ -117,6 +139,8 @@ export function staffRowToMonthSummary(
     missedCount: row.missedCount,
     inScopeClientCount: row.inScopeClientCount,
     averageBillableHoursPerClient: row.averageBillableHoursPerClient,
+    totalBillableMinutes: minutes,
+    totalBillableHours: roundBillableHoursFromMinutes(minutes),
   };
 }
 
@@ -140,6 +164,7 @@ export function buildKraSummaryPayload(
     inScopeClientCount > 0
       ? formatBillableHours((weightedHours / inScopeClientCount) * 60)
       : "0.0";
+  const totalBillableMinutes = months.reduce((s, m) => s + m.totalBillableMinutes, 0);
 
   return {
     email,
@@ -152,6 +177,8 @@ export function buildKraSummaryPayload(
       metCount,
       inScopeClientCount,
       averageBillableHoursPerClient,
+      totalBillableMinutes,
+      totalBillableHours: roundBillableHoursFromMinutes(totalBillableMinutes),
     },
   };
 }
