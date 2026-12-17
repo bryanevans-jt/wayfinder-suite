@@ -114,8 +114,12 @@ export function ClientPicker({
         ) : null}
         <h1 className="text-2xl font-bold mb-2 text-center text-green-800">Select client</h1>
         <p className="text-gray-600 mb-6 text-center text-sm">
-          Search your Wayfinder caseload ({state} office). Use manual entry only when the client is
-          not in Wayfinder.
+          Search your Wayfinder caseload ({state} office). If you have no assigned clients or the
+          client is not in Wayfinder, use{" "}
+          <span className="font-medium text-gray-800">
+            Client not in Wayfinder (manual entry)
+          </span>{" "}
+          below — reports still work without autofill.
         </p>
 
         <label className="block text-gray-700 font-semibold mb-1">Employment Specialist Name</label>
@@ -169,7 +173,9 @@ export function ClientPicker({
             {loading ? <p className="text-sm text-gray-500 mt-2">Searching...</p> : null}
             {notFoundWarning ? (
               <p className="text-sm text-amber-700 mt-2">
-                No matching client found — verify spelling or use manual entry above.
+                No matching client on your caseload — check the{" "}
+                <span className="font-medium">Client not in Wayfinder (manual entry)</span> option
+                above to continue without autofill.
               </p>
             ) : null}
             <ul className="mt-3 max-h-56 overflow-y-auto divide-y divide-gray-100 border border-gray-200 rounded-lg">

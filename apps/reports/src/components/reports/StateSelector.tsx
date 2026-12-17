@@ -63,8 +63,8 @@ export function StateSelector({ user, onSelect }: Props) {
         {error ? <p className="text-red-600 text-sm mb-4">{error}</p> : null}
         {states.length === 0 ? (
           <p className="text-sm text-gray-600">
-            No reporting states are available for your account yet. ES and supervisors need clients
-            in a Georgia office; admins see states with enabled report types in the admin portal.
+            Reporting states could not be loaded for your account. Refresh and try again, or contact
+            your administrator if this keeps happening.
           </p>
         ) : (
           <>

@@ -9,11 +9,12 @@ import {
   retiredMarketContextFromOffices,
 } from "@wayfinder/supabase/retired-market";
 import {
+  canAccessFormalReporting,
   isAdminTierRole,
+  isDirectorRole,
   isFieldSpecialistRole,
   isSuperAdminRole,
   isSupervisorRole,
-  isVocationalDirectorRole,
 } from "@wayfinder/supabase/roles";
 import { loadSupervisorScope } from "@wayfinder/supabase/supervisor-client-scope";
 
@@ -24,13 +25,13 @@ export function roleMayUseReportingCaseloadApis(role: string | null | undefined)
     isSupervisorRole(role) ||
     isAdminTierRole(role) ||
     isSuperAdminRole(role) ||
-    isVocationalDirectorRole(role)
+    isDirectorRole(role)
   );
 }
 
-/** Org-wide caseload (includes closed/archived) — admin tier + vocational director only. */
+/** Org-wide caseload (includes closed/archived) — admin tier + both directors. */
 export function reportingCaseloadScopeIsOrgWide(role: string | null | undefined): boolean {
-  return isAdminTierRole(role) || isVocationalDirectorRole(role);
+  return isAdminTierRole(role) || isDirectorRole(role);
 }
 
 /** Georgia-only reporting (retired markets stay in DB but are not surfaced). */
@@ -51,11 +52,9 @@ async function loadProfileRole(admin: SupabaseClient, userId: string): Promise<s
   return (data?.role as string | undefined)?.toLowerCase() ?? null;
 }
 
-/** States available in the reporting app for admin-tier users. */
-async function loadCatalogReportingStates(_admin: SupabaseClient): Promise<ReportingState[]> {
-  // Georgia only in the reporting UI (TN catalog retired from staff-facing selectors).
-  void _admin;
-  return ["GA"];
+/** Pure: formal-reporting roles always get Georgia; others get none. */
+export function reportingStatesForRole(role: string | null | undefined): ReportingState[] {
+  return canAccessFormalReporting(role) ? ["GA"] : [];
 }
 
 async function loadRetiredMarketContext(admin: SupabaseClient) {
@@ -253,41 +252,9 @@ export async function getAvailableReportingStates(
   userId: string
 ): Promise<ReportingState[]> {
   const role = await loadProfileRole(admin, userId);
-  const states = new Set<ReportingState>();
-
-  if (reportingCaseloadScopeIsOrgWide(role)) {
-    for (const state of await loadCatalogReportingStates(admin)) {
-      states.add(state);
-    }
-  }
-
-  const scope = await loadScopedClientIds(admin, userId, role);
-  if (scope !== "all" && scope.size === 0) {
-    return [...states].sort();
-  }
-
-  let query = admin
-    .from("clients")
-    .select("office_id, offices!inner(state)")
-    .not("office_id", "is", null);
-
-  if (scope !== "all") {
-    query = query.in("id", [...scope]);
-  }
-
-  const { data, error } = await query;
-  if (error) {
-    return [...states].sort();
-  }
-
-  for (const row of data ?? []) {
-    const embed = row.offices as { state?: string } | { state?: string }[] | null;
-    const state = Array.isArray(embed) ? embed[0]?.state : embed?.state;
-    if (state === "GA") {
-      states.add(state);
-    }
-  }
-  return [...states].sort();
+  // Anyone with formal reporting access can open Georgia reports (manual entry when
+  // caseload search has no matches). Client picker scope is unchanged.
+  return reportingStatesForRole(role);
 }
 
 export async function searchCaseloadClients(
