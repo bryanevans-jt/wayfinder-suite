@@ -46,7 +46,8 @@ export async function loadWorksheetParticipantAllowlistsForProgramGroups(
     "pre_ets_program_groups",
     "id, header_raw, worksheet_header_key, worksheet_import_id, group_name, pre_ets_schools(name)",
     "id",
-    ids
+    ids,
+    { order: { column: "id", ascending: true } }
   );
   const importIds = [
     ...new Set(
@@ -66,7 +67,8 @@ export async function loadWorksheetParticipantAllowlistsForProgramGroups(
     "pre_ets_worksheet_imports",
     "id, file_content, status",
     "id",
-    importIds
+    importIds,
+    { order: { column: "id", ascending: true } }
   );
   const settings = await loadPreEtsSettings(admin);
   const parsedGroupsByImport = new Map<string, ParsedWorksheetGroup[]>();

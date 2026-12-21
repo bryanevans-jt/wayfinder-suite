@@ -160,6 +160,7 @@ async function loadAuthorizationMetricsRows(
     AUTH_METRICS_SELECT,
     {
       pageSize: 250,
+      order: { column: "id", ascending: true },
       applyFilters: (q) => {
         let query = q;
         if (serviceMonth) query = query.eq("service_month", serviceMonth);
@@ -274,7 +275,10 @@ export async function loadPreEtsServingMetrics(
     "service_month, committed_at",
     {
       applyFilters: (q) => q.eq("status", "committed").not("committed_at", "is", null),
-      order: { column: "committed_at", ascending: false },
+      order: [
+        { column: "committed_at", ascending: false },
+        { column: "id", ascending: true },
+      ],
     }
   );
 

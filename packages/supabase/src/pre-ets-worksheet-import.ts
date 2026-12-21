@@ -609,6 +609,7 @@ export async function commitWorksheetImport(
           "student_id",
           studentIds,
           {
+            order: { column: "id", ascending: true },
             applyFilters: (query) =>
               query.eq("school_year", parsed.schoolYear),
           }

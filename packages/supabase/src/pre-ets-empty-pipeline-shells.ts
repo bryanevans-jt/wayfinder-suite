@@ -32,6 +32,7 @@ export async function loadDistrictIdsWithCommittedWorksheetImport(
     "pre_ets_worksheet_imports",
     "district_id",
     {
+      order: { column: "id", ascending: true },
       applyFilters: (query) =>
         query.eq("service_month", month).eq("status", "committed"),
     }
@@ -62,7 +63,8 @@ export async function hideEmptyPreEtsProgramGroupsForMonth(
       "pre_ets_schools",
       "id",
       "district_id",
-      districtFilter
+      districtFilter,
+      { order: { column: "id", ascending: true } }
     );
     schoolIds = schoolRows.map((row) => row.id);
     if (schoolIds.length === 0) return { hidden: 0 };
@@ -75,6 +77,7 @@ export async function hideEmptyPreEtsProgramGroupsForMonth(
           school_id: string;
           hidden_at: string | null;
         }>(admin, "pre_ets_program_groups", "id, school_id, hidden_at", {
+          order: { column: "id", ascending: true },
           applyFilters: (query) =>
             query.eq("service_month", serviceMonth).is("hidden_at", null),
         })
@@ -83,6 +86,7 @@ export async function hideEmptyPreEtsProgramGroupsForMonth(
           school_id: string;
           hidden_at: string | null;
         }>(admin, "pre_ets_program_groups", "id, school_id, hidden_at", "school_id", schoolIds, {
+          order: { column: "id", ascending: true },
           applyFilters: (query) =>
             query.eq("service_month", serviceMonth).is("hidden_at", null),
         });
@@ -94,7 +98,12 @@ export async function hideEmptyPreEtsProgramGroupsForMonth(
     id: string;
     program_group_id: string;
     auth_number: string | null;
-  }>(admin, "pre_ets_authorizations", "id, program_group_id, auth_number", "program_group_id", groupIds);
+  }>(admin, "pre_ets_authorizations", "id, program_group_id, auth_number", "program_group_id", groupIds, {
+    order: [
+      { column: "created_at", ascending: true },
+      { column: "id", ascending: true },
+    ],
+  });
 
   const authIdsByGroup = new Map<string, string[]>();
   const authNumbersByGroup = new Map<string, Array<string | null>>();
@@ -117,6 +126,7 @@ export async function hideEmptyPreEtsProgramGroupsForMonth(
       "authorization_id",
       allAuthIds,
       {
+        order: { column: "id", ascending: true },
         applyFilters: (query) =>
           query.eq("not_approved", false).is("removed_at", null),
       }

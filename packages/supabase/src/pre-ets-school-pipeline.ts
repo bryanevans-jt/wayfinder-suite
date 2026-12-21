@@ -15,6 +15,18 @@ import {
   authorizationMatchesProgramGroupHeader,
 } from "./pre-ets-program-group-roster";
 
+/** Stable PostgREST page order — required when result sets exceed 1000 rows. */
+export const PRE_ETS_PAGED_ORDER_BY_ID = {
+  column: "id",
+  ascending: true,
+} as const;
+
+/** Authorizations: keep created_at preference, tie-break on id for stable pages. */
+export const PRE_ETS_PAGED_AUTH_ORDER = [
+  { column: "created_at", ascending: true },
+  { column: "id", ascending: true },
+] as const;
+
 export type PreEtsPipelineStatus =
   | "awaiting_spreadsheet"
   | "pending_authorization"
@@ -119,7 +131,12 @@ export async function loadPreEtsSchoolPipeline(
           admin,
           "pre_ets_schools",
           "id, name, district_id",
-          { order: { column: "name", ascending: true } }
+          {
+            order: [
+              { column: "name", ascending: true },
+              PRE_ETS_PAGED_ORDER_BY_ID,
+            ],
+          }
         )
       : await fetchAllPostgrestRowsByIn<{ id: string; name: string; district_id: string }>(
           admin,
@@ -127,7 +144,12 @@ export async function loadPreEtsSchoolPipeline(
           "id, name, district_id",
           "id",
           scopedSchoolIds,
-          { order: { column: "name", ascending: true } }
+          {
+            order: [
+              { column: "name", ascending: true },
+              PRE_ETS_PAGED_ORDER_BY_ID,
+            ],
+          }
         );
 
   const rows: PreEtsPipelineRow[] = [];
@@ -172,6 +194,7 @@ export async function loadPreEtsSchoolPipeline(
     "school_id",
     schoolIds,
     {
+      order: PRE_ETS_PAGED_ORDER_BY_ID,
       applyFilters: (query) => {
         let filtered = query.eq("service_month", serviceMonth);
         if (!input.includeHidden) filtered = filtered.is("hidden_at", null);
@@ -190,7 +213,7 @@ export async function loadPreEtsSchoolPipeline(
           "id, program_group_id, auth_number, auth_type, field_released_at, service_code, worksheet_header_key",
           "program_group_id",
           groupIds,
-          { order: { column: "created_at", ascending: true } }
+          { order: [...PRE_ETS_PAGED_AUTH_ORDER] }
         );
 
   const groupsBySchool = new Map<string, PipelineGroup[]>();
@@ -241,6 +264,7 @@ export async function loadPreEtsSchoolPipeline(
       "authorization_id",
       pipelineAuthIds,
       {
+        order: PRE_ETS_PAGED_ORDER_BY_ID,
         applyFilters: (query) =>
           query.eq("not_approved", false).is("removed_at", null),
       }
@@ -270,7 +294,8 @@ export async function loadPreEtsSchoolPipeline(
       "pre_ets_program_groups",
       "id, group_name",
       "id",
-      mergeTargetIds
+      mergeTargetIds,
+      { order: PRE_ETS_PAGED_ORDER_BY_ID }
     );
     for (const target of targets) {
       mergeTargetNames.set(target.id as string, target.group_name as string);

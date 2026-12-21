@@ -84,7 +84,10 @@ export async function listAuthorizationIdsForProgramGroup(
     worksheet_header_key: string | null;
   }>(admin, "pre_ets_authorizations", "id, worksheet_header_key", {
     applyFilters: (q) => q.eq("program_group_id", id),
-    order: { column: "created_at", ascending: true },
+    order: [
+      { column: "created_at", ascending: true },
+      { column: "id", ascending: true },
+    ],
   });
 
   if (!meta) {
@@ -144,7 +147,8 @@ export async function loadProgramGroupRosterCounts(
       "pre_ets_program_groups",
       "id, worksheet_header_key, header_raw",
       "id",
-      ids
+      ids,
+      { order: { column: "id", ascending: true } }
     ),
     fetchAllPostgrestRowsByIn<{
       id: string;
@@ -158,7 +162,10 @@ export async function loadProgramGroupRosterCounts(
       "program_group_id",
       ids,
       {
-        order: { column: "created_at", ascending: true },
+        order: [
+          { column: "created_at", ascending: true },
+          { column: "id", ascending: true },
+        ],
       }
     ),
   ]);
@@ -211,6 +218,7 @@ export async function loadProgramGroupRosterCounts(
       "authorization_id",
       authIds,
       {
+        order: { column: "id", ascending: true },
         applyFilters: (query) =>
           query.eq("not_approved", false).is("removed_at", null),
       }
@@ -285,7 +293,10 @@ export async function loadEligibleRosterStudentsForProgramGroup(
     pre_ets_students: { participant_id: string | null; full_name: string | null } | null;
   }>(admin, "pre_ets_roster_entries", "list_order, not_approved, pre_ets_students(participant_id, full_name)", "authorization_id", authIds, {
     applyFilters: (query) => query.eq("not_approved", false).is("removed_at", null),
-    order: { column: "list_order", ascending: true },
+    order: [
+      { column: "list_order", ascending: true },
+      { column: "id", ascending: true },
+    ],
   });
 
   const byPid = new Map<string, ProgramGroupRosterStudent>();
@@ -328,7 +339,10 @@ export async function loadEligibleRosterStudentsForAuthorization(
     pre_ets_students: { participant_id: string | null; full_name: string | null } | null;
   }>(admin, "pre_ets_roster_entries", "list_order, not_approved, pre_ets_students(participant_id, full_name)", {
     applyFilters: (q) => q.eq("authorization_id", id).eq("not_approved", false).is("removed_at", null),
-    order: { column: "list_order", ascending: true },
+    order: [
+      { column: "list_order", ascending: true },
+      { column: "id", ascending: true },
+    ],
   });
 
   const students: ProgramGroupRosterStudent[] = [];
@@ -394,6 +408,7 @@ export async function loadEligibleRosterCountsForAuthorizations(
     "authorization_id",
     ids,
     {
+      order: { column: "id", ascending: true },
       applyFilters: (query) =>
         query.eq("not_approved", false).is("removed_at", null),
     }

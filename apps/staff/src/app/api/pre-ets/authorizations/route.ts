@@ -128,7 +128,10 @@ export async function GET(request: Request) {
       "pre_ets_authorizations",
       "id, auth_number, auth_type, field_released_at, service_code, service_label, service_month, status, school_id, pre_ets_schools(name), pre_ets_program_groups(group_name, instructor_name, class_time)",
       {
-        order: { column: "service_month", ascending: false },
+        order: [
+          { column: "service_month", ascending: false },
+          { column: "id", ascending: true },
+        ],
         applyFilters: (query) => {
           let filtered = query;
           if (schoolId) filtered = filtered.eq("school_id", schoolId);

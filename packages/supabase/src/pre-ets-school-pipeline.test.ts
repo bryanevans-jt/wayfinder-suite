@@ -2,10 +2,13 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { authorizationMatchesProgramGroupHeader } from "./pre-ets-program-group-roster";
 import {
+  PRE_ETS_PAGED_AUTH_ORDER,
+  PRE_ETS_PAGED_ORDER_BY_ID,
   pickRepresentativePreEtsAuthorization,
   sortPreEtsAuthorizationsForPipeline,
 } from "./pre-ets-school-pipeline";
 import { normalizePreEtsServiceMonth } from "./pre-ets-service-month";
+import { fetchAllPostgrestRows } from "./postgrest-fetch-all";
 
 test("pickRepresentativePreEtsAuthorization prefers group then pending", () => {
   const auths = [
@@ -81,4 +84,75 @@ test("normalizePreEtsServiceMonth rejects invalid months before date filters", (
   for (const bad of ["d", "doollxx", "2026-13", "2026-02-30"]) {
     assert.throws(() => normalizePreEtsServiceMonth(bad), /YYYY-MM/, bad);
   }
+});
+
+test("pipeline paged reads use deterministic id ordering", () => {
+  assert.deepEqual(PRE_ETS_PAGED_ORDER_BY_ID, {
+    column: "id",
+    ascending: true,
+  });
+  assert.ok(
+    PRE_ETS_PAGED_AUTH_ORDER.some((spec) => spec.column === "id"),
+    "auth pages must tie-break on id"
+  );
+});
+
+test("paged roster-entries and program-groups reads pass id order to PostgREST", async () => {
+  const orderByTable = new Map<string, string[]>();
+
+  function makeBuilder(table: string) {
+    const orders: string[] = [];
+    const builder: {
+      in: () => typeof builder;
+      eq: () => typeof builder;
+      is: () => typeof builder;
+      order: (column: string) => typeof builder;
+      range: () => Promise<{ data: { id: string }[]; error: null }>;
+    } = {
+      in() {
+        return builder;
+      },
+      eq() {
+        return builder;
+      },
+      is() {
+        return builder;
+      },
+      order(column: string) {
+        orders.push(column);
+        orderByTable.set(table, [...orders]);
+        return builder;
+      },
+      async range() {
+        return { data: [{ id: "row-1" }], error: null };
+      },
+    };
+    return builder;
+  }
+
+  const admin = {
+    from(table: string) {
+      return {
+        select(_cols: string) {
+          return makeBuilder(table);
+        },
+      };
+    },
+  };
+
+  await fetchAllPostgrestRows<{ id: string }>(
+    admin as never,
+    "pre_ets_program_groups",
+    "id",
+    { order: PRE_ETS_PAGED_ORDER_BY_ID }
+  );
+  await fetchAllPostgrestRows<{ id: string }>(
+    admin as never,
+    "pre_ets_roster_entries",
+    "authorization_id",
+    { order: PRE_ETS_PAGED_ORDER_BY_ID }
+  );
+
+  assert.deepEqual(orderByTable.get("pre_ets_program_groups"), ["id"]);
+  assert.deepEqual(orderByTable.get("pre_ets_roster_entries"), ["id"]);
 });

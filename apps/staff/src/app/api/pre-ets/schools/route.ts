@@ -15,7 +15,12 @@ export async function GET() {
       admin,
       "pre_ets_schools",
       "id, name, district_id",
-      { order: { column: "name", ascending: true } }
+      {
+        order: [
+          { column: "name", ascending: true },
+          { column: "id", ascending: true },
+        ],
+      }
     );
 
     return NextResponse.json({ schools });
