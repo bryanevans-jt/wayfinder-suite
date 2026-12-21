@@ -95,12 +95,13 @@ describe("Pre-ETS Accounts Specialist post-finalization permissions", () => {
     assert.equal(canUploadPreEtsWorksheets("supervisor", overrideOn), false);
   });
 
-  it("uses planning upload for Admin/Super Admin; Accounts uses auth_match; supervisors cannot", () => {
+  it("uses planning upload (auto-commit) for Admin, Super Admin, and Accounts Specialist", () => {
     assert.equal(usesPreEtsPlanningWorksheetUpload("super_admin"), true);
     assert.equal(usesPreEtsPlanningWorksheetUpload("admin"), true);
     assert.equal(usesPreEtsPlanningWorksheetUpload("operations_specialist"), true);
-    assert.equal(usesPreEtsPlanningWorksheetUpload("accountant"), false);
+    assert.equal(usesPreEtsPlanningWorksheetUpload("accountant"), true);
     assert.equal(usesPreEtsPlanningWorksheetUpload("supervisor"), false);
+    assert.equal(usesPreEtsPlanningWorksheetUpload("es"), false);
 
     assert.equal(worksheetUploadBypassesDistrictScope("super_admin"), true);
     assert.equal(worksheetUploadBypassesDistrictScope("accountant"), true);

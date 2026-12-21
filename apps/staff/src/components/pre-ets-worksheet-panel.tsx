@@ -277,7 +277,7 @@ export function PreEtsWorksheetPanel() {
         ? ` This billing month: ${data.servingMetrics.programGroupCount} program groups, ${data.servingMetrics.uniqueStudentCount} students with PID.`
         : "";
       setMessage(
-        `Worksheet committed.${metricsNote}${testingOverrideEnabled ? " Testing override is ON — rosters are admin-only until auth numbers are entered." : " Pending rosters are ready for authorization numbers."}${groups}${skippedNote}${issueNote}${
+        `Worksheet committed.${metricsNote}${testingOverrideEnabled ? " Testing override is ON — unreleased rosters are limited to Admin, Super Admin, and Accounts Specialist until auth numbers are entered." : " Pending rosters are ready for authorization numbers."}${groups}${skippedNote}${issueNote}${
           (data.ytdWarnings?.length ?? 0) > 0
             ? ` ${data.ytdWarnings?.length} YTD warning(s) — review below.`
             : ""
@@ -544,7 +544,7 @@ export function PreEtsWorksheetPanel() {
     setTestingOverrideEnabled(Boolean(data.enabled));
     setMessage(
       data.enabled
-        ? "Worksheet testing override enabled. Upload without auth numbers; only Admin and Super Admin can view unreleased rosters."
+        ? "Worksheet testing override enabled. Upload without auth numbers; Admin, Super Admin, and Accounts Specialist can view unreleased rosters."
         : "Worksheet testing override disabled. Normal Pre-ETS visibility rules apply."
     );
   }
@@ -555,10 +555,10 @@ export function PreEtsWorksheetPanel() {
         <h2 className="text-lg font-semibold text-brand-black">District worksheet import</h2>
         <p className="mt-1 text-sm text-brand-black/65">
           {testingOverrideEnabled
-            ? "Testing override is on: upload CSV or Excel (.xlsx/.xls) without authorization numbers. Rows without a PID # are skipped."
+            ? "Testing override is on: upload CSV or Excel (.xlsx/.xls) without authorization numbers. Rows without a PID # are skipped. Rosters create automatically on upload."
             : isSupervisorMode || isSuperAdminUploader
-              ? "Upload a district CSV or a multi-tab Excel workbook (one district per sheet). Pending rosters commit immediately per district tab (Admin / Super Admin planning path)."
-              : "Accounts Specialist uploads the Pre-ETS spreadsheet here (support / auth-match). Admin and Super Admin can also upload. Enter authorization numbers under Rosters & auths when GVRA responds."}
+              ? "Upload a district CSV or a multi-tab Excel workbook (one district per sheet). Pending rosters commit automatically per district tab (Admin, Super Admin, and Accounts Specialist planning path). Enter authorization numbers under Rosters & auths when GVRA responds."
+              : "Upload a Pre-ETS spreadsheet here. Pending rosters commit automatically on upload. Enter authorization numbers under Rosters & auths when GVRA responds."}
         </p>
       </div>
 
@@ -592,7 +592,8 @@ export function PreEtsWorksheetPanel() {
             <span className="font-semibold text-brand-black">Worksheet testing override</span>
             <span className="mt-1 block text-brand-black/70">
               Temporary mode for spreadsheet trials: no GVRA auth numbers required, unreleased
-              rosters hidden from supervisors, accounts, and field staff.
+              rosters hidden from supervisors and field staff (Admin, Super Admin, and Accounts
+              Specialist can still open them).
             </span>
           </span>
         </label>

@@ -9,7 +9,7 @@ import {
   isPreEtsAuthorizationReleasedToField,
   type PreEtsAuthorizationReleaseFields,
 } from "@wayfinder/supabase/pre-ets-release";
-import { isAdminRole, isSuperAdminRole } from "@wayfinder/supabase/roles";
+import { isAccountantRole, isAdminRole, isSuperAdminRole } from "@wayfinder/supabase/roles";
 
 export type PreEtsReleaseGateSettings = Pick<
   PreEtsSettingsRow,
@@ -20,13 +20,13 @@ export type PreEtsFieldAuthRow = PreEtsAuthorizationReleaseFields & {
   service_month?: string | null;
 };
 
-/** While testing override is on, only admin / super_admin may view unreleased rosters. */
+/** While testing override is on, only admin / super_admin / Accounts Specialist may view unreleased rosters. */
 export function preEtsUnreleasedRosterHiddenFromRole(
   role: string,
   settings: Pick<PreEtsSettingsRow, "worksheet_testing_override_enabled">
 ): boolean {
   if (!preEtsWorksheetTestingOverrideActive(settings)) return false;
-  return !isSuperAdminRole(role) && !isAdminRole(role);
+  return !isSuperAdminRole(role) && !isAdminRole(role) && !isAccountantRole(role);
 }
 
 export function preEtsFieldReleaseGateApplies(

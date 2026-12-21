@@ -427,9 +427,9 @@ function sectionsForRole(role: string | null): Section[] {
       {
         title: "Pre-ETS (Accounts)",
         body:
-          "Admin, Accounts Specialist, and Super Admin upload Pre-ETS spreadsheets. Your upload is the support / auth-match path (any district). Admin and Super Admin use the planning path. Regional Supervisors do not upload.",
+          "Admin, Accounts Specialist, and Super Admin upload Pre-ETS spreadsheets. Uploads auto-create and commit pending rosters (Accounts may upload any district). Regional Supervisors do not upload.",
         steps: [
-          "Upload the Pre-ETS spreadsheet/worksheet under Pre-ETS, approve or reject parsed uploads, then commit. Enter or correct GVRA authorization numbers (A&I) under Rosters & authorizations.",
+          "Upload the Pre-ETS spreadsheet/worksheet under Pre-ETS — rosters commit automatically. Enter or correct GVRA authorization numbers (A&I) under Rosters & authorizations.",
           "Add or remove students on a roster even after it is finalized. You can also change the authorization number after finalization. Use Change log on Rosters & auths for a read-only audit.",
           "Build and manage invoice packets. Ready, submitted, or paid packets are not reset when a roster or auth number changes; draft packet unit totals may refresh from billable attendance.",
         ],

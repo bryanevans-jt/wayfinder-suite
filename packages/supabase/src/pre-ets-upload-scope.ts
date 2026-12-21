@@ -174,7 +174,7 @@ export async function assertPlanningWorksheetDistrictAllowed(
   return { ok: true };
 }
 
-/** Planning upload + auto-commit (admin tier). Accounts Specialist uses auth_match. */
+/** Planning upload + auto-commit (admin tier and Accounts Specialist). */
 export function usesPreEtsPlanningWorksheetUpload(role: string | null | undefined): boolean {
-  return isAdminTierRole(role);
+  return isAdminTierRole(role) || isAccountantRole(role);
 }

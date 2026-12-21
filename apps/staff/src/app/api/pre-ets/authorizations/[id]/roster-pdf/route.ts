@@ -57,7 +57,7 @@ export async function GET(
       return NextResponse.json(
         {
           error: auth.settings.worksheet_testing_override_enabled
-            ? "This test roster is visible to Admin and Super Admin only until it is released to instructors."
+            ? "This test roster is visible to Admin, Super Admin, and Accounts Specialist only until it is released to instructors."
             : "This roster is not available until it is released to instructors.",
         },
         { status: 403 }
