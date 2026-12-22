@@ -52,10 +52,13 @@ export async function regenerateSeTimesheetDriveIfNeeded(
       ...(opts.reportData ?? {}),
       clientId: opts.clientId,
       serviceMonth: month,
-      participantSignatureDataUrl: row?.participant_signature_data_url ?? null,
-      participantSignedAt: row?.participant_signed_at ?? null,
-      guardianSignatureDataUrl: row?.guardian_signature_data_url ?? null,
-      guardianSignedAt: row?.guardian_signed_at ?? null,
+      month: month.slice(0, 7),
+      signatures: {
+        participantDataUrl: row?.participant_signature_data_url ?? null,
+        participantSignedAt: row?.participant_signed_at ?? null,
+        guardianDataUrl: row?.guardian_signature_data_url ?? null,
+        guardianSignedAt: row?.guardian_signed_at ?? null,
+      },
     });
 
     if (!opts.uploadToDrive) {

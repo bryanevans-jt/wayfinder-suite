@@ -12,6 +12,7 @@
   "dependencies": {
     "@wayfinder/auth-ui": "*",
     "@wayfinder/branding": "*",
+    "@wayfinder/gvra-se-pdf": "file:../../packages/gvra-se-pdf",
     "@wayfinder/supabase": "*",
     "googleapis": "^144.0.0",
     "jszip": "^3.10.1",

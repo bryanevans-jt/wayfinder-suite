@@ -45,5 +45,3 @@ next-env.d.ts
 .vercel
 .tmp-jtsg-reports-v2
 
-# Official GVRA SE form PDFs (keep README tracked)
-gvra-se-forms/*.pdf

@@ -31,6 +31,7 @@ export type EsTimeEntryRow = {
   created_at: string | null;
   narrative: string | null;
   linked_source_type: string | null;
+  linked_source_id?: string | null;
   status: string;
   flags: Record<string, boolean>;
   client_present?: boolean | null;

@@ -1,10 +1,10 @@
 import {
-  buildClientTimesheetPdfZip,
   buildRoutedClientTimesheetPdf,
   groupApprovedClientEntries,
   resolveTimesheetGroupServiceName,
 } from "@/lib/timesheet-pdf";
 import { isGvraSeTimesheetTemplateMissingError } from "@/lib/gvra-se-timesheet-pdf";
+import { loadGvraSeContactLogExtrasByIds } from "@/lib/gvra-se-timesheet-contact-logs";
 import {
   calendarMonthBoundsFromKey,
   currentMonthKey,
@@ -21,9 +21,55 @@ import {
   isFieldSpecialistRole,
   isSupervisorRole,
 } from "@wayfinder/supabase/roles";
+import { shouldUseGvraSeTimesheetPdfLayout } from "@wayfinder/supabase/gvra-se-timesheet-signatures";
+import { loadSeTimesheetSignature } from "@wayfinder/supabase/gvra-se-timesheet-signatures";
 import path from "node:path";
 import { NextResponse } from "next/server";
 import { supervisorCanAccessEs } from "@/lib/supervisor-client-scope";
+import type { EsTimeEntryRow } from "@/lib/es-time-data";
+
+async function seTimesheetExtrasForGroup(
+  admin: ReturnType<typeof createServiceRoleClient>,
+  group: { clientId: string; entries: EsTimeEntryRow[]; serviceName?: string | null },
+  monthKey: string,
+  /** Currently assigned specialist profile name; blank when none. */
+  assignedSpecialistName: string
+) {
+  const serviceName =
+    group.serviceName ?? resolveTimesheetGroupServiceName(group.entries);
+  if (!shouldUseGvraSeTimesheetPdfLayout({ serviceName, monthKey })) {
+    return {
+      useGvraLayout: false as const,
+      contactByLogId: undefined,
+      signatures: undefined,
+      esNameForPdf: assignedSpecialistName,
+    };
+  }
+
+  const logIds = group.entries
+    .filter((e) => e.linked_source_type === "contact_log" && e.linked_source_id)
+    .map((e) => e.linked_source_id!) as string[];
+  const contactByLogId = await loadGvraSeContactLogExtrasByIds(admin, logIds);
+
+  // Specialist: currently assigned profile name only — blank if none (field stays editable).
+  const sig = await loadSeTimesheetSignature(admin, group.clientId, `${monthKey}-01`).catch(
+    () => null
+  );
+
+  return {
+    useGvraLayout: true as const,
+    contactByLogId,
+    signatures: sig
+      ? {
+          participantDataUrl: sig.participant_signature_data_url,
+          participantSignedAt: sig.participant_signed_at,
+          guardianDataUrl: sig.guardian_signature_data_url,
+          guardianSignedAt: sig.guardian_signed_at,
+        }
+      : undefined,
+    esNameForPdf: assignedSpecialistName.trim(),
+  };
+}
 
 export const runtime = "nodejs";
 
@@ -112,8 +158,10 @@ export async function GET(request: Request) {
       .eq("id", esUserId)
       .maybeSingle();
 
-    const esName =
-      (esProfile?.full_name as string | null)?.trim() || "Employment Specialist";
+    const esNameFromProfile =
+      (esProfile?.full_name as string | null)?.trim() || "";
+    // Generic vocational timesheet keeps a placeholder; GVRA SE uses blank when none.
+    const esName = esNameFromProfile || "Employment Specialist";
 
     const periodStart = useMonth || !weekParam ? monthBounds.start : weekStart;
     const periodEnd = useMonth || !weekParam ? monthBounds.end : weekEnd;
@@ -142,11 +190,20 @@ export async function GET(request: Request) {
           return NextResponse.json({ error: "No entries for this client" }, { status: 404 });
         }
 
+        const extras = await seTimesheetExtrasForGroup(
+          admin,
+          group,
+          shared.monthKey,
+          esNameFromProfile
+        );
         const pdfBytes = await buildRoutedClientTimesheetPdf({
           ...shared,
+          esName: extras.useGvraLayout ? extras.esNameForPdf : shared.esName,
           clientName: group.clientName,
           entries: group.entries,
           serviceName: group.serviceName ?? resolveTimesheetGroupServiceName(group.entries),
+          contactByLogId: extras.contactByLogId,
+          signatures: extras.signatures,
         });
 
         const safeClient = group.clientName.replace(/[<>:"/\\|?*]/g, "").trim() || "client";
@@ -160,11 +217,20 @@ export async function GET(request: Request) {
 
       if (clientGroups.length === 1) {
         const group = clientGroups[0]!;
+        const extras = await seTimesheetExtrasForGroup(
+          admin,
+          group,
+          shared.monthKey,
+          esNameFromProfile
+        );
         const pdfBytes = await buildRoutedClientTimesheetPdf({
           ...shared,
+          esName: extras.useGvraLayout ? extras.esNameForPdf : shared.esName,
           clientName: group.clientName,
           entries: group.entries,
           serviceName: group.serviceName ?? resolveTimesheetGroupServiceName(group.entries),
+          contactByLogId: extras.contactByLogId,
+          signatures: extras.signatures,
         });
         const safeClient = group.clientName.replace(/[<>:"/\\|?*]/g, "").trim() || "client";
         return new NextResponse(Buffer.from(pdfBytes), {
@@ -175,7 +241,29 @@ export async function GET(request: Request) {
         });
       }
 
-      const zipBytes = await buildClientTimesheetPdfZip(clientGroups, shared);
+      // Multi-client zip: load SE contact-log extras + signatures per client.
+      const { default: JSZip } = await import("jszip");
+      const zip = new JSZip();
+      for (const group of clientGroups) {
+        const extras = await seTimesheetExtrasForGroup(
+          admin,
+          group,
+          shared.monthKey,
+          esNameFromProfile
+        );
+        const pdfBytes = await buildRoutedClientTimesheetPdf({
+          ...shared,
+          esName: extras.useGvraLayout ? extras.esNameForPdf : shared.esName,
+          clientName: group.clientName,
+          entries: group.entries,
+          serviceName: group.serviceName ?? resolveTimesheetGroupServiceName(group.entries),
+          contactByLogId: extras.contactByLogId,
+          signatures: extras.signatures,
+        });
+        const safeClient = group.clientName.replace(/[<>:"/\\|?*]/g, "").trim() || "client";
+        zip.file(`timesheet-${safeClient}-${periodFileStem}.pdf`, pdfBytes);
+      }
+      const zipBytes = await zip.generateAsync({ type: "uint8array" });
       return new NextResponse(Buffer.from(zipBytes), {
         headers: {
           "Content-Type": "application/zip",

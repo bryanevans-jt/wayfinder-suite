@@ -469,6 +469,23 @@ export type BuildRoutedClientTimesheetPdfInput = ClientTimesheetPdfInput & {
   /** YYYY-MM service month for GVRA SE layout gate. */
   monthKey?: string | null;
   serviceName?: string | null;
+  contactByLogId?: Map<
+    string,
+    {
+      contactLogId: string;
+      inCommunity: boolean | null;
+      categories: string[];
+      otherDescription: string | null;
+    }
+  >;
+  signatures?: {
+    participantDataUrl?: string | null;
+    participantSignedAt?: string | null;
+    guardianDataUrl?: string | null;
+    guardianSignedAt?: string | null;
+    specialistDataUrl?: string | null;
+    specialistSignedAt?: string | null;
+  };
 };
 
 /**
@@ -497,6 +514,8 @@ export async function buildRoutedClientTimesheetPdf(
       weekEnd: input.weekEnd,
       periodLabel: input.periodLabel ?? null,
       entries: input.entries,
+      contactByLogId: input.contactByLogId,
+      signatures: input.signatures,
     });
   }
 

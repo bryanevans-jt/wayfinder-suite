@@ -74,6 +74,7 @@ type RawTimeEntryRow = {
   created_at: string | null;
   narrative: string | null;
   linked_source_type: string | null;
+  linked_source_id: string | null;
   status: string;
   flags: Record<string, boolean> | null;
   client_present: boolean | null;
@@ -107,6 +108,7 @@ const TIME_ENTRY_SELECT = `
   created_at,
   narrative,
   linked_source_type,
+  linked_source_id,
   status,
   flags,
   client_present,
@@ -291,6 +293,7 @@ async function mapEsTimeEntryRows(
       created_at: row.created_at ?? null,
       narrative: row.narrative ?? null,
       linked_source_type: row.linked_source_type ?? null,
+      linked_source_id: row.linked_source_id ?? null,
       status: row.status,
       flags: row.flags ?? {},
       client_present: row.client_present ?? null,

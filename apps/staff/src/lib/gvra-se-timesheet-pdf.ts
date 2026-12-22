@@ -1,41 +1,120 @@
-import { existsSync } from "node:fs";
-import path from "node:path";
+import {
+  fillGvraSeTimesheetPdf,
+  isGvraSeTemplateMissingError,
+  resolveGvraSeTimesheetTemplatePath,
+  type GvraSeTimesheetEntry,
+  type GvraSeTimesheetFillInput,
+  GVRA_SE_TIMESHEET_TEMPLATE_MISSING,
+} from "@wayfinder/gvra-se-pdf";
+import type { EsTimeEntryRow } from "@/lib/es-time-data";
+import { displayServiceTimes } from "@wayfinder/supabase/es-time-tracking";
+import { parseGvraSeActivityCategories } from "@wayfinder/supabase/gvra-se-activity";
 
-const TEMPLATE_RELATIVE = path.join("gvra-se-forms", "form-a.pdf");
+export {
+  GVRA_SE_TIMESHEET_TEMPLATE_MISSING,
+  isGvraSeTemplateMissingError as isGvraSeTimesheetTemplateMissingError,
+  resolveGvraSeTimesheetTemplatePath,
+};
 
-export const GVRA_SE_TIMESHEET_TEMPLATE_MISSING =
-  "Official GVRA template missing: place form-a.pdf under gvra-se-forms/";
+export type GvraSeTimesheetContactLogExtras = {
+  contactLogId: string;
+  inCommunity: boolean | null;
+  categories: string[];
+  otherDescription: string | null;
+};
 
-export function resolveGvraSeTimesheetTemplatePath(
-  cwd = process.cwd()
-): string | null {
-  const candidates = [
-    path.join(cwd, TEMPLATE_RELATIVE),
-    path.join(cwd, "..", "..", TEMPLATE_RELATIVE),
-    path.join(cwd, "..", TEMPLATE_RELATIVE),
-  ];
-  for (const candidate of candidates) {
-    if (existsSync(candidate)) return candidate;
-  }
+function inferDirect(entry: EsTimeEntryRow): boolean | null {
+  if (entry.client_present === true) return true;
+  if (entry.client_present === false) return false;
+  const mode = (entry.delivery_mode ?? "").toLowerCase();
+  if (mode === "in_person") return true;
+  if (mode === "virtual" || mode === "phone") return false;
   return null;
 }
 
-/**
- * Fill the official GVRA Supported Employment Time Sheet (01.2027) PDF for Billable Hours.
- * Until `gvra-se-forms/form-a.pdf` is present, throws a clear setup error (callers map to 503).
- */
-export async function fillGvraSeTimesheetPdfBytes(
-  _reportData: Record<string, unknown>
-): Promise<Uint8Array> {
-  const templatePath = resolveGvraSeTimesheetTemplatePath();
-  if (!templatePath) {
-    throw new Error(GVRA_SE_TIMESHEET_TEMPLATE_MISSING);
-  }
-  // Official fill logic lands here once the template PDF is available.
-  throw new Error(GVRA_SE_TIMESHEET_TEMPLATE_MISSING);
+export function esTimeEntriesToGvraSeTimesheetEntries(
+  entries: EsTimeEntryRow[],
+  contactByLogId?: Map<string, GvraSeTimesheetContactLogExtras>
+): GvraSeTimesheetEntry[] {
+  const sorted = [...entries].sort((a, b) => {
+    const byDate = a.service_date.localeCompare(b.service_date);
+    if (byDate !== 0) return byDate;
+    return (a.service_start_at ?? "").localeCompare(b.service_start_at ?? "");
+  });
+
+  return sorted.map((entry) => {
+    const times = displayServiceTimes(entry);
+    const logId =
+      entry.linked_source_type === "contact_log" && entry.linked_source_id?.trim()
+        ? entry.linked_source_id.trim()
+        : null;
+    const extras = logId ? contactByLogId?.get(logId) : undefined;
+
+    return {
+      serviceDate: entry.service_date,
+      startTime: times.start || null,
+      endTime: times.end || null,
+      durationMinutes: entry.duration_minutes,
+      inCommunity: extras?.inCommunity ?? null,
+      isDirect: inferDirect(entry),
+      categories: extras?.categories ?? [],
+      otherDescription: extras?.otherDescription ?? null,
+    };
+  });
 }
 
-export function isGvraSeTimesheetTemplateMissingError(err: unknown): boolean {
-  const message = err instanceof Error ? err.message : String(err);
-  return /Official GVRA template missing/i.test(message);
+/**
+ * Fill the official GVRA SE Time Sheet for Billable Hours (SE clients, 2027+).
+ */
+export async function fillGvraSeTimesheetPdfBytes(
+  reportData: Record<string, unknown>
+): Promise<Uint8Array> {
+  if (!resolveGvraSeTimesheetTemplatePath()) {
+    throw new Error(GVRA_SE_TIMESHEET_TEMPLATE_MISSING);
+  }
+
+  const entries = (reportData.entries as EsTimeEntryRow[] | undefined) ?? [];
+  const contactByLogId = reportData.contactByLogId as
+    | Map<string, GvraSeTimesheetContactLogExtras>
+    | undefined;
+
+  const month = String(reportData.month ?? "").slice(0, 7);
+  const datesOfService =
+    typeof reportData.periodLabel === "string" && reportData.periodLabel.trim()
+      ? reportData.periodLabel.trim()
+      : month.length === 7
+        ? (() => {
+            const [y, m] = month.split("-").map(Number);
+            const last = new Date(Date.UTC(y!, m!, 0)).getUTCDate();
+            const mm = String(m).padStart(2, "0");
+            const dd = String(last).padStart(2, "0");
+            return `${mm}/01/${y} - ${mm}/${dd}/${y}`;
+          })()
+        : "";
+
+  const input: GvraSeTimesheetFillInput = {
+    participantName: String(reportData.clientName ?? "").trim() || "Participant",
+    specialistName:
+      typeof reportData.esName === "string" ? reportData.esName.trim() : "",
+    providerName: "Joshua Tree Service Group",
+    datesOfService,
+    entries: esTimeEntriesToGvraSeTimesheetEntries(entries, contactByLogId),
+    signatures: (reportData.signatures as GvraSeTimesheetFillInput["signatures"]) ?? undefined,
+  };
+
+  return fillGvraSeTimesheetPdf(input);
+}
+
+export function parseContactLogExtrasFromRow(row: {
+  id: string;
+  in_community?: boolean | null;
+  gvra_activity_categories?: string[] | null;
+  gvra_activity_other?: string | null;
+}): GvraSeTimesheetContactLogExtras {
+  return {
+    contactLogId: row.id,
+    inCommunity: row.in_community ?? null,
+    categories: parseGvraSeActivityCategories(row.gvra_activity_categories ?? []),
+    otherDescription: row.gvra_activity_other?.trim() || null,
+  };
 }
