@@ -12,6 +12,8 @@ export const SE_MONTHLY_2027_RECALL_EXCLUDE = [
   "totalBillableHours",
   "seSpecialistName",
   "jobSeekerName",
+  /** Always default Traditional on open; do not carry prior model. */
+  "model",
 ] as const;
 
 export const SE_MONTHLY_2027_MODEL_OPTIONS = [
@@ -19,6 +21,9 @@ export const SE_MONTHLY_2027_MODEL_OPTIONS = [
   "IPS",
   "Customized Supported Employment",
 ] as const;
+
+/** Default Identified Supported Employment model when the 2027 form opens. */
+export const SE_MONTHLY_2027_DEFAULT_MODEL = "Traditional";
 
 export function modelOptionIsChecked(modelRaw: unknown, option: string): boolean {
   const text = String(modelRaw ?? "").toLowerCase();

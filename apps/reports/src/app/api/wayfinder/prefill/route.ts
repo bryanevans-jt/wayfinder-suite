@@ -7,6 +7,7 @@ import { assertReportingUser, getCaseloadClientById } from "@/lib/wayfinder-case
 import { buildSeMonthly2027WayfinderPrefill } from "@/lib/se-monthly-2027-prefill";
 import { isGvraSe2027ServiceMonth } from "@/lib/gvra-se-effective";
 import { reportApiCatchError } from "@/lib/api-error";
+import { isIndividualJobPlacementServiceName } from "@wayfinder/branding";
 import { NextResponse } from "next/server";
 
 export async function GET(request: Request) {
@@ -35,7 +36,12 @@ export async function GET(request: Request) {
       return NextResponse.json({ error: "Client not found in your caseload" }, { status: 404 });
     }
 
-    const jobDevelopment = await buildJobDevelopmentFromContactLogs(admin, clientId, month);
+    // Direct/indirect footer is only for Individual Job Placement on the JTSG VMR.
+    const includeIjpDirectIndirectBreakdown =
+      report === "jtsgvmr" && isIndividualJobPlacementServiceName(client.serviceName);
+    const jobDevelopment = await buildJobDevelopmentFromContactLogs(admin, clientId, month, {
+      includeIjpDirectIndirectBreakdown,
+    });
     const jobDevelopmentContacts = await buildJobDevelopmentContactRows(admin, clientId, month);
 
     const { data: clientRow } = await admin

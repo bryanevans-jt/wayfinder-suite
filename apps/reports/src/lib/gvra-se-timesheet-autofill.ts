@@ -81,13 +81,25 @@ export function parseContactLogExtrasFromRow(row: {
   };
 }
 
-function inferDirect(entry: SeTimesheetSourceEntry): boolean | null {
+/**
+ * Same direct/indirect rule used for GVRA SE timesheet billed rows:
+ * client_present true → direct; false → indirect; else fall back to delivery_mode
+ * (in_person → direct; virtual/phone → indirect); otherwise unclassified (null).
+ */
+export function inferDirectFromPresenceAndDelivery(entry: {
+  client_present?: boolean | null;
+  delivery_mode?: string | null;
+}): boolean | null {
   if (entry.client_present === true) return true;
   if (entry.client_present === false) return false;
   const mode = (entry.delivery_mode ?? "").toLowerCase();
   if (mode === "in_person") return true;
   if (mode === "virtual" || mode === "phone") return false;
   return null;
+}
+
+function inferDirect(entry: SeTimesheetSourceEntry): boolean | null {
+  return inferDirectFromPresenceAndDelivery(entry);
 }
 
 export function sourceEntriesToReviewRows(

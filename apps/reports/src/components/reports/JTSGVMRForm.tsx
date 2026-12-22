@@ -78,7 +78,7 @@ export function JTSGVMRForm({
 
           if (wayfinderClientId) {
             const prefillRes = await fetch(
-              `/api/wayfinder/prefill?clientId=${encodeURIComponent(wayfinderClientId)}&month=${encodeURIComponent(reportMonth)}`
+              `/api/wayfinder/prefill?clientId=${encodeURIComponent(wayfinderClientId)}&month=${encodeURIComponent(reportMonth)}&report=jtsgvmr`
             );
             if (prefillRes.ok) {
               const prefill = await prefillRes.json();

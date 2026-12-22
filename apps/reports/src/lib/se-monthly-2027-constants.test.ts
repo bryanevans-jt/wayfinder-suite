@@ -3,6 +3,8 @@ import { describe, it } from "node:test";
 import { gvraSeDatesOfServiceFromMonthKey } from "./gvra-se-timesheet-autofill";
 import {
   GVRA_SE_LOCKED_PROVIDER_NAME,
+  SE_MONTHLY_2027_DEFAULT_MODEL,
+  SE_MONTHLY_2027_RECALL_EXCLUDE,
   isClientNameFieldEditable,
   isProviderNameFieldLocked,
   modelOptionIsChecked,
@@ -28,5 +30,11 @@ describe("modelOptionIsChecked", () => {
   it("parses combined model string", () => {
     assert.equal(modelOptionIsChecked("Traditional, IPS", "IPS"), true);
     assert.equal(modelOptionIsChecked("Customized Supported Employment", "Traditional"), false);
+  });
+
+  it("defaults Traditional on open and excludes model from recall", () => {
+    assert.equal(SE_MONTHLY_2027_DEFAULT_MODEL, "Traditional");
+    assert.equal(modelOptionIsChecked(SE_MONTHLY_2027_DEFAULT_MODEL, "Traditional"), true);
+    assert.ok(SE_MONTHLY_2027_RECALL_EXCLUDE.includes("model"));
   });
 });

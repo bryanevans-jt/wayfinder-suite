@@ -15,6 +15,7 @@ import {
 } from '@wayfinder/gvra-se-pdf/fields';
 import {
   GVRA_SE_LOCKED_PROVIDER_NAME,
+  SE_MONTHLY_2027_DEFAULT_MODEL,
   SE_MONTHLY_2027_MODEL_OPTIONS,
   SE_MONTHLY_2027_RECALL_EXCLUDE,
   modelOptionIsChecked,
@@ -103,6 +104,8 @@ export function SEMonthly2027Form({
     jobSeekerName: (initialData.jobSeekerName as string) || clientName,
     seSpecialistName: esName,
     seProviderName: GVRA_SE_LOCKED_PROVIDER_NAME,
+    // Always open with Traditional selected (not carried from last month).
+    model: SE_MONTHLY_2027_DEFAULT_MODEL,
   });
   const [loading, setLoading] = useState(true);
   const [recallMessage, setRecallMessage] = useState('');
@@ -137,6 +140,7 @@ export function SEMonthly2027Form({
                 jobSeekerName: (prev.jobSeekerName as string) || clientName,
                 seSpecialistName: (prev.seSpecialistName as string) || esName,
                 seProviderName: GVRA_SE_LOCKED_PROVIDER_NAME,
+                model: SE_MONTHLY_2027_DEFAULT_MODEL,
               }));
               setRecallMessage(
                 'Previous report data loaded (month-specific hours, dates, job development, and employer contacts excluded).'

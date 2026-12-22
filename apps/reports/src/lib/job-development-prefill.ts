@@ -15,12 +15,20 @@ import { formatIjpListHours } from "@wayfinder/supabase/ijp-billing-settings";
 import { roundIjpLineHoursFromMinutes } from "@wayfinder/supabase/ijp-billing-lines";
 import { isMissingSchemaError } from "@wayfinder/supabase/schema-fallback";
 import { localDateStringInTz, STAFF_CLOCK_TIMEZONE } from "@wayfinder/supabase/staff-time-clock-shared";
+import { inferDirectFromPresenceAndDelivery } from "@/lib/gvra-se-timesheet-autofill";
 
 export type JobDevelopmentContactRow = {
   rdate: string;
   business: string;
   contact: string;
   results: string;
+};
+
+/** Contact-log billed hours split for Individual Job Placement VMR footers. */
+export type IjpBilledHoursBreakdown = {
+  direct: number;
+  indirect: number;
+  unclassified: number;
 };
 
 type LinkedContactLogTimeEntry = ClientBillableEntry & {
@@ -105,19 +113,51 @@ export function sumContactLogLineBilledHours(lineHours: Array<number | null>): n
   return Math.round(sum * 2) / 2;
 }
 
+export function sumIjpBilledHoursBreakdown(
+  classified: Array<{ hours: number; isDirect: boolean | null }>
+): IjpBilledHoursBreakdown {
+  let direct = 0;
+  let indirect = 0;
+  let unclassified = 0;
+  for (const row of classified) {
+    if (!(row.hours > 0)) continue;
+    if (row.isDirect === true) direct += row.hours;
+    else if (row.isDirect === false) indirect += row.hours;
+    else unclassified += row.hours;
+  }
+  return {
+    direct: Math.round(direct * 2) / 2,
+    indirect: Math.round(indirect * 2) / 2,
+    unclassified: Math.round(unclassified * 2) / 2,
+  };
+}
+
 export function formatMonthlyBilledHoursTotalLine(
   monthKey: string,
   contactLogHoursSum: number,
-  gvraReportingIncluded: boolean
+  gvraReportingIncluded: boolean,
+  ijpBreakdown?: IjpBilledHoursBreakdown | null
 ): string {
   const allowance = gvraReportingIncluded ? IJP_GVRA_REPORT_ALLOWANCE_HOURS : 0;
   const total = Math.round((contactLogHoursSum + allowance) * 2) / 2;
   const monthLabel = monthYearLabelForReport(monthKey);
-  let line = `Total billed hours for ${monthLabel}: ${formatIjpListHours(total)}`;
+  let totalLine = `Total billed hours for ${monthLabel}: ${formatIjpListHours(total)}`;
   if (gvraReportingIncluded) {
-    line += ` (includes ${formatIjpListHours(IJP_GVRA_REPORT_ALLOWANCE_HOURS)} GVRA monthly reporting hours)`;
+    totalLine += ` (includes ${formatIjpListHours(IJP_GVRA_REPORT_ALLOWANCE_HOURS)} GVRA monthly reporting hours)`;
   }
-  return line;
+  if (!ijpBreakdown) return totalLine;
+
+  const lines = [
+    `Direct billed hours for ${monthLabel}: ${formatIjpListHours(ijpBreakdown.direct)}`,
+    `Indirect billed hours for ${monthLabel}: ${formatIjpListHours(ijpBreakdown.indirect)}`,
+  ];
+  if (ijpBreakdown.unclassified > 0) {
+    lines.push(
+      `Unclassified billed hours for ${monthLabel}: ${formatIjpListHours(ijpBreakdown.unclassified)}`
+    );
+  }
+  lines.push(totalLine);
+  return lines.join("\n");
 }
 
 export function assembleContactLogMonthNarrative(opts: {
@@ -125,6 +165,8 @@ export function assembleContactLogMonthNarrative(opts: {
   bodyLines: string[];
   contactLogHoursSum: number;
   gvraReportingIncluded: boolean;
+  /** Individual Job Placement only: direct / indirect / total under Summary of Services. */
+  ijpBreakdown?: IjpBilledHoursBreakdown | null;
 }): string {
   const parts = [...opts.bodyLines];
   if (parts.length > 0) {
@@ -134,7 +176,8 @@ export function assembleContactLogMonthNarrative(opts: {
     formatMonthlyBilledHoursTotalLine(
       opts.monthKey,
       opts.contactLogHoursSum,
-      opts.gvraReportingIncluded
+      opts.gvraReportingIncluded,
+      opts.ijpBreakdown
     )
   );
   return parts.join("\n").trim();
@@ -225,6 +268,7 @@ type PreparedContactLogMonth = {
     log: Record<string, unknown>;
     serviceDateYmd: string;
     billedHours: number | null;
+    isDirect: boolean | null;
   }>;
   gvraReportingIncluded: boolean;
 };
@@ -252,10 +296,15 @@ async function prepareContactLogsForReportMonth(
       if (!isYmdInInclusiveRange(serviceDateYmd, bounds.start, bounds.end)) {
         return null;
       }
+      const billedHours = billedHoursForContactLogTimeEntry(linked);
       return {
         log,
         serviceDateYmd,
-        billedHours: billedHoursForContactLogTimeEntry(linked),
+        billedHours,
+        isDirect:
+          billedHours == null || !linked
+            ? null
+            : inferDirectFromPresenceAndDelivery(linked),
       };
     })
     .filter((row): row is NonNullable<typeof row> => row != null)
@@ -268,11 +317,21 @@ async function prepareContactLogsForReportMonth(
   return { logs, gvraReportingIncluded };
 }
 
+export type BuildJobDevelopmentOptions = {
+  /**
+   * When true (Individual Job Placement clients on the JTSG VMR), append
+   * direct / indirect / total billed hours under Summary of Services.
+   * WRT and Job Coaching leave this false.
+   */
+  includeIjpDirectIndirectBreakdown?: boolean;
+};
+
 /** Build job development / monthly services narrative from Wayfinder contact logs for the reporting month. */
 export async function buildJobDevelopmentFromContactLogs(
   admin: SupabaseClient,
   clientId: string,
-  month: string
+  month: string,
+  options: BuildJobDevelopmentOptions = {}
 ): Promise<string> {
   const prepared = await prepareContactLogsForReportMonth(admin, clientId, month);
   if (!prepared || prepared.logs.length === 0) {
@@ -281,8 +340,9 @@ export async function buildJobDevelopmentFromContactLogs(
 
   const bodyLines: string[] = [];
   const hourValues: Array<number | null> = [];
+  const classified: Array<{ hours: number; isDirect: boolean | null }> = [];
 
-  for (const { log, serviceDateYmd, billedHours } of prepared.logs) {
+  for (const { log, serviceDateYmd, billedHours, isDirect } of prepared.logs) {
     const when = formatReportDateFromYmd(serviceDateYmd);
     const outcome =
       contactLogDisplayText({
@@ -292,6 +352,9 @@ export async function buildJobDevelopmentFromContactLogs(
       }) || "Contact";
     bodyLines.push(formatContactLogNarrativeLine(when, outcome, billedHours));
     hourValues.push(billedHours);
+    if (billedHours != null && billedHours > 0) {
+      classified.push({ hours: billedHours, isDirect });
+    }
     const internal = (log.notes as string | null)?.trim();
     if (internal) {
       bodyLines.push(internal);
@@ -303,11 +366,17 @@ export async function buildJobDevelopmentFromContactLogs(
     bodyLines.pop();
   }
 
+  const contactLogHoursSum = sumContactLogLineBilledHours(hourValues);
+  const ijpBreakdown = options.includeIjpDirectIndirectBreakdown
+    ? sumIjpBilledHoursBreakdown(classified)
+    : null;
+
   return assembleContactLogMonthNarrative({
     monthKey: month,
     bodyLines,
-    contactLogHoursSum: sumContactLogLineBilledHours(hourValues),
+    contactLogHoursSum,
     gvraReportingIncluded: prepared.gvraReportingIncluded,
+    ijpBreakdown,
   });
 }
 

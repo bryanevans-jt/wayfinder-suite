@@ -9,7 +9,9 @@ import {
   isYmdInInclusiveRange,
   reportMonthBounds,
   sumContactLogLineBilledHours,
+  sumIjpBilledHoursBreakdown,
 } from "./job-development-prefill";
+import { inferDirectFromPresenceAndDelivery } from "./gvra-se-timesheet-autofill";
 
 describe("reportMonthBounds", () => {
   it("returns inclusive YMD bounds for a valid month", () => {
@@ -118,5 +120,63 @@ describe("monthly billed hours total", () => {
     assert.match(text, /Nov 1, 2026 — Coaching/);
     assert.match(text, /Total billed hours for November 2026: 3/);
     assert.match(text, /GVRA monthly reporting hours/);
+  });
+
+  it("breaks down Individual Job Placement direct and indirect hours under the total", () => {
+    assert.equal(inferDirectFromPresenceAndDelivery({ client_present: true }), true);
+    assert.equal(inferDirectFromPresenceAndDelivery({ client_present: false }), false);
+    assert.equal(
+      inferDirectFromPresenceAndDelivery({
+        client_present: null,
+        delivery_mode: "in_person",
+      }),
+      true
+    );
+    assert.equal(
+      inferDirectFromPresenceAndDelivery({
+        client_present: null,
+        delivery_mode: "virtual",
+      }),
+      false
+    );
+    assert.equal(
+      inferDirectFromPresenceAndDelivery({
+        client_present: null,
+        delivery_mode: null,
+      }),
+      null
+    );
+
+    const breakdown = sumIjpBilledHoursBreakdown([
+      { hours: 1.5, isDirect: true },
+      { hours: 1, isDirect: false },
+      { hours: 0.5, isDirect: null },
+    ]);
+    assert.deepEqual(breakdown, { direct: 1.5, indirect: 1, unclassified: 0.5 });
+    assert.equal(
+      breakdown.direct + breakdown.indirect + breakdown.unclassified,
+      3
+    );
+
+    const text = formatMonthlyBilledHoursTotalLine("2026-11", 3, false, breakdown);
+    assert.match(text, /Direct billed hours for November 2026: 1\.5/);
+    assert.match(text, /Indirect billed hours for November 2026: 1/);
+    assert.match(text, /Unclassified billed hours for November 2026: 0\.5/);
+    assert.match(text, /Total billed hours for November 2026: 3/);
+  });
+
+  it("omits unclassified line when every Individual Job Placement hour is classified", () => {
+    const breakdown = sumIjpBilledHoursBreakdown([
+      { hours: 2, isDirect: true },
+      { hours: 1, isDirect: false },
+    ]);
+    const text = formatMonthlyBilledHoursTotalLine("2026-11", 3, true, breakdown);
+    assert.match(text, /Direct billed hours for November 2026: 2/);
+    assert.match(text, /Indirect billed hours for November 2026: 1/);
+    assert.doesNotMatch(text, /Unclassified/);
+    assert.match(
+      text,
+      /Total billed hours for November 2026: 5 \(includes 2 GVRA monthly reporting hours\)/
+    );
   });
 });
