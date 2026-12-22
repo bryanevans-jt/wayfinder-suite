@@ -5,6 +5,7 @@ import {
   clientHasLaterOrFutureAuthorization,
   duplicateAuthorizationNumberWarning,
   isProfileAuthorizationSentinel,
+  resolveProfileAuthorizationSeedFields,
   resolveProfileAuthorizationStartDateYmd,
   roleMayCorrectAuthorizationEndDate,
   roleMayCorrectAuthorizationNumber,
@@ -94,6 +95,14 @@ async function correctAuthorizationNumber(opts: {
     return NextResponse.json({ error: validated.error }, { status: 400 });
   }
 
+  if (isProfileAuthorizationSentinel(authId)) {
+    return await correctProfileAuthorizationNumber({
+      auth,
+      clientId,
+      authorizationNumber: validated.authorizationNumber,
+    });
+  }
+
   const { data: row, error: loadErr } = await auth.admin
     .from("client_authorizations")
     .select("id, client_id, authorization_number")
@@ -175,19 +184,17 @@ async function correctAuthorizedHours(opts: {
     return NextResponse.json({ error: USER_FACING_FORBIDDEN }, { status: 403 });
   }
 
-  if (isProfileAuthorizationSentinel(authId)) {
-    return NextResponse.json(
-      {
-        error:
-          "Add or open an authorization history row before editing authorized hours.",
-      },
-      { status: 400 }
-    );
-  }
-
   const parsed = parseAuthorizedHours(opts.authorizedHours);
   if (!parsed.ok) {
     return NextResponse.json({ error: parsed.error }, { status: 400 });
+  }
+
+  if (isProfileAuthorizationSentinel(authId)) {
+    return await correctProfileAuthorizedHours({
+      auth,
+      clientId,
+      authorizedHours: parsed.value,
+    });
   }
 
   const { data: row, error: loadErr } = await auth.admin
@@ -376,29 +383,58 @@ async function correctAuthorizationEndDate(opts: {
   });
 }
 
-/** Create the first history row from profile fields with the corrected end date. */
-async function correctProfileAuthorizationEndDate(opts: {
+type ProfileAuthClientRow = {
+  authorization_number: string | null;
+  authorized_hours: number | null;
+  authorization_end_date: string | null;
+  current_service_id: string | null;
+  created_at: string | null;
+  referred_at: string | null;
+};
+
+/**
+ * Create the first history row from profile fields (placeholder sentinel path).
+ * Callers pass the field they are correcting so the seed already carries that value.
+ */
+async function seedAuthorizationHistoryFromProfile(opts: {
   auth: Awaited<ReturnType<typeof assertClientProfileAccess>>;
   clientId: string;
-  endDate: string;
-}) {
-  const { auth, clientId, endDate } = opts;
+  authorizationNumberCorrection?: string;
+  authorizedHoursCorrection?: number | null;
+  endDateCorrection?: string;
+}): Promise<
+  | {
+      ok: true;
+      id: string;
+      created: boolean;
+      fields: ReturnType<typeof resolveProfileAuthorizationSeedFields>;
+      startDate: string;
+    }
+  | { ok: false; response: NextResponse }
+> {
+  const { auth, clientId } = opts;
 
   const { count, error: countErr } = await auth.admin
     .from("client_authorizations")
     .select("id", { count: "exact", head: true })
     .eq("client_id", clientId);
   if (countErr) {
-    return NextResponse.json({ error: countErr.message }, { status: 500 });
+    return {
+      ok: false,
+      response: NextResponse.json({ error: countErr.message }, { status: 500 }),
+    };
   }
   if ((count ?? 0) > 0) {
-    return NextResponse.json(
-      {
-        error:
-          "This client already has authorization history. Refresh and edit the history row.",
-      },
-      { status: 400 }
-    );
+    return {
+      ok: false,
+      response: NextResponse.json(
+        {
+          error:
+            "This client already has authorization history. Refresh and edit the history row.",
+        },
+        { status: 400 }
+      ),
+    };
   }
 
   const { data: client, error: clientErr } = await auth.admin
@@ -409,74 +445,137 @@ async function correctProfileAuthorizationEndDate(opts: {
     .eq("id", clientId)
     .maybeSingle();
   if (clientErr) {
-    return NextResponse.json({ error: clientErr.message }, { status: 500 });
+    return {
+      ok: false,
+      response: NextResponse.json({ error: clientErr.message }, { status: 500 }),
+    };
   }
   if (!client) {
-    return NextResponse.json({ error: "Client not found." }, { status: 404 });
+    return {
+      ok: false,
+      response: NextResponse.json({ error: "Client not found." }, { status: 404 }),
+    };
   }
 
-  const serviceId = (client.current_service_id as string | null)?.trim() || "";
+  const row = client as ProfileAuthClientRow;
+  const serviceId = (row.current_service_id ?? "").trim();
   if (!serviceId) {
-    return NextResponse.json(
-      { error: "This client has no current service — assign a service before correcting." },
-      { status: 400 }
-    );
+    return {
+      ok: false,
+      response: NextResponse.json(
+        {
+          error:
+            "This client has no current service — assign a service before correcting.",
+        },
+        { status: 400 }
+      ),
+    };
+  }
+
+  const fields = resolveProfileAuthorizationSeedFields({
+    profileAuthorizationNumber: row.authorization_number,
+    profileAuthorizedHours:
+      row.authorized_hours == null || !Number.isFinite(Number(row.authorized_hours))
+        ? null
+        : Number(row.authorized_hours),
+    profileAuthorizationEndDate: row.authorization_end_date,
+    authorizationNumberCorrection: opts.authorizationNumberCorrection,
+    authorizedHoursCorrection: opts.authorizedHoursCorrection,
+    endDateCorrection: opts.endDateCorrection,
+  });
+
+  if (!fields.authorizationEndDate) {
+    return {
+      ok: false,
+      response: NextResponse.json(
+        { error: "Authorization end date is required on the client profile before seeding." },
+        { status: 400 }
+      ),
+    };
   }
 
   const todayYmd = localDateStringInTz(new Date(), STAFF_CLOCK_TIMEZONE);
-  const createdAtYmd = client.created_at
-    ? localDateStringInTz(new Date(client.created_at as string), STAFF_CLOCK_TIMEZONE)
+  const createdAtYmd = row.created_at
+    ? localDateStringInTz(new Date(row.created_at), STAFF_CLOCK_TIMEZONE)
     : null;
-  const referredAtYmd = client.referred_at
-    ? localDateStringInTz(new Date(client.referred_at as string), STAFF_CLOCK_TIMEZONE)
+  const referredAtYmd = row.referred_at
+    ? localDateStringInTz(new Date(row.referred_at), STAFF_CLOCK_TIMEZONE)
     : null;
   const startDate = resolveProfileAuthorizationStartDateYmd({
     createdAtYmd,
     referredAtYmd,
-    endDateYmd: endDate,
+    endDateYmd: fields.authorizationEndDate,
     todayYmd,
   });
 
-  const validated = validateAuthorizationEndDateCorrection({
+  const endValidated = validateAuthorizationEndDateCorrection({
     startDate,
-    endDate,
+    endDate: fields.authorizationEndDate,
   });
-  if (!validated.ok) {
-    return NextResponse.json({ error: validated.error }, { status: 400 });
+  if (!endValidated.ok) {
+    return {
+      ok: false,
+      response: NextResponse.json({ error: endValidated.error }, { status: 400 }),
+    };
   }
-
-  const previousEnd =
-    (client.authorization_end_date as string | null)?.trim().slice(0, 10) || null;
-  const hours =
-    client.authorized_hours == null || !Number.isFinite(Number(client.authorized_hours))
-      ? null
-      : Number(client.authorized_hours);
 
   const seeded = await ensureInitialClientAuthorizationFromProfile(auth.admin, {
     clientId,
     serviceId,
-    authorizationNumber: (client.authorization_number as string | null) ?? null,
-    authorizationEndDate: validated.endDate,
-    authorizedHours: hours,
+    authorizationNumber: fields.authorizationNumber,
+    authorizationEndDate: endValidated.endDate,
+    authorizedHours: fields.authorizedHours,
     startDateYmd: startDate,
     createdBy: auth.session.actorUserId,
   });
   if ("error" in seeded) {
-    return NextResponse.json({ error: seeded.error }, { status: 400 });
+    return {
+      ok: false,
+      response: NextResponse.json({ error: seeded.error }, { status: 400 }),
+    };
   }
   if (!seeded.id) {
-    return NextResponse.json(
-      { error: "Could not create authorization history from the client profile." },
-      { status: 400 }
-    );
+    return {
+      ok: false,
+      response: NextResponse.json(
+        { error: "Could not create authorization history from the client profile." },
+        { status: 400 }
+      ),
+    };
   }
+
+  return {
+    ok: true,
+    id: seeded.id,
+    created: seeded.created,
+    fields: {
+      ...fields,
+      authorizationEndDate: endValidated.endDate,
+    },
+    startDate,
+  };
+}
+
+/** Create the first history row from profile fields with the corrected end date. */
+async function correctProfileAuthorizationEndDate(opts: {
+  auth: Awaited<ReturnType<typeof assertClientProfileAccess>>;
+  clientId: string;
+  endDate: string;
+}) {
+  const { auth, clientId, endDate } = opts;
+  const seeded = await seedAuthorizationHistoryFromProfile({
+    auth,
+    clientId,
+    endDateCorrection: endDate,
+  });
+  if (!seeded.ok) return seeded.response;
 
   // If a concurrent request created a row first, still apply the corrected end date.
   if (!seeded.created) {
     const supabase = await createServerClient();
     const { error: updErr } = await supabase
       .from("client_authorizations")
-      .update({ end_date: validated.endDate })
+      .update({ end_date: endDate })
       .eq("id", seeded.id)
       .eq("client_id", clientId);
     if (updErr) {
@@ -492,12 +591,12 @@ async function correctProfileAuthorizationEndDate(opts: {
     client_id: clientId,
     actor_user_id: auth.session.effectiveUserId,
     event_type: "authorization_end_date_corrected",
-    from_value: previousEnd,
-    to_value: validated.endDate,
+    from_value: seeded.fields.previousEndDate,
+    to_value: endDate,
     metadata: {
       authorizationId: seeded.id,
-      from: previousEnd,
-      to: validated.endDate,
+      from: seeded.fields.previousEndDate,
+      to: endDate,
       createdFromProfile: seeded.created,
       clearedAutoCompletion: false,
     },
@@ -506,8 +605,121 @@ async function correctProfileAuthorizationEndDate(opts: {
   return NextResponse.json({
     ok: true,
     id: seeded.id,
-    endDate: validated.endDate,
+    endDate,
     createdFromProfile: seeded.created,
     clearedAutoCompletion: false,
+  });
+}
+
+/** Create the first history row from profile fields with the corrected authorization number. */
+async function correctProfileAuthorizationNumber(opts: {
+  auth: Awaited<ReturnType<typeof assertClientProfileAccess>>;
+  clientId: string;
+  authorizationNumber: string;
+}) {
+  const { auth, clientId, authorizationNumber } = opts;
+  const seeded = await seedAuthorizationHistoryFromProfile({
+    auth,
+    clientId,
+    authorizationNumberCorrection: authorizationNumber,
+  });
+  if (!seeded.ok) return seeded.response;
+
+  if (!seeded.created) {
+    const { error: updErr } = await auth.admin
+      .from("client_authorizations")
+      .update(authorizationNumberCorrectionUpdate(authorizationNumber))
+      .eq("id", seeded.id)
+      .eq("client_id", clientId);
+    if (updErr) {
+      return NextResponse.json(
+        { error: updErr.message ?? "Could not update authorization number." },
+        { status: 400 }
+      );
+    }
+  }
+
+  const { data: siblings } = await auth.admin
+    .from("client_authorizations")
+    .select("id, authorization_number")
+    .neq("id", seeded.id);
+  const duplicateWarning = duplicateAuthorizationNumberWarning({
+    authorizationId: seeded.id,
+    authorizationNumber,
+    others: (siblings ?? []) as Array<{ id: string; authorization_number: string | null }>,
+  });
+
+  await auth.admin.from("client_intake_events").insert({
+    client_id: clientId,
+    actor_user_id: auth.session.effectiveUserId,
+    event_type: "authorization_number_corrected",
+    from_value: seeded.fields.previousNumber,
+    to_value: authorizationNumber,
+    metadata: {
+      authorizationId: seeded.id,
+      from: seeded.fields.previousNumber,
+      to: authorizationNumber,
+      createdFromProfile: seeded.created,
+      duplicateWarning: duplicateWarning ?? null,
+    },
+  });
+
+  return NextResponse.json({
+    ok: true,
+    id: seeded.id,
+    authorizationNumber,
+    createdFromProfile: seeded.created,
+    ...(duplicateWarning ? { duplicateWarning } : {}),
+  });
+}
+
+/** Create the first history row from profile fields with the corrected authorized hours. */
+async function correctProfileAuthorizedHours(opts: {
+  auth: Awaited<ReturnType<typeof assertClientProfileAccess>>;
+  clientId: string;
+  authorizedHours: number | null;
+}) {
+  const { auth, clientId, authorizedHours } = opts;
+  const seeded = await seedAuthorizationHistoryFromProfile({
+    auth,
+    clientId,
+    authorizedHoursCorrection: authorizedHours,
+  });
+  if (!seeded.ok) return seeded.response;
+
+  if (!seeded.created) {
+    const { error: updErr } = await auth.admin
+      .from("client_authorizations")
+      .update(authorizedHoursCorrectionUpdate(authorizedHours))
+      .eq("id", seeded.id)
+      .eq("client_id", clientId);
+    if (updErr) {
+      return NextResponse.json(
+        { error: updErr.message ?? "Could not update authorized hours." },
+        { status: 400 }
+      );
+    }
+  }
+
+  await auth.admin.from("client_intake_events").insert({
+    client_id: clientId,
+    actor_user_id: auth.session.effectiveUserId,
+    event_type: "authorization_hours_corrected",
+    from_value:
+      seeded.fields.previousHours == null ? null : String(seeded.fields.previousHours),
+    to_value: authorizedHours == null ? null : String(authorizedHours),
+    metadata: {
+      authorizationId: seeded.id,
+      from: seeded.fields.previousHours,
+      to: authorizedHours,
+      createdFromProfile: seeded.created,
+    },
+  });
+
+  return NextResponse.json({
+    ok: true,
+    id: seeded.id,
+    authorizedHours,
+    createdFromProfile: seeded.created,
   });
 }

@@ -342,8 +342,11 @@ export function ClientAuthorizationsPanel({
       setError("Authorization number is required.");
       return;
     }
+    const fromPlaceholder = isProfileAuthorizationSentinel(authId);
     const confirmed = window.confirm(
-      "Correct the authorization number on this existing authorization only? Dates, hours, and status will not change."
+      fromPlaceholder
+        ? "Save this authorization number and create the first authorization history row from the client profile? Dates and hours stay as on the profile unless you edit them separately."
+        : "Correct the authorization number on this existing authorization only? Dates, hours, and status will not change."
     );
     if (!confirmed) return;
 
@@ -361,8 +364,10 @@ export function ClientAuthorizationsPanel({
       );
       const data = (await res.json()) as {
         error?: string;
+        id?: string;
         authorizationNumber?: string;
         duplicateWarning?: string;
+        createdFromProfile?: boolean;
       };
       if (!res.ok) {
         throw new Error(data.error ?? USER_FACING_SYSTEM_ERROR);
@@ -370,7 +375,12 @@ export function ClientAuthorizationsPanel({
       setAuthorizations((prev) =>
         prev.map((a) =>
           a.id === authId
-            ? { ...a, authorizationNumber: data.authorizationNumber ?? next }
+            ? {
+                ...a,
+                id: data.id ?? a.id,
+                authorizationNumber: data.authorizationNumber ?? next,
+                notes: data.createdFromProfile ? null : a.notes,
+              }
             : a
         )
       );
@@ -400,10 +410,15 @@ export function ClientAuthorizationsPanel({
         return;
       }
     }
+    const fromPlaceholder = isProfileAuthorizationSentinel(authId);
     const confirmed = window.confirm(
-      trimmed === ""
-        ? "Clear authorized hours on this existing authorization? Leave blank to save no hours (not zero)."
-        : "Update authorized hours on this existing authorization only? Authorization number and dates will not change."
+      fromPlaceholder
+        ? trimmed === ""
+          ? "Clear authorized hours and create the first authorization history row from the client profile? Leave blank to save no hours (not zero)."
+          : "Save authorized hours and create the first authorization history row from the client profile? Authorization number and dates stay as on the profile unless you edit them separately."
+        : trimmed === ""
+          ? "Clear authorized hours on this existing authorization? Leave blank to save no hours (not zero)."
+          : "Update authorized hours on this existing authorization only? Authorization number and dates will not change."
     );
     if (!confirmed) return;
 
@@ -424,7 +439,9 @@ export function ClientAuthorizationsPanel({
       );
       const data = (await res.json()) as {
         error?: string;
+        id?: string;
         authorizedHours?: number | null;
+        createdFromProfile?: boolean;
       };
       if (!res.ok) {
         throw new Error(data.error ?? USER_FACING_SYSTEM_ERROR);
@@ -434,12 +451,14 @@ export function ClientAuthorizationsPanel({
           a.id === authId
             ? {
                 ...a,
+                id: data.id ?? a.id,
                 authorizedHours:
                   data.authorizedHours === undefined
                     ? trimmed === ""
                       ? null
                       : Number(trimmed)
                     : data.authorizedHours,
+                notes: data.createdFromProfile ? null : a.notes,
               }
             : a
         )
@@ -494,7 +513,7 @@ export function ClientAuthorizationsPanel({
                   <p className="mt-1 text-xs text-brand-black/50">{a.notes}</p>
                 ) : null}
                 <div className="mt-2 flex flex-wrap items-center gap-3">
-                  {canCorrectAuthorizationNumber && !isProfileAuthorizationSentinel(a.id) ? (
+                  {canCorrectAuthorizationNumber ? (
                     editingAuthNumberId === a.id ? (
                       <div className="flex flex-wrap items-end gap-2">
                         <label className="block text-xs">
@@ -536,7 +555,7 @@ export function ClientAuthorizationsPanel({
                       </button>
                     )
                   ) : null}
-                  {canCorrectAuthorizedHours && !isProfileAuthorizationSentinel(a.id) ? (
+                  {canCorrectAuthorizedHours ? (
                     editingAuthHoursId === a.id ? (
                       <div className="flex flex-wrap items-end gap-2">
                         <label className="block text-xs">

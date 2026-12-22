@@ -4,6 +4,7 @@ import {
   AUTHORIZATION_AUTO_COMPLETE_GRACE_DAYS,
   PROFILE_AUTHORIZATION_SENTINEL_ID,
   authorizationEligibleForAutoComplete,
+  authorizationHistoryCorrectionButtonsVisible,
   authorizationNumberCorrectionUpdate,
   authorizedHoursCorrectionUpdate,
   buildProfileAuthorizationDisplayItem,
@@ -12,6 +13,7 @@ import {
   duplicateAuthorizationNumberWarning,
   isProfileAuthorizationSentinel,
   referralMaySetClientAuthorizationFields,
+  resolveProfileAuthorizationSeedFields,
   resolveProfileAuthorizationStartDateYmd,
   roleMayCorrectAuthorizationEndDate,
   roleMayBootstrapClientAuthorization,
@@ -322,6 +324,59 @@ describe("profile authorization display + activation seed helpers", () => {
       }),
       null
     );
+  });
+
+  it("shows Edit authorization number and Edit authorized hours on the placeholder row", () => {
+    const placeholder = authorizationHistoryCorrectionButtonsVisible({
+      canCorrectAuthorizationNumber: true,
+      canCorrectAuthorizedHours: true,
+      canCorrectEndDate: true,
+      isProfileSentinel: true,
+    });
+    assert.equal(placeholder.editAuthorizationNumber, true);
+    assert.equal(placeholder.editAuthorizedHours, true);
+    assert.equal(placeholder.editEndDate, true);
+    assert.equal(placeholder.manageCompletion, false);
+
+    const opsHoursDenied = authorizationHistoryCorrectionButtonsVisible({
+      canCorrectAuthorizationNumber: true,
+      canCorrectAuthorizedHours: false,
+      canCorrectEndDate: true,
+      isProfileSentinel: true,
+    });
+    assert.equal(opsHoursDenied.editAuthorizationNumber, true);
+    assert.equal(opsHoursDenied.editAuthorizedHours, false);
+  });
+
+  it("applies placeholder number and hours corrections when seeding from profile", () => {
+    const numberSeed = resolveProfileAuthorizationSeedFields({
+      profileAuthorizationNumber: "IJP",
+      profileAuthorizedHours: 40,
+      profileAuthorizationEndDate: "2026-06-30",
+      authorizationNumberCorrection: "AUTH-200",
+    });
+    assert.equal(numberSeed.previousNumber, "IJP");
+    assert.equal(numberSeed.authorizationNumber, "AUTH-200");
+    assert.equal(numberSeed.authorizedHours, 40);
+    assert.equal(numberSeed.authorizationEndDate, "2026-06-30");
+
+    const clearHours = resolveProfileAuthorizationSeedFields({
+      profileAuthorizationNumber: "AUTH-200",
+      profileAuthorizedHours: 40,
+      profileAuthorizationEndDate: "2026-06-30",
+      authorizedHoursCorrection: null,
+    });
+    assert.equal(clearHours.previousHours, 40);
+    assert.equal(clearHours.authorizedHours, null);
+    assert.equal(clearHours.authorizationNumber, "AUTH-200");
+
+    const zeroHours = resolveProfileAuthorizationSeedFields({
+      profileAuthorizationNumber: "AUTH-200",
+      profileAuthorizedHours: 40,
+      profileAuthorizationEndDate: "2026-06-30",
+      authorizedHoursCorrection: 0,
+    });
+    assert.equal(zeroHours.authorizedHours, 0);
   });
 
   it("resolves start date from created_at, then referred_at, then today, then end", () => {

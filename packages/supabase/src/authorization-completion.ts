@@ -104,12 +104,86 @@ export function validateAuthorizationEndDateCorrection(opts: {
 
 /**
  * Synthetic list id when the client only has denormalized profile auth fields
- * (no client_authorizations row yet). Saving "Edit end date" creates the first row.
+ * (no client_authorizations row yet). Saving Edit end date / authorization number /
+ * authorized hours creates the first history row from the profile.
  */
 export const PROFILE_AUTHORIZATION_SENTINEL_ID = "profile";
 
 export function isProfileAuthorizationSentinel(id: string | null | undefined): boolean {
   return (id ?? "").trim() === PROFILE_AUTHORIZATION_SENTINEL_ID;
+}
+
+/**
+ * Which correction controls the Authorization history panel may offer for a row.
+ * Number and hours edits are available on the profile placeholder sentinel; completion is not.
+ */
+export function authorizationHistoryCorrectionButtonsVisible(opts: {
+  canCorrectAuthorizationNumber: boolean;
+  canCorrectAuthorizedHours: boolean;
+  canCorrectEndDate: boolean;
+  isProfileSentinel: boolean;
+}): {
+  editAuthorizationNumber: boolean;
+  editAuthorizedHours: boolean;
+  editEndDate: boolean;
+  manageCompletion: boolean;
+} {
+  return {
+    editAuthorizationNumber: opts.canCorrectAuthorizationNumber,
+    editAuthorizedHours: opts.canCorrectAuthorizedHours,
+    editEndDate: opts.canCorrectEndDate,
+    manageCompletion: !opts.isProfileSentinel,
+  };
+}
+
+/**
+ * Values to seed the first history row from the profile placeholder, with an optional
+ * in-place correction applied before insert (same pattern as Edit end date).
+ */
+export function resolveProfileAuthorizationSeedFields(opts: {
+  profileAuthorizationNumber: string | null | undefined;
+  profileAuthorizedHours: number | null | undefined;
+  profileAuthorizationEndDate: string | null | undefined;
+  authorizationNumberCorrection?: string;
+  authorizedHoursCorrection?: number | null;
+  endDateCorrection?: string;
+}): {
+  authorizationNumber: string | null;
+  authorizedHours: number | null;
+  authorizationEndDate: string | null;
+  previousNumber: string | null;
+  previousHours: number | null;
+  previousEndDate: string | null;
+} {
+  const previousNumber = (opts.profileAuthorizationNumber ?? "").trim() || null;
+  const previousHours =
+    opts.profileAuthorizedHours == null ||
+    !Number.isFinite(Number(opts.profileAuthorizedHours))
+      ? null
+      : Number(opts.profileAuthorizedHours);
+  const previousEndDate = normalizeAuthYmd(opts.profileAuthorizationEndDate);
+
+  const authorizationNumber =
+    opts.authorizationNumberCorrection !== undefined
+      ? opts.authorizationNumberCorrection.trim() || null
+      : previousNumber;
+  const authorizedHours =
+    opts.authorizedHoursCorrection !== undefined
+      ? opts.authorizedHoursCorrection
+      : previousHours;
+  const authorizationEndDate =
+    opts.endDateCorrection !== undefined
+      ? normalizeAuthYmd(opts.endDateCorrection)
+      : previousEndDate;
+
+  return {
+    authorizationNumber,
+    authorizedHours,
+    authorizationEndDate,
+    previousNumber,
+    previousHours,
+    previousEndDate,
+  };
 }
 
 /**
