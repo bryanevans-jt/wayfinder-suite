@@ -66,6 +66,12 @@ export type GvraSeTimesheetFillInput = {
     specialistDataUrl?: string | null;
     specialistSignedAt?: string | null;
   };
+  /** When set, overrides auto-calculated footer totals (review-step edits). */
+  totalsOverride?: {
+    directHours?: string | null;
+    indirectHours?: string | null;
+    grandTotalHours?: string | null;
+  };
 };
 
 function fillHeader(
@@ -139,15 +145,26 @@ function sumMinutes(
 
 function fillTotals(
   form: ReturnType<PDFDocument["getForm"]>,
-  entries: GvraSeTimesheetEntry[]
+  entries: GvraSeTimesheetEntry[],
+  override?: GvraSeTimesheetFillInput["totalsOverride"]
 ): void {
   const directMin = sumMinutes(entries, (e) => e.isDirect === true);
   const indirectMin = sumMinutes(entries, (e) => e.isDirect === false);
   const allMin = sumMinutes(entries, () => true);
 
-  setTextIfPresent(form, "Total Direct Hours", formatHoursFromMinutes(directMin));
-  setTextIfPresent(form, "Total Indirect Hours", formatHoursFromMinutes(indirectMin));
-  setTextIfPresent(form, "Grand Total of Hours", formatHoursFromMinutes(allMin));
+  const directText =
+    override?.directHours?.trim() ||
+    formatHoursFromMinutes(directMin);
+  const indirectText =
+    override?.indirectHours?.trim() ||
+    formatHoursFromMinutes(indirectMin);
+  const grandText =
+    override?.grandTotalHours?.trim() ||
+    formatHoursFromMinutes(allMin);
+
+  setTextIfPresent(form, "Total Direct Hours", directText);
+  setTextIfPresent(form, "Total Indirect Hours", indirectText);
+  setTextIfPresent(form, "Grand Total of Hours", grandText);
 }
 
 function fillPageNumbers(doc: PDFDocument): void {
@@ -311,7 +328,7 @@ export async function fillGvraSeTimesheetPdf(
 
   fillHeader(form, input);
   fillEntryRows(form, input.entries);
-  fillTotals(form, input.entries);
+  fillTotals(form, input.entries, input.totalsOverride);
   fillPageNumbers(doc);
   await fillSignatures(doc, input);
 
