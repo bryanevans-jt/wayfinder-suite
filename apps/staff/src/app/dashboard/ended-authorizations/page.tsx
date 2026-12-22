@@ -2,6 +2,7 @@ import { EndedAuthorizationsWorkspace } from "@/components/ended-authorizations-
 import { createServiceRoleClient } from "@wayfinder/supabase/admin-server";
 import {
   canActivateEndedAuthorization,
+  canHideEndedAuthorization,
   canManageEndedAuthorizationMeta,
   canViewEndedAuthorizationsPage,
 } from "@wayfinder/supabase/ended-authorizations";
@@ -30,6 +31,8 @@ export default async function EndedAuthorizationsPage() {
 
   const canActivate =
     canActivateEndedAuthorization(session.effectiveRole) && !session.isPreviewing;
+  const canHide =
+    canHideEndedAuthorization(session.effectiveRole) && !session.isPreviewing;
   const canManageMeta =
     canManageEndedAuthorizationMeta(session.effectiveRole) && !session.isPreviewing;
 
@@ -41,10 +44,13 @@ export default async function EndedAuthorizationsPage() {
         with a newer active authorization on any service are excluded.{" "}
         {canActivate
           ? "Activate a new authorization from a row to renew coverage."
-          : "Directors can view and export; activation is limited to Super Admin, Admin, Operations Specialist, and Accounts."}
+          : canHide
+            ? "Vocational directors can hide or unhide rows; activation and Mark requested stay limited to Super Admin, Admin, Operations Specialist, and Accounts."
+            : "Directors can view and export; activation is limited to Super Admin, Admin, Operations Specialist, and Accounts."}
       </p>
       <EndedAuthorizationsWorkspace
         canActivate={canActivate}
+        canHide={canHide}
         canManageMeta={canManageMeta}
         serviceOptions={serviceOptions}
       />

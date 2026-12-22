@@ -1,6 +1,7 @@
 import { createServiceRoleClient } from "@wayfinder/supabase/admin-server";
 import { loadEndedAuthorizations } from "@wayfinder/supabase/ended-authorizations-data";
 import {
+  canHideEndedAuthorization,
   canManageEndedAuthorizationMeta,
   canViewEndedAuthorizationsPage,
   endedAuthorizationsIncludeHiddenAllowed,
@@ -37,7 +38,7 @@ export async function GET(request: NextRequest) {
 /** Hide/unhide or set/clear renewal requested. */
 export async function POST(request: NextRequest) {
   const session = await getAppSession();
-  if (!session || !canManageEndedAuthorizationMeta(session.effectiveRole)) {
+  if (!session) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
@@ -59,6 +60,19 @@ export async function POST(request: NextRequest) {
   const authorizationId = (body.authorizationId ?? "").trim();
   if (!action || !authorizationId) {
     return NextResponse.json({ error: "action and authorizationId required" }, { status: 400 });
+  }
+
+  const role = session.effectiveRole;
+  const isHideAction = action === "hide" || action === "unhide";
+  const isRenewalAction = action === "renewal_request" || action === "renewal_clear";
+  if (isHideAction && !canHideEndedAuthorization(role)) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
+  if (isRenewalAction && !canManageEndedAuthorizationMeta(role)) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
+  if (!isHideAction && !isRenewalAction) {
+    return NextResponse.json({ error: "Unknown action" }, { status: 400 });
   }
 
   const admin = createServiceRoleClient();

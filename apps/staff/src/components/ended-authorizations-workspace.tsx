@@ -9,6 +9,9 @@ type ServiceOption = { id: string; name: string };
 
 type Props = {
   canActivate: boolean;
+  /** Hide/unhide + Show hidden (managers + vocational director). */
+  canHide: boolean;
+  /** Mark requested / Clear only (managers). */
   canManageMeta: boolean;
   serviceOptions: ServiceOption[];
 };
@@ -25,6 +28,7 @@ function hoursRemainingLabel(row: EndedAuthorizationRow): string {
 
 export function EndedAuthorizationsWorkspace({
   canActivate,
+  canHide,
   canManageMeta,
   serviceOptions,
 }: Props) {
@@ -47,7 +51,7 @@ export function EndedAuthorizationsWorkspace({
     setLoading(true);
     setError(null);
     const params = new URLSearchParams({ tab });
-    if (includeHidden && canManageMeta) params.set("includeHidden", "1");
+    if (includeHidden && canHide) params.set("includeHidden", "1");
     const res = await fetch(`/api/ended-authorizations?${params.toString()}`);
     const data = (await res.json()) as {
       rows?: EndedAuthorizationRow[];
@@ -64,7 +68,7 @@ export function EndedAuthorizationsWorkspace({
       setTablesAvailable(data.tablesAvailable !== false);
     }
     setLoading(false);
-  }, [tab, includeHidden, canManageMeta]);
+  }, [tab, includeHidden, canHide]);
 
   useEffect(() => {
     void load();
@@ -148,7 +152,7 @@ export function EndedAuthorizationsWorkspace({
 
   function pdfHref(groupBy: "all" | "specialist" | "office" | "counselor") {
     const params = new URLSearchParams({ tab, groupBy });
-    if (includeHidden && canManageMeta) params.set("includeHidden", "1");
+    if (includeHidden && canHide) params.set("includeHidden", "1");
     return `/api/exports/ended-authorizations/pdf?${params.toString()}`;
   }
 
@@ -259,7 +263,7 @@ export function EndedAuthorizationsWorkspace({
             <option value="client">Client</option>
           </select>
         </label>
-        {canManageMeta ? (
+        {canHide ? (
           <label className="flex items-center gap-2 text-sm text-brand-black/80">
             <input
               type="checkbox"
@@ -417,7 +421,7 @@ export function EndedAuthorizationsWorkspace({
                           Activate new authorization
                         </button>
                       ) : null}
-                      {canManageMeta ? (
+                      {canHide ? (
                         <button
                           type="button"
                           disabled={busyKey !== null}

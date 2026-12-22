@@ -177,10 +177,10 @@ describe("director role helpers", () => {
     );
   });
 
-  it("blocks Ended Authorizations POST mutations for directors", () => {
+  it("allows Ended Authorizations POST for vocational director hide/unhide; blocks transition director", () => {
     assert.equal(
       isDirectorMutationAllowedPath("/api/ended-authorizations", "vocational_director"),
-      false
+      true
     );
     assert.equal(
       isDirectorMutationAllowedPath("/api/ended-authorizations", "transition_director"),

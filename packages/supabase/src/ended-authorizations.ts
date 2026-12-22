@@ -45,21 +45,30 @@ export function canActivateEndedAuthorization(role: string | null | undefined): 
   return isAdminTierRole(role) || isAccountantRole(role);
 }
 
-/** Hide/unhide + renewal requested: Super Admin, Admin, Ops only. */
+/**
+ * Hide/unhide + Show hidden: Super Admin, Admin, Ops, and vocational director.
+ * Does not include Mark requested / Clear (see canManageEndedAuthorizationMeta).
+ */
+export function canHideEndedAuthorization(role: string | null | undefined): boolean {
+  return isAdminTierRole(role) || isVocationalDirectorRole(role);
+}
+
+/** Renewal Mark requested / Clear: Super Admin, Admin, Ops only (not directors). */
 export function canManageEndedAuthorizationMeta(role: string | null | undefined): boolean {
   const r = normalizeRole(role);
   return isSuperAdminRole(r) || r === "admin" || isOperationsSpecialistRole(r);
 }
 
 /**
- * Whether `includeHidden=1` is honored. Only meta managers may see hidden rows;
- * everyone else is treated as includeHidden=0 (param ignored silently).
+ * Whether `includeHidden=1` is honored. Hide managers (including vocational
+ * director) may see hidden rows; everyone else is treated as includeHidden=0
+ * (param ignored silently).
  */
 export function endedAuthorizationsIncludeHiddenAllowed(
   role: string | null | undefined,
   includeHiddenParam: string | null | undefined
 ): boolean {
-  return includeHiddenParam === "1" && canManageEndedAuthorizationMeta(role);
+  return includeHiddenParam === "1" && canHideEndedAuthorization(role);
 }
 
 export function hasAuthorizationEndDate(endDate: string | null | undefined): boolean {

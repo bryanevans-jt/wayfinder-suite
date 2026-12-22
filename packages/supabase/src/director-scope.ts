@@ -97,8 +97,9 @@ export const DIRECTOR_ASSIGNED_CASELOAD_EXPORT_PATHS = [
 ] as const;
 
 /**
- * Ended Authorizations — vocational director read-only only (page, GET API, PDF).
- * Not on mutation allow-lists; transition director must not gain these paths.
+ * Ended Authorizations — vocational director may view + hide/unhide (page, API, PDF).
+ * Renewal Mark requested/Clear stays admin-tier only at the route. Transition
+ * director must not gain these paths.
  */
 export const VOCATIONAL_DIRECTOR_ENDED_AUTHORIZATIONS_PATH_PREFIXES = [
   "/dashboard/ended-authorizations",
@@ -230,6 +231,7 @@ export const VOCATIONAL_DIRECTOR_MUTATION_PATH_PREFIXES = [
   "/api/notifications",
   "/api/team-moments",
   "/api/team-directory",
+  "/api/ended-authorizations",
 ] as const;
 
 export const TRANSITION_DIRECTOR_MUTATION_PATH_PREFIXES = [

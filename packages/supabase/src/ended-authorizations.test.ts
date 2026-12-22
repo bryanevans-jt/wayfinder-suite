@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   canActivateEndedAuthorization,
+  canHideEndedAuthorization,
   canManageEndedAuthorizationMeta,
   canViewEndedAuthorizationsPage,
   clientHasNewerActiveAuthorization,
@@ -236,14 +237,24 @@ describe("role gates", () => {
     assert.equal(canManageEndedAuthorizationMeta("operations_specialist"), true);
     assert.equal(canManageEndedAuthorizationMeta("accountant"), false);
     assert.equal(canManageEndedAuthorizationMeta("vocational_director"), false);
+    assert.equal(canManageEndedAuthorizationMeta("transition_director"), false);
+
+    assert.equal(canHideEndedAuthorization("super_admin"), true);
+    assert.equal(canHideEndedAuthorization("admin"), true);
+    assert.equal(canHideEndedAuthorization("operations_specialist"), true);
+    assert.equal(canHideEndedAuthorization("vocational_director"), true);
+    assert.equal(canHideEndedAuthorization("accountant"), false);
+    assert.equal(canHideEndedAuthorization("transition_director"), false);
+    assert.equal(canHideEndedAuthorization("es"), false);
   });
 
-  it("honors includeHidden only for meta managers", () => {
+  it("honors includeHidden for hide managers including vocational director", () => {
     assert.equal(endedAuthorizationsIncludeHiddenAllowed("admin", "1"), true);
     assert.equal(endedAuthorizationsIncludeHiddenAllowed("operations_specialist", "1"), true);
     assert.equal(endedAuthorizationsIncludeHiddenAllowed("super_admin", "1"), true);
-    assert.equal(endedAuthorizationsIncludeHiddenAllowed("vocational_director", "1"), false);
+    assert.equal(endedAuthorizationsIncludeHiddenAllowed("vocational_director", "1"), true);
     assert.equal(endedAuthorizationsIncludeHiddenAllowed("accountant", "1"), false);
+    assert.equal(endedAuthorizationsIncludeHiddenAllowed("transition_director", "1"), false);
     assert.equal(endedAuthorizationsIncludeHiddenAllowed("admin", "0"), false);
     assert.equal(endedAuthorizationsIncludeHiddenAllowed("admin", null), false);
   });
