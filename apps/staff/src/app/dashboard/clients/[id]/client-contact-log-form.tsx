@@ -21,6 +21,12 @@ import {
 import type { ActionResult } from "@wayfinder/supabase/error-log";
 import type { ServiceEpisodeRow } from "@wayfinder/supabase/service-episodes";
 import { suggestContactLogFollowUps } from "@wayfinder/supabase/contact-log-suggestions";
+import {
+  GVRA_SE_ACTIVITY_CATEGORIES,
+  GVRA_SE_ACTIVITY_CATEGORY_LABELS,
+  type GvraSeActivityCategory,
+  validateGvraSeActivityCategories,
+} from "@wayfinder/supabase/gvra-se-activity";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState, useTransition } from "react";
 import { ServiceEpisodePicker } from "@/components/service-episode-picker";
@@ -38,6 +44,8 @@ type Props = {
   readOnly?: boolean;
   /** Serializable lock/catch-up state from the server (no functions). */
   contactLogLock?: ContactLogLockClientProps | null;
+  /** Traditional Supported Employment clients show GVRA In Community + activity categories. */
+  isTraditionalSe?: boolean;
 };
 
 export function ClientContactLogForm({
@@ -50,6 +58,7 @@ export function ClientContactLogForm({
   activeEpisodes = [],
   readOnly = false,
   contactLogLock = null,
+  isTraditionalSe = false,
 }: Props) {
   const router = useRouter();
   const defaults = useTimeActivityDefaults(activities, DEFAULT_ACTIVITY_CODES.contact);
@@ -61,6 +70,9 @@ export function ClientContactLogForm({
   const [endTime, setEndTime] = useState("");
   const [clientPresent, setClientPresent] = useState(true);
   const [deliveryMode, setDeliveryMode] = useState<"in_person" | "virtual" | "phone">("in_person");
+  const [inCommunity, setInCommunity] = useState<"" | "yes" | "no">("");
+  const [gvraCategories, setGvraCategories] = useState<GvraSeActivityCategory[]>([]);
+  const [gvraActivityOther, setGvraActivityOther] = useState("");
   const [serviceEpisodeId, setServiceEpisodeId] = useState(activeEpisodes[0]?.id ?? "");
   const [serviceDate, setServiceDate] = useState(todayLocalDate());
   const [error, setError] = useState<string | null>(null);
@@ -106,6 +118,12 @@ export function ClientContactLogForm({
   const catchUpOnly = Boolean(contactLogLock?.locked && contactLogLock.periods.length > 0);
   const exceptionActive = Boolean(contactLogLock?.exceptionActive);
 
+  function toggleGvraCategory(slug: GvraSeActivityCategory) {
+    setGvraCategories((prev) =>
+      prev.includes(slug) ? prev.filter((s) => s !== slug) : [...prev, slug]
+    );
+  }
+
   function save() {
     setError(null);
     setNotice(null);
@@ -136,6 +154,16 @@ export function ClientContactLogForm({
       setError("Select which authorization this activity belongs to.");
       return;
     }
+    if (isTraditionalSe) {
+      const gvraCheck = validateGvraSeActivityCategories({
+        categories: gvraCategories,
+        other: gvraActivityOther,
+      });
+      if (!gvraCheck.ok) {
+        setError(gvraCheck.error ?? "Check GVRA activity categories.");
+        return;
+      }
+    }
     startTransition(async () => {
       try {
         const res = await fetch("/api/es/contact-log", {
@@ -149,6 +177,16 @@ export function ClientContactLogForm({
             contactServiceDate: catchUpOnly ? serviceDate : undefined,
             clientPresent,
             deliveryMode,
+            ...(isTraditionalSe
+              ? {
+                  inCommunity:
+                    inCommunity === "yes" ? true : inCommunity === "no" ? false : null,
+                  gvraActivityCategories: gvraCategories,
+                  gvraActivityOther: gvraCategories.includes("other")
+                    ? gvraActivityOther.trim() || null
+                    : null,
+                }
+              : {}),
             time:
               !noteOnlyActivity && activityTypeId && durationMinutes > 0
                 ? {
@@ -179,6 +217,9 @@ export function ClientContactLogForm({
         setInternalNotes("");
         setStartTime("");
         setEndTime("");
+        setInCommunity("");
+        setGvraCategories([]);
+        setGvraActivityOther("");
         try {
           router.refresh();
         } catch {
@@ -279,6 +320,64 @@ export function ClientContactLogForm({
             </select>
           </label>
         </div>
+        {isTraditionalSe ? (
+          <div className="space-y-3 rounded-lg border border-neutral-200 bg-neutral-50/80 p-3">
+            <p className="text-xs font-semibold uppercase tracking-wide text-brand-black/60">
+              GVRA Supported Employment
+            </p>
+            <label className="block text-sm font-medium text-brand-black">
+              In Community
+              <select
+                value={inCommunity}
+                onChange={(e) => setInCommunity(e.target.value as "" | "yes" | "no")}
+                disabled={pending || readOnly}
+                className="mt-1 w-full max-w-xs rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm"
+              >
+                <option value="">—</option>
+                <option value="yes">Yes</option>
+                <option value="no">No</option>
+              </select>
+            </label>
+            <fieldset disabled={pending || readOnly}>
+              <legend className="text-sm font-medium text-brand-black">
+                GVRA activity categories
+              </legend>
+              <p className="mt-1 text-xs text-brand-black/60">
+                Select all that apply for this contact. Team members use these categories for GVRA
+                reporting.
+              </p>
+              <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                {GVRA_SE_ACTIVITY_CATEGORIES.map((slug) => (
+                  <label
+                    key={slug}
+                    className="flex items-center gap-2 text-sm text-brand-black"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={gvraCategories.includes(slug)}
+                      onChange={() => toggleGvraCategory(slug)}
+                      className="h-4 w-4 rounded border-neutral-300 text-brand-green focus:ring-brand-green"
+                    />
+                    {GVRA_SE_ACTIVITY_CATEGORY_LABELS[slug]}
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+            {gvraCategories.includes("other") ? (
+              <label className="block text-sm font-medium text-brand-black">
+                Other activity description
+                <textarea
+                  value={gvraActivityOther}
+                  onChange={(e) => setGvraActivityOther(e.target.value)}
+                  rows={2}
+                  placeholder="Describe the Other activity"
+                  className="mt-1 w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-brand-black outline-none ring-brand-green focus:ring-2"
+                  disabled={pending || readOnly}
+                />
+              </label>
+            ) : null}
+          </div>
+        ) : null}
         {catchUpOnly || !contactLogLockedMessage ? (
           <label className="block text-sm font-medium text-brand-black">
             Service date

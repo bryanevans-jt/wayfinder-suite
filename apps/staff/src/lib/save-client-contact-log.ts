@@ -24,6 +24,10 @@ import {
   isContactLogExceptionEffectivelyActive,
   loadActiveContactLogException,
 } from "@wayfinder/supabase/contact-log-exceptions";
+import {
+  parseNullableBoolean,
+  validateGvraSeActivityCategories,
+} from "@wayfinder/supabase/gvra-se-activity";
 import { localDateStringInTz, STAFF_CLOCK_TIMEZONE } from "@wayfinder/supabase/staff-time-clock-shared";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { recordContactLogEvent } from "@/lib/contact-log-events";
@@ -38,6 +42,10 @@ export type SaveClientContactLogInput = {
   serviceEpisodeId?: string | null;
   clientPresent?: boolean;
   deliveryMode?: "in_person" | "virtual" | "phone" | null;
+  /** Traditional SE: null = blank; undefined = omit from insert. */
+  inCommunity?: boolean | null;
+  gvraActivityCategories?: string[] | null;
+  gvraActivityOther?: string | null;
   time?: {
     activityTypeId: string;
     durationMinutes: number;
@@ -159,11 +167,44 @@ export async function saveClientContactLog(
 
   const episodeId = episodeResolution.episodeId;
 
+  const hasGvraPayload =
+    input.inCommunity !== undefined ||
+    input.gvraActivityCategories !== undefined ||
+    input.gvraActivityOther !== undefined;
+
+  let inCommunity: boolean | null | undefined = undefined;
+  let gvraActivityCategories: string[] | null | undefined = undefined;
+  let gvraActivityOther: string | null | undefined = undefined;
+
+  if (hasGvraPayload) {
+    const parsedCommunity =
+      input.inCommunity === undefined
+        ? undefined
+        : parseNullableBoolean(input.inCommunity);
+    if (input.inCommunity !== undefined && parsedCommunity === undefined) {
+      return { ok: false, error: "In Community must be yes, no, or blank." };
+    }
+    inCommunity = parsedCommunity;
+
+    const validated = validateGvraSeActivityCategories({
+      categories: input.gvraActivityCategories ?? [],
+      other: input.gvraActivityOther ?? null,
+    });
+    if (!validated.ok) {
+      return { ok: false, error: validated.error ?? "Invalid GVRA activity categories." };
+    }
+    gvraActivityCategories = validated.categories;
+    gvraActivityOther = validated.other;
+  }
+
   const contactLogId = await insertContactLogForClient(admin, {
     loggedBy: userId,
     fkIds,
     outcome,
     notes: input.internalNotes.trim() || null,
+    inCommunity,
+    gvraActivityCategories,
+    gvraActivityOther,
   });
 
   if (episodeId) {

@@ -2,6 +2,7 @@ import {
   buildClientActivityFeed,
   clientDisplayName,
   displayServiceCatalogName,
+  isTraditionalSupportedEmploymentService,
   normalizeEmploymentGoal,
 } from "@wayfinder/branding";
 import { StaffClientActivityTimeline } from "@/components/staff-client-activity-timeline";
@@ -1060,6 +1061,13 @@ export default async function EsClientDetailPage({ params, searchParams }: PageP
             activeEpisodes={episodeContext.activeEpisodes}
             readOnly={formReadOnly}
             contactLogLock={contactLogLockClient}
+            isTraditionalSe={
+              Boolean(service?.name) &&
+              isTraditionalSupportedEmploymentService({
+                id: (client.current_service_id as string | null) ?? "",
+                name: service?.name ?? "",
+              })
+            }
           />
         ) : null}
         {canWriteCasework && exportEpisode ? (

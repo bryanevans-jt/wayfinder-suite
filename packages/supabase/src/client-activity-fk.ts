@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { isMissingColumnError, isMissingSchemaError } from "./schema-fallback";
 
 type ClientFkRow = {
   id: string;
@@ -71,10 +72,6 @@ export async function loadClientActivityFkContext(
   };
 }
 
-function isMissingColumnError(message: string): boolean {
-  return /Could not find the '([^']+)' column|schema cache/i.test(message);
-}
-
 function isForeignKeyError(message: string): boolean {
   return /foreign key constraint|violates foreign key/i.test(message);
 }
@@ -82,6 +79,7 @@ function isForeignKeyError(message: string): boolean {
 function isRetryableInsertError(message: string): boolean {
   return (
     isMissingColumnError(message) ||
+    isMissingSchemaError(message) ||
     /null value in column/i.test(message) ||
     (isForeignKeyError(message) && /logged_by/i.test(message))
   );
@@ -98,11 +96,15 @@ export async function insertContactLogForClient(
     fkIds: string[];
     outcome: string;
     notes: string | null;
+    /** Traditional SE: null = blank / unknown; undefined = omit column. */
+    inCommunity?: boolean | null;
+    gvraActivityCategories?: string[] | null;
+    gvraActivityOther?: string | null;
   }
 ): Promise<string> {
   const trimmedNotes = opts.notes?.trim() || null;
   const text = opts.outcome;
-  const shapes: Record<string, unknown>[] = [
+  const baseShapes: Record<string, unknown>[] = [
     { logged_by: opts.loggedBy, public_outcome: text, notes: trimmedNotes },
     { public_outcome: text, notes: trimmedNotes },
     { logged_by: opts.loggedBy, public_outcome: text },
@@ -113,6 +115,21 @@ export async function insertContactLogForClient(
     { public_outcome: text, outcome: text },
     { outcome: text },
   ];
+
+  const gvraFields: Record<string, unknown> = {};
+  if (opts.inCommunity !== undefined) {
+    gvraFields.in_community = opts.inCommunity;
+  }
+  if (opts.gvraActivityCategories !== undefined) {
+    gvraFields.gvra_activity_categories = opts.gvraActivityCategories;
+  }
+  if (opts.gvraActivityOther !== undefined) {
+    gvraFields.gvra_activity_other = opts.gvraActivityOther;
+  }
+  const hasGvraFields = Object.keys(gvraFields).length > 0;
+  const shapes: Record<string, unknown>[] = hasGvraFields
+    ? [...baseShapes.map((shape) => ({ ...shape, ...gvraFields })), ...baseShapes]
+    : baseShapes;
 
   let lastMessage: string | undefined;
 

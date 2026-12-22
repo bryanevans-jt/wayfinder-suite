@@ -25,6 +25,10 @@ type Body = {
   contactServiceDate?: string;
   clientPresent?: boolean;
   deliveryMode?: "in_person" | "virtual" | "phone";
+  /** Traditional SE: true/false/null (blank). */
+  inCommunity?: boolean | null;
+  gvraActivityCategories?: string[] | null;
+  gvraActivityOther?: string | null;
   time?: {
     activityTypeId?: string;
     durationMinutes?: number;
@@ -138,6 +142,9 @@ export async function POST(request: Request) {
       serviceEpisodeId: body.serviceEpisodeId,
       clientPresent: body.clientPresent,
       deliveryMode: body.deliveryMode,
+      inCommunity: body.inCommunity,
+      gvraActivityCategories: body.gvraActivityCategories,
+      gvraActivityOther: body.gvraActivityOther,
       time: timeInput,
     });
 
