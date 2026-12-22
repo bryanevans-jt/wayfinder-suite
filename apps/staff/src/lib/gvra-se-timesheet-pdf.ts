@@ -33,7 +33,7 @@ function isGvraSeDatesOfServiceLabel(label: string): boolean {
 /**
  * GVRA SE single-client PDF exports include every team member's entries for that client in the month.
  */
-export function useClientScopedMonthEntriesForGvraSePdf(opts: {
+export function shouldLoadClientScopedMonthEntriesForGvraSePdf(opts: {
   clientId: string | null | undefined;
   serviceName: string | null | undefined;
   monthKey: string;

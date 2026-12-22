@@ -4,7 +4,7 @@ import {
   esTimeEntriesToGvraSeTimesheetEntries,
   gvraSeDatesOfServiceFromMonthKey,
   gvraSeDisplayServiceTimes,
-  useClientScopedMonthEntriesForGvraSePdf,
+  shouldLoadClientScopedMonthEntriesForGvraSePdf,
 } from "./gvra-se-timesheet-pdf";
 import type { EsTimeEntryRow } from "@/lib/es-time-data";
 
@@ -94,10 +94,10 @@ describe("esTimeEntriesToGvraSeTimesheetEntries", () => {
   });
 });
 
-describe("useClientScopedMonthEntriesForGvraSePdf", () => {
+describe("shouldLoadClientScopedMonthEntriesForGvraSePdf", () => {
   it("enables client-scoped loading for Traditional SE in 2027+ when a client is requested", () => {
     assert.equal(
-      useClientScopedMonthEntriesForGvraSePdf({
+      shouldLoadClientScopedMonthEntriesForGvraSePdf({
         clientId: "client-1",
         serviceName: "Traditional Supported Employment (GA)",
         monthKey: "2027-01",
@@ -108,7 +108,7 @@ describe("useClientScopedMonthEntriesForGvraSePdf", () => {
 
   it("keeps ES-scoped loading for pre-2027 months or non-SE services", () => {
     assert.equal(
-      useClientScopedMonthEntriesForGvraSePdf({
+      shouldLoadClientScopedMonthEntriesForGvraSePdf({
         clientId: "client-1",
         serviceName: "Traditional Supported Employment (GA)",
         monthKey: "2026-12",
@@ -116,7 +116,7 @@ describe("useClientScopedMonthEntriesForGvraSePdf", () => {
       false
     );
     assert.equal(
-      useClientScopedMonthEntriesForGvraSePdf({
+      shouldLoadClientScopedMonthEntriesForGvraSePdf({
         clientId: "client-1",
         serviceName: "Work Readiness Training",
         monthKey: "2027-01",
@@ -124,7 +124,7 @@ describe("useClientScopedMonthEntriesForGvraSePdf", () => {
       false
     );
     assert.equal(
-      useClientScopedMonthEntriesForGvraSePdf({
+      shouldLoadClientScopedMonthEntriesForGvraSePdf({
         clientId: "",
         serviceName: "Traditional Supported Employment (GA)",
         monthKey: "2027-01",

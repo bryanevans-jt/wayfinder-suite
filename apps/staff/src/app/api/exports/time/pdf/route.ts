@@ -14,7 +14,7 @@ import {
   loadEsTimeEntriesForWeek,
   monthLabelFromKey,
 } from "@/lib/es-time-data";
-import { useClientScopedMonthEntriesForGvraSePdf } from "@/lib/gvra-se-timesheet-pdf";
+import { shouldLoadClientScopedMonthEntriesForGvraSePdf } from "@/lib/gvra-se-timesheet-pdf";
 import {
   loadClientAuthorizations,
   resolveAuthorizationNumberForReport,
@@ -133,7 +133,7 @@ async function resolveClientTimesheetGroupForPdf(
   }
   const clientScoped =
     opts.useMonthExport &&
-    useClientScopedMonthEntriesForGvraSePdf({
+    shouldLoadClientScopedMonthEntriesForGvraSePdf({
       clientId: opts.requestedClientId,
       serviceName: serviceNameHint,
       monthKey: opts.monthKey,
