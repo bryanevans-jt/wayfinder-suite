@@ -1,11 +1,18 @@
 /**
- * Ended Authorizations (RAM-38) — pure filters, role gates, billed-hours windows.
+ * Ended Authorizations (RAM-38) — pure filters, role gates, billed-hours windows,
+ * and Total Hours Served helpers.
  */
 
+import { isIndividualJobPlacementServiceName } from "@wayfinder/branding";
 import {
   AUTHORIZATION_BILLED_HOURS_FLOOR_YMD,
   authorizationBilledHoursCountStartYmd,
 } from "./authorization-billed-hours";
+import {
+  minutesCountedTowardBillableHours,
+  parseServiceActivityTypeEmbed,
+  type ClientBillableEntry,
+} from "./client-billable";
 import {
   isAccountantRole,
   isAdminTierRole,
@@ -18,6 +25,12 @@ import { addDaysIso } from "./staff-pto-shared";
 
 export const ENDED_AUTHORIZATIONS_EXPIRING_SOON_DAYS = 10;
 export const NOVEMBER_2026_MONTH_KEY = "2026-11";
+
+/**
+ * Total Hours Served counts service_date on or after this day (inclusive).
+ * Independent of the authorization billed-hours Dec 1 floor.
+ */
+export const ENDED_AUTHORIZATIONS_TOTAL_HOURS_SERVED_FLOOR_YMD = "2026-10-01";
 
 export type EndedAuthorizationTab = "ended" | "expiring";
 
@@ -257,4 +270,150 @@ export function daysBetweenYmd(fromYmd: string, toYmd: string): number {
   const b = Date.parse(`${to}T12:00:00.000Z`);
   if (!Number.isFinite(a) || !Number.isFinite(b)) return 0;
   return Math.round((b - a) / 86_400_000);
+}
+
+/** Short service label for PDF / column context (IJP, WRT, SE, …). */
+export function totalHoursServedServiceShortLabel(
+  serviceName: string | null | undefined
+): string {
+  const raw = (serviceName ?? "").trim();
+  if (!raw) return "Service";
+  if (isIndividualJobPlacementServiceName(raw)) return "IJP";
+  const lower = raw.toLowerCase();
+  if (
+    lower.includes("workplace readiness") ||
+    lower.includes("job readiness") ||
+    /\bwrt\b/.test(lower)
+  ) {
+    return "WRT";
+  }
+  if (lower.includes("traditional supported employment")) return "SE";
+  if (lower.includes("customized supported employment")) return "CSE";
+  if (lower.includes("job coaching")) return "Job Coaching";
+  if (lower.includes("supported employment")) return "SE";
+  // Strip trailing "(GA)" / state suffixes for a compact label.
+  return raw.replace(/\s+\([A-Za-z]{2}\)\s*$/g, "").trim() || "Service";
+}
+
+/** PDF line label, e.g. "Total Hours in IJP". */
+export function totalHoursServedPdfFieldLabel(
+  serviceName: string | null | undefined
+): string {
+  return `Total Hours in ${totalHoursServedServiceShortLabel(serviceName)}`;
+}
+
+/**
+ * Exact hours from minutes — no half-hour rounding.
+ * Trims trailing zeros after up to four decimal places.
+ */
+export function formatExactHoursFromMinutes(minutes: number): string {
+  if (!Number.isFinite(minutes) || minutes <= 0) return "0";
+  const hours = minutes / 60;
+  if (Number.isInteger(hours)) return String(hours);
+  const fixed = (Math.round(hours * 10_000) / 10_000).toFixed(4);
+  return fixed.replace(/\.?0+$/, "") || "0";
+}
+
+export type TotalHoursServedClientLink = {
+  priorClientId: string | null;
+  participantId: string | null;
+  currentServiceId: string | null;
+};
+
+/**
+ * Client ids whose billable time counts for Total Hours Served on a row:
+ * the row's client, plus earlier linked records (prior_client_id chain or same
+ * participant_id) that share the row's service. Different-service links excluded.
+ */
+export function collectSameServiceClientIdsForTotalHours(opts: {
+  rootClientId: string;
+  serviceId: string | null | undefined;
+  clientsById: ReadonlyMap<string, TotalHoursServedClientLink>;
+  clientIdsByParticipantId: ReadonlyMap<string, readonly string[]>;
+  depthCap?: number;
+}): string[] {
+  const root = opts.rootClientId.trim();
+  if (!root) return [];
+  const serviceId = (opts.serviceId ?? "").trim();
+  const out = new Set<string>([root]);
+  if (!serviceId) return [...out];
+
+  const matchesService = (clientId: string): boolean => {
+    const row = opts.clientsById.get(clientId);
+    return (row?.currentServiceId ?? "").trim() === serviceId;
+  };
+
+  // prior_client_id chain (earlier enrollments).
+  const rootLink = opts.clientsById.get(root);
+  let prior = (rootLink?.priorClientId ?? "").trim();
+  const seen = new Set<string>([root]);
+  const cap = opts.depthCap ?? 8;
+  for (let i = 0; i < cap && prior; i++) {
+    if (seen.has(prior)) break;
+    seen.add(prior);
+    if (matchesService(prior)) out.add(prior);
+    prior = (opts.clientsById.get(prior)?.priorClientId ?? "").trim();
+  }
+
+  // Same participant_id siblings for this service.
+  const participantId = (rootLink?.participantId ?? "").trim();
+  if (participantId) {
+    for (const siblingId of opts.clientIdsByParticipantId.get(participantId) ?? []) {
+      const id = siblingId.trim();
+      if (!id || id === root) continue;
+      if (matchesService(id)) out.add(id);
+    }
+  }
+
+  return [...out];
+}
+
+/**
+ * Sum billable minutes for Total Hours Served.
+ * Excludes rejected; uses the client-billable helper (keeps GVRA monthly allowance).
+ * Does not round to the half hour.
+ */
+export function sumTotalHoursServedMinutesFromEntries(
+  entries: Array<
+    ClientBillableEntry & {
+      status?: string | null;
+      service_date?: string | null;
+      service_activity_types?:
+        | { code?: string | null; counts_toward_client_billable?: boolean | null }
+        | { code?: string | null; counts_toward_client_billable?: boolean | null }[]
+        | null;
+    }
+  >,
+  opts?: {
+    floorYmd?: string;
+  }
+): number {
+  const floor =
+    opts?.floorYmd ?? ENDED_AUTHORIZATIONS_TOTAL_HOURS_SERVED_FLOOR_YMD;
+  let sum = 0;
+  for (const entry of entries) {
+    if ((entry.status ?? "").toLowerCase() === "rejected") continue;
+    const serviceDate = (entry.service_date ?? "").trim().slice(0, 10);
+    if (serviceDate && serviceDate < floor) continue;
+    const rawActivity = entry.service_activity_types ?? null;
+    const normalizedActivity =
+      rawActivity == null
+        ? null
+        : Array.isArray(rawActivity)
+          ? rawActivity[0]
+            ? {
+                code: rawActivity[0].code ?? "",
+                counts_toward_client_billable:
+                  rawActivity[0].counts_toward_client_billable ?? undefined,
+              }
+            : null
+          : {
+              code: rawActivity.code ?? "",
+              counts_toward_client_billable:
+                rawActivity.counts_toward_client_billable ?? undefined,
+            };
+    const activity = parseServiceActivityTypeEmbed(normalizedActivity);
+    sum += minutesCountedTowardBillableHours(entry, activity);
+  }
+  return sum;
 }

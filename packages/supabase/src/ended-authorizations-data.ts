@@ -5,13 +5,18 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { sumAuthorizationBilledHoursFromEntries } from "./authorization-billed-hours";
 import {
+  collectSameServiceClientIdsForTotalHours,
   daysBetweenYmd,
   endedAuthorizationBilledHoursWindow,
+  ENDED_AUTHORIZATIONS_TOTAL_HOURS_SERVED_FLOOR_YMD,
   filterEndedAuthorizationCandidates,
   isEndedAuthorizationHideActive,
+  sumTotalHoursServedMinutesFromEntries,
   type EndedAuthorizationTab,
+  type TotalHoursServedClientLink,
 } from "./ended-authorizations";
 import { fetchAllPostgrestRows, fetchAllPostgrestRowsByIn } from "./postgrest-fetch-all";
+import { loadPriorClientIdMap } from "./prior-enrollment-link";
 import { isMissingSchemaError } from "./schema-fallback";
 import { localDateStringInTz, STAFF_CLOCK_TIMEZONE } from "./staff-time-clock-shared";
 
@@ -29,6 +34,8 @@ export type EndedAuthorizationRow = {
   approvedHours: number | null;
   billedHours: number;
   remainingHours: number | null;
+  /** Exact billable minutes since 2026-10-01 (client + same-service linked). */
+  totalHoursServedMinutes: number;
   specialistUserId: string | null;
   specialistName: string | null;
   officeId: string | null;
@@ -69,6 +76,9 @@ type ClientDbRow = {
   archived_at: string | null;
   intake_status: string | null;
   is_demo: boolean | null;
+  prior_client_id: string | null;
+  participant_id: string | null;
+  current_service_id: string | null;
 };
 
 function clientDisplay(c: ClientDbRow): string {
@@ -143,7 +153,7 @@ export async function loadEndedAuthorizations(
   const clients = await fetchAllPostgrestRowsByIn<ClientDbRow>(
     admin,
     "clients",
-    "id, full_name, contact_email, office_id, counselor_id, archived_at, intake_status, is_demo",
+    "id, full_name, contact_email, office_id, counselor_id, archived_at, intake_status, is_demo, prior_client_id, participant_id, current_service_id",
     "id",
     clientIds,
     { order: { column: "id", ascending: true } }
@@ -371,6 +381,163 @@ export async function loadEndedAuthorizations(
     }
   }
 
+  // Total Hours Served: client + same-service linked records, service_date >= 2026-10-01.
+  // Do not filter by service_episode_id; include allowance + out-of-auth / exception hours.
+  const totalHoursByAuthId = new Map<string, number>();
+  {
+    type HoursClientMeta = ClientDbRow & {
+      prior_client_id: string | null;
+      participant_id: string | null;
+      current_service_id: string | null;
+    };
+
+    const clientsById = new Map<string, TotalHoursServedClientLink>();
+    for (const c of eligibleClients.values()) {
+      clientsById.set(c.id, {
+        priorClientId: c.prior_client_id ?? null,
+        participantId: c.participant_id ?? null,
+        currentServiceId: c.current_service_id ?? null,
+      });
+    }
+
+    // Expand prior_client_id chains so we can evaluate same-service links.
+    const priorMap = await loadPriorClientIdMap(admin, visibleClientIds).catch(
+      () => ({} as Record<string, string | null>)
+    );
+    const priorIds = Object.keys(priorMap).filter((id) => !clientsById.has(id));
+    if (priorIds.length > 0) {
+      const priorClients = await fetchAllPostgrestRowsByIn<HoursClientMeta>(
+        admin,
+        "clients",
+        "id, prior_client_id, participant_id, current_service_id",
+        "id",
+        priorIds,
+        { order: { column: "id", ascending: true } }
+      ).catch(() => [] as HoursClientMeta[]);
+      for (const c of priorClients) {
+        clientsById.set(c.id, {
+          priorClientId: c.prior_client_id ?? priorMap[c.id] ?? null,
+          participantId: c.participant_id ?? null,
+          currentServiceId: c.current_service_id ?? null,
+        });
+      }
+    }
+    for (const [id, prior] of Object.entries(priorMap)) {
+      const existing = clientsById.get(id);
+      if (existing && !existing.priorClientId && prior) {
+        clientsById.set(id, { ...existing, priorClientId: prior });
+      } else if (!existing) {
+        clientsById.set(id, {
+          priorClientId: prior,
+          participantId: null,
+          currentServiceId: null,
+        });
+      }
+    }
+
+    const participantIds = [
+      ...new Set(
+        [...clientsById.values()]
+          .map((c) => (c.participantId ?? "").trim())
+          .filter(Boolean)
+      ),
+    ];
+    const clientIdsByParticipantId = new Map<string, string[]>();
+    if (participantIds.length > 0) {
+      const siblings = await fetchAllPostgrestRowsByIn<{
+        id: string;
+        prior_client_id: string | null;
+        participant_id: string | null;
+        current_service_id: string | null;
+      }>(
+        admin,
+        "clients",
+        "id, prior_client_id, participant_id, current_service_id",
+        "participant_id",
+        participantIds,
+        { order: { column: "id", ascending: true } }
+      ).catch(() => [] as Array<{
+        id: string;
+        prior_client_id: string | null;
+        participant_id: string | null;
+        current_service_id: string | null;
+      }>);
+      for (const c of siblings) {
+        clientsById.set(c.id, {
+          priorClientId: c.prior_client_id ?? null,
+          participantId: c.participant_id ?? null,
+          currentServiceId: c.current_service_id ?? null,
+        });
+        const pid = (c.participant_id ?? "").trim();
+        if (!pid) continue;
+        const list = clientIdsByParticipantId.get(pid) ?? [];
+        list.push(c.id);
+        clientIdsByParticipantId.set(pid, list);
+      }
+    }
+
+    const clientIdsForHoursByAuth = new Map<string, string[]>();
+    const allHoursClientIds = new Set<string>();
+    for (const candidate of visibleAuths) {
+      const ids = collectSameServiceClientIdsForTotalHours({
+        rootClientId: candidate.clientId,
+        serviceId: candidate.serviceId,
+        clientsById,
+        clientIdsByParticipantId,
+      });
+      clientIdsForHoursByAuth.set(candidate.id, ids);
+      for (const id of ids) allHoursClientIds.add(id);
+    }
+
+    type TotalHoursEntry = {
+      client_id: string;
+      duration_minutes: number;
+      status: string | null;
+      service_date: string;
+      flags: Record<string, boolean> | null;
+      service_activity_types:
+        | { code?: string | null; counts_toward_client_billable?: boolean | null }
+        | { code?: string | null; counts_toward_client_billable?: boolean | null }[]
+        | null;
+    };
+
+    const hoursEntriesByClient = new Map<string, TotalHoursEntry[]>();
+    if (allHoursClientIds.size > 0) {
+      const hoursEntries = await fetchAllPostgrestRowsByIn<TotalHoursEntry>(
+        admin,
+        "es_time_entries",
+        "client_id, duration_minutes, status, service_date, flags, service_activity_types ( code, counts_toward_client_billable )",
+        "client_id",
+        [...allHoursClientIds],
+        {
+          order: { column: "id", ascending: true },
+          applyFilters: (query) =>
+            query
+              .gte("service_date", ENDED_AUTHORIZATIONS_TOTAL_HOURS_SERVED_FLOOR_YMD)
+              .neq("status", "rejected"),
+        }
+      ).catch(() => [] as TotalHoursEntry[]);
+
+      for (const entry of hoursEntries) {
+        const list = hoursEntriesByClient.get(entry.client_id) ?? [];
+        list.push(entry);
+        hoursEntriesByClient.set(entry.client_id, list);
+      }
+    }
+
+    for (const candidate of visibleAuths) {
+      const ids = clientIdsForHoursByAuth.get(candidate.id) ?? [candidate.clientId];
+      const merged: TotalHoursEntry[] = [];
+      for (const id of ids) {
+        merged.push(...(hoursEntriesByClient.get(id) ?? []));
+      }
+      totalHoursByAuthId.set(
+        candidate.id,
+        sumTotalHoursServedMinutesFromEntries(merged)
+      );
+    }
+  }
+
   const includeHidden = opts.includeHidden === true;
   const rows: EndedAuthorizationRow[] = [];
 
@@ -417,6 +584,7 @@ export async function loadEndedAuthorizations(
       approvedHours: approved,
       billedHours: billed,
       remainingHours: remaining,
+      totalHoursServedMinutes: totalHoursByAuthId.get(candidate.id) ?? 0,
       specialistUserId,
       specialistName: specialistUserId
         ? (nameByStaffId.get(specialistUserId) ?? "Specialist")

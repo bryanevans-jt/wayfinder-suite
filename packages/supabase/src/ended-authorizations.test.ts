@@ -6,13 +6,19 @@ import {
   canManageEndedAuthorizationMeta,
   canViewEndedAuthorizationsPage,
   clientHasNewerActiveAuthorization,
+  collectSameServiceClientIdsForTotalHours,
   endedAuthorizationBilledHoursWindow,
   endedAuthorizationsIncludeHiddenAllowed,
+  ENDED_AUTHORIZATIONS_TOTAL_HOURS_SERVED_FLOOR_YMD,
   filterEndedAuthorizationCandidates,
+  formatExactHoursFromMinutes,
   isEndedAuthorization,
   isEndedAuthorizationHideActive,
   isExpiringSoonAuthorization,
   pickMostRecentAuthorizationPerClient,
+  sumTotalHoursServedMinutesFromEntries,
+  totalHoursServedPdfFieldLabel,
+  totalHoursServedServiceShortLabel,
   type EndedAuthorizationCandidate,
 } from "./ended-authorizations";
 import {
@@ -270,5 +276,138 @@ describe("ended authorizations staff profile select", () => {
     assert.equal(staffNameFromProfileRow({ full_name: "  Jordan Lee  " }), "Jordan Lee");
     assert.equal(staffNameFromProfileRow({ full_name: null }), "Staff");
     assert.equal(staffNameFromProfileRow({ full_name: "   " }, "Specialist"), "Specialist");
+  });
+});
+
+describe("Total Hours Served helpers", () => {
+  it("uses 2026-10-01 as the inclusive floor", () => {
+    assert.equal(ENDED_AUTHORIZATIONS_TOTAL_HOURS_SERVED_FLOOR_YMD, "2026-10-01");
+  });
+
+  it("maps service names to short PDF labels", () => {
+    assert.equal(totalHoursServedServiceShortLabel("Individual Job Placement"), "IJP");
+    assert.equal(totalHoursServedServiceShortLabel("IJP (GA)"), "IJP");
+    assert.equal(
+      totalHoursServedServiceShortLabel("Workplace Readiness Training (GA)"),
+      "WRT"
+    );
+    assert.equal(
+      totalHoursServedServiceShortLabel("Traditional Supported Employment"),
+      "SE"
+    );
+    assert.equal(
+      totalHoursServedPdfFieldLabel("Traditional Supported Employment"),
+      "Total Hours in SE"
+    );
+    assert.equal(totalHoursServedPdfFieldLabel("WRT"), "Total Hours in WRT");
+  });
+
+  it("formats exact hours without half-hour rounding", () => {
+    assert.equal(formatExactHoursFromMinutes(0), "0");
+    assert.equal(formatExactHoursFromMinutes(60), "1");
+    assert.equal(formatExactHoursFromMinutes(90), "1.5");
+    assert.equal(formatExactHoursFromMinutes(75), "1.25");
+    assert.equal(formatExactHoursFromMinutes(10), "0.1667");
+  });
+
+  it("sums billable minutes including GVRA allowance and excluding rejected / non-billable", () => {
+    const minutes = sumTotalHoursServedMinutesFromEntries([
+      {
+        duration_minutes: 60,
+        status: "approved",
+        service_date: "2026-10-15",
+        service_activity_types: { code: "JT-ACT-001", counts_toward_client_billable: true },
+      },
+      {
+        duration_minutes: 30,
+        status: "rejected",
+        service_date: "2026-10-16",
+        service_activity_types: { code: "JT-ACT-001", counts_toward_client_billable: true },
+      },
+      {
+        duration_minutes: 45,
+        status: "approved",
+        service_date: "2026-09-30",
+        service_activity_types: { code: "JT-ACT-001", counts_toward_client_billable: true },
+      },
+      {
+        duration_minutes: 15,
+        status: "approved",
+        service_date: "2026-11-01",
+        flags: { gvra_monthly_admin_allowance: true },
+        service_activity_types: { code: "JT-CSE-051", counts_toward_client_billable: true },
+      },
+      {
+        duration_minutes: 120,
+        status: "approved",
+        service_date: "2026-10-20",
+        service_activity_types: { code: "JT-ACT-099", counts_toward_client_billable: false },
+      },
+      {
+        // Outside auth window still counts for Total Hours Served.
+        duration_minutes: 20,
+        status: "approved",
+        service_date: "2026-12-05",
+        service_activity_types: { code: "JT-ACT-001", counts_toward_client_billable: true },
+      },
+    ]);
+    assert.equal(minutes, 95);
+  });
+
+  it("includes same-service prior / participant links and excludes other services", () => {
+    const clientsById = new Map([
+      [
+        "current",
+        {
+          priorClientId: "prior-same",
+          participantId: "part-1",
+          currentServiceId: "svc-ijp",
+        },
+      ],
+      [
+        "prior-same",
+        {
+          priorClientId: "prior-other",
+          participantId: "part-1",
+          currentServiceId: "svc-ijp",
+        },
+      ],
+      [
+        "prior-other",
+        {
+          priorClientId: null,
+          participantId: "part-1",
+          currentServiceId: "svc-wrt",
+        },
+      ],
+      [
+        "sibling-same",
+        {
+          priorClientId: null,
+          participantId: "part-1",
+          currentServiceId: "svc-ijp",
+        },
+      ],
+      [
+        "sibling-other",
+        {
+          priorClientId: null,
+          participantId: "part-1",
+          currentServiceId: "svc-se",
+        },
+      ],
+    ]);
+    const clientIdsByParticipantId = new Map([
+      ["part-1", ["current", "prior-same", "prior-other", "sibling-same", "sibling-other"]],
+    ]);
+
+    const ids = collectSameServiceClientIdsForTotalHours({
+      rootClientId: "current",
+      serviceId: "svc-ijp",
+      clientsById,
+      clientIdsByParticipantId,
+    }).sort();
+
+    assert.deepEqual(ids, ["current", "prior-same", "sibling-same"]);
   });
 });

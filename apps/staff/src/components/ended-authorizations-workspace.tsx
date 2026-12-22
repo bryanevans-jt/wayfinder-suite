@@ -2,7 +2,10 @@
 
 import { formatAuthorizationHoursAmount } from "@wayfinder/supabase/authorization-billed-hours";
 import type { EndedAuthorizationRow } from "@wayfinder/supabase/ended-authorizations-data";
-import type { EndedAuthorizationTab } from "@wayfinder/supabase/ended-authorizations";
+import {
+  formatExactHoursFromMinutes,
+  type EndedAuthorizationTab,
+} from "@wayfinder/supabase/ended-authorizations";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 type ServiceOption = { id: string; name: string };
@@ -315,6 +318,7 @@ export function EndedAuthorizationsWorkspace({
                 <th className="px-3 py-2">Approved</th>
                 <th className="px-3 py-2">Billed</th>
                 <th className="px-3 py-2">Remaining</th>
+                <th className="px-3 py-2">Total Hours Served</th>
                 <th className="px-3 py-2">Specialist</th>
                 <th className="px-3 py-2">GVRA Office</th>
                 <th className="px-3 py-2">Counselor</th>
@@ -365,6 +369,9 @@ export function EndedAuthorizationsWorkspace({
                     {formatAuthorizationHoursAmount(row.billedHours)}
                   </td>
                   <td className="px-3 py-2 tabular-nums">{hoursRemainingLabel(row)}</td>
+                  <td className="px-3 py-2 tabular-nums">
+                    {formatExactHoursFromMinutes(row.totalHoursServedMinutes ?? 0)}
+                  </td>
                   <td className="px-3 py-2">{row.specialistName ?? "—"}</td>
                   <td className="px-3 py-2">{row.officeName ?? "—"}</td>
                   <td className="px-3 py-2">

@@ -4,6 +4,10 @@ import {
   WAYFINDER_PWA_ICON_PATH,
 } from "@wayfinder/branding";
 import { formatAuthorizationHoursAmount } from "@wayfinder/supabase/authorization-billed-hours";
+import {
+  formatExactHoursFromMinutes,
+  totalHoursServedPdfFieldLabel,
+} from "@wayfinder/supabase/ended-authorizations";
 import type { EndedAuthorizationRow } from "@wayfinder/supabase/ended-authorizations-data";
 import { sanitizePdfWinAnsiText } from "@/lib/pdf-winansi";
 import { existsSync, readFileSync } from "node:fs";
@@ -76,6 +80,12 @@ function hoursLine(row: EndedAuthorizationRow): string {
         : `${formatAuthorizationHoursAmount(Math.abs(row.remainingHours))} over`;
   }
   return `${approved} / ${billed} / ${remaining}`;
+}
+
+function totalHoursServedLine(row: EndedAuthorizationRow): string {
+  const label = totalHoursServedPdfFieldLabel(row.serviceName);
+  const hours = formatExactHoursFromMinutes(row.totalHoursServedMinutes ?? 0);
+  return `${label}: ${hours}`;
 }
 
 function renewalLine(row: EndedAuthorizationRow): string {
@@ -179,7 +189,7 @@ export async function buildEndedAuthorizationsPdf(
     }
 
     for (const row of rows) {
-      ensureSpace(54);
+      ensureSpace(68);
       const line1 = `${row.clientName} · ${row.serviceName ?? "Service"} · Auth #${
         row.authorizationNumber?.trim() || "—"
       }`;
@@ -200,6 +210,15 @@ export async function buildEndedAuthorizationsPdf(
             : "";
       const line2 = `${row.startDate} to ${row.endDate}${timing ? ` · ${timing}` : ""} · Hours ${hoursLine(row)}`;
       drawSafeText(page, line2.slice(0, 140), {
+        x: MARGIN,
+        y: y - 10,
+        size: BODY_SIZE,
+        font,
+        color: rgb(0.2, 0.2, 0.2),
+      });
+      y -= 14;
+
+      drawSafeText(page, totalHoursServedLine(row).slice(0, 140), {
         x: MARGIN,
         y: y - 10,
         size: BODY_SIZE,

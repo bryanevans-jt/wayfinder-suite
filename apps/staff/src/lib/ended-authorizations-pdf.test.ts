@@ -21,6 +21,7 @@ function sampleRow(overrides: Partial<EndedAuthorizationRow> = {}): EndedAuthori
     approvedHours: 40,
     billedHours: 12.5,
     remainingHours: 27.5,
+    totalHoursServedMinutes: 90,
     specialistUserId: "es-1",
     specialistName: "Specialist Name",
     officeId: "office-1",
@@ -68,6 +69,8 @@ describe("buildEndedAuthorizationsPdf", () => {
         renewalRequested: false,
         renewalRequestedAt: null,
         renewalRequestedByName: null,
+        serviceName: "Individual Job Placement",
+        totalHoursServedMinutes: 75,
       }),
     ];
 
@@ -84,5 +87,34 @@ describe("buildEndedAuthorizationsPdf", () => {
     assert.equal(bytes[1], 0x50); // P
     assert.equal(bytes[2], 0x44); // D
     assert.equal(bytes[3], 0x46); // F
+  });
+
+  it("builds a PDF that includes Total Hours Served rows without throwing", async () => {
+    const bytes = await buildEndedAuthorizationsPdf({
+      title: "Ended Authorizations",
+      subtitle: "As of 2026-12-22",
+      groupBy: "all",
+      rows: [
+        sampleRow({
+          serviceName: "Traditional Supported Employment",
+          totalHoursServedMinutes: 75,
+        }),
+        sampleRow({
+          authorizationId: "auth-ijp",
+          clientId: "client-ijp",
+          serviceName: "Individual Job Placement",
+          totalHoursServedMinutes: 90,
+        }),
+        sampleRow({
+          authorizationId: "auth-wrt",
+          clientId: "client-wrt",
+          serviceName: "Workplace Readiness Training",
+          totalHoursServedMinutes: 10,
+        }),
+      ],
+      publicDir: "/tmp/does-not-exist-logos",
+    });
+    assert.ok(bytes.byteLength > 800);
+    assert.equal(Buffer.from(bytes.subarray(0, 4)).toString("ascii"), "%PDF");
   });
 });
