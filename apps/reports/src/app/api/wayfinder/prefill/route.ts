@@ -8,6 +8,7 @@ import { buildSeMonthly2027WayfinderPrefill } from "@/lib/se-monthly-2027-prefil
 import { isGvraSe2027ServiceMonth } from "@/lib/gvra-se-effective";
 import { reportApiCatchError } from "@/lib/api-error";
 import { isIndividualJobPlacementServiceName } from "@wayfinder/branding";
+import { mapToJtsgVmrServiceProvided } from "@/lib/jtsg-vmr-service-provided";
 import { NextResponse } from "next/server";
 
 export async function GET(request: Request) {
@@ -70,6 +71,8 @@ export async function GET(request: Request) {
       officeState: client.officeState,
       jobDevelopment,
       jobDevelopmentContacts,
+      /** JTSG VMR Service Provided dropdown; empty when not IJP / WRT / Job Coaching. */
+      serviceProvided: mapToJtsgVmrServiceProvided(client.serviceName),
     };
 
     if (report === "seMonthly2027" && isGvraSe2027ServiceMonth(month)) {

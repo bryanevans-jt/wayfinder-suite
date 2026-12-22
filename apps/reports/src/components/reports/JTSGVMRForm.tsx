@@ -1,6 +1,10 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import {
+  JTSG_VMR_SERVICE_PROVIDED_OPTIONS,
+  mapToJtsgVmrServiceProvided,
+} from '@/lib/jtsg-vmr-service-provided';
 
 const RECALL_EXCLUDE = ['SummaryDescriptionofServicesRendered', 'MonthofService'];
 
@@ -31,6 +35,9 @@ export function JTSGVMRForm({
       (initialData.EmploymentSpecialistName as string) ||
       (initialData.ESName as string) ||
       esName,
+    ServiceProvided: mapToJtsgVmrServiceProvided(
+      (initialData.ServiceProvided as string) || ''
+    ),
   });
   const [loading, setLoading] = useState(true);
   const [recallMessage, setRecallMessage] = useState('');
@@ -59,6 +66,10 @@ export function JTSGVMRForm({
             if (recalled && Object.keys(recalled).length > 0) {
               const merged = { ...recalled };
               RECALL_EXCLUDE.forEach((k) => delete merged[k]);
+              const recalledService = mapToJtsgVmrServiceProvided(
+                (merged.ServiceProvided as string) || ''
+              );
+              delete merged.ServiceProvided;
               setData((prev) => ({
                 ...merged,
                 ...prev,
@@ -67,6 +78,11 @@ export function JTSGVMRForm({
                   (prev.EmploymentSpecialistName as string) ||
                   (prev.ESName as string) ||
                   esName,
+                // Prefer mapped recall when we do not yet have a Wayfinder service.
+                ServiceProvided:
+                  mapToJtsgVmrServiceProvided((prev.ServiceProvided as string) || '') ||
+                  recalledService ||
+                  '',
               }));
               setRecallMessage(
                 'Previous report data loaded (except month and services summary).'
@@ -82,11 +98,16 @@ export function JTSGVMRForm({
             );
             if (prefillRes.ok) {
               const prefill = await prefillRes.json();
+              const wayfinderService = mapToJtsgVmrServiceProvided(
+                typeof prefill.serviceProvided === 'string' ? prefill.serviceProvided : ''
+              );
               setData((prev) => ({
                 ...prev,
                 VRCounselor: prefill.counselorName || prev.VRCounselor,
                 SummaryDescriptionofServicesRendered:
                   prefill.jobDevelopment || prev.SummaryDescriptionofServicesRendered,
+                // Current Wayfinder service is authoritative (blank when not IJP/WRT/Job Coaching).
+                ServiceProvided: wayfinderService,
               }));
               if (prefill.jobDevelopment) {
                 setRecallMessage((msg) =>
@@ -154,14 +175,22 @@ export function JTSGVMRForm({
           </div>
           <div>
             <label className="block text-gray-700 font-semibold mb-1">Service Provided</label>
-            <input
-              type="text"
+            <select
               name="ServiceProvided"
-              placeholder="e.g., Job Coaching"
-              defaultValue={(data.ServiceProvided as string) || ''}
-              className="w-full px-4 py-2 border border-gray-300 rounded-lg"
+              value={(data.ServiceProvided as string) || ''}
+              onChange={(e) =>
+                setData((prev) => ({ ...prev, ServiceProvided: e.target.value }))
+              }
+              className="w-full px-4 py-2 border border-gray-300 rounded-lg bg-white"
               required
-            />
+            >
+              <option value="">Select service provided</option>
+              {JTSG_VMR_SERVICE_PROVIDED_OPTIONS.map((option) => (
+                <option key={option} value={option}>
+                  {option}
+                </option>
+              ))}
+            </select>
           </div>
           <div>
             <label className="block text-gray-700 font-semibold mb-1">Client Name</label>
