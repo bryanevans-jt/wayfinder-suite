@@ -12,7 +12,7 @@ import {
   MONTHLY_LEARNING_STYLE_CHECKBOXES,
   employerEngagementFormKey,
   responsiblePersonFormKey,
-} from '@wayfinder/gvra-se-pdf';
+} from '@wayfinder/gvra-se-pdf/fields';
 import {
   GVRA_SE_LOCKED_PROVIDER_NAME,
   SE_MONTHLY_2027_MODEL_OPTIONS,

@@ -1,4 +1,22 @@
-/** Official GVRA SE Time Sheet (01.2027) AcroForm field name helpers. */
+/** Official GVRA SE Time Sheet (01.2027) AcroForm field name helpers.
+ * Browser-safe: no Node filesystem imports. */
+
+/** Row payload shared by fill + UI review (kept free of Node APIs). */
+export type GvraSeTimesheetEntry = {
+  /** Service date YYYY-MM-DD */
+  serviceDate: string;
+  startTime?: string | null;
+  endTime?: string | null;
+  /** Duration minutes (preferred for hours column). */
+  durationMinutes?: number | null;
+  /** In Community yes/no; null/undefined leaves unchecked. */
+  inCommunity?: boolean | null;
+  /** True → Direct; false → Indirect; null → leave both unchecked. */
+  isDirect?: boolean | null;
+  /** GVRA activity category slugs. */
+  categories?: string[] | null;
+  otherDescription?: string | null;
+};
 
 /** In Community radio group name for row 1..30 (odd official names). */
 export const IN_COMMUNITY_FIELD_BY_ROW: Record<number, string> = {

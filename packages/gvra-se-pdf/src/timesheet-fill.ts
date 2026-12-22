@@ -30,23 +30,10 @@ import {
   startTimeFieldName,
   totalHoursFieldName,
   PAGE6_TEMPLATE_ROWS,
+  type GvraSeTimesheetEntry,
 } from "./timesheet-fields";
 
-export type GvraSeTimesheetEntry = {
-  /** Service date YYYY-MM-DD */
-  serviceDate: string;
-  startTime?: string | null;
-  endTime?: string | null;
-  /** Duration minutes (preferred for hours column). */
-  durationMinutes?: number | null;
-  /** In Community yes/no; null/undefined leaves unchecked. */
-  inCommunity?: boolean | null;
-  /** True → Direct; false → Indirect; null → leave both unchecked. */
-  isDirect?: boolean | null;
-  /** GVRA activity category slugs. */
-  categories?: string[] | null;
-  otherDescription?: string | null;
-};
+export type { GvraSeTimesheetEntry };
 
 export type GvraSeTimesheetFillInput = {
   participantName: string;

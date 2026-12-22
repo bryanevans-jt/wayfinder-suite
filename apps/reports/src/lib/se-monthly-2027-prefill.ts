@@ -11,7 +11,7 @@ import { formatIjpListHours } from "@wayfinder/supabase/ijp-billing-settings";
 import {
   employerEngagementFormKey,
   formatDisplayDate,
-} from "@wayfinder/gvra-se-pdf";
+} from "@wayfinder/gvra-se-pdf/fields";
 import {
   computeSeTimesheetTotals,
   gvraSeDatesOfServiceFromMonthKey,

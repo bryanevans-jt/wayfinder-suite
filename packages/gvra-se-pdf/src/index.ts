@@ -9,9 +9,10 @@ export {
 export {
   fillGvraSeTimesheetPdf,
   planTimesheetPagination,
-  type GvraSeTimesheetEntry,
   type GvraSeTimesheetFillInput,
 } from "./timesheet-fill";
+
+export type { GvraSeTimesheetEntry } from "./timesheet-fields";
 
 export {
   fillGvraSeMonthly2027Pdf,

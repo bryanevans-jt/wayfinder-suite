@@ -1,7 +1,7 @@
 import {
   formatHoursFromMinutes,
   type GvraSeTimesheetEntry,
-} from "@wayfinder/gvra-se-pdf";
+} from "@wayfinder/gvra-se-pdf/fields";
 import { displayServiceTimes } from "@wayfinder/supabase/es-time-tracking";
 import { parseGvraSeActivityCategories } from "@wayfinder/supabase/gvra-se-activity";
 
