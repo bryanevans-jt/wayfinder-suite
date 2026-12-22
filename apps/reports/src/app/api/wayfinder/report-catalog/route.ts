@@ -7,7 +7,9 @@ import { NextResponse } from "next/server";
 type ReportingState = "GA" | "TN";
 
 const GA_REPORTS = [
+  { slug: "seMonthly2027", name: "GVRA SE Monthly Report 2027", requiresClient: true, requiresSignature: true },
   { slug: "seMonthly", name: "SE Monthly Reports", requiresClient: true, requiresSignature: true },
+  { slug: "seTimeSheet", name: "SE Time Sheet", requiresClient: true, requiresSignature: false },
   { slug: "vpr", name: "Vocational Progress Reports", requiresClient: false, requiresSignature: false },
   { slug: "jtsgvmr", name: "JTSG Vocational Monthly Reports", requiresClient: true, requiresSignature: true },
   { slug: "jtsgtsvs", name: "JTSG Time Sheet for Vocational Services", requiresClient: false, requiresSignature: false },

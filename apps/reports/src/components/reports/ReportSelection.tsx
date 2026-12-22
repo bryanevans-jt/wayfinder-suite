@@ -6,7 +6,7 @@ import type { TagSchemaField } from '@/lib/tag-schema';
 import { parseTagSchema } from '@/lib/tag-schema';
 
 type ReportingState = 'GA' | 'TN';
-type GaReportType = 'seMonthly' | 'vpr' | 'jtsgvmr' | 'evf' | 'jtsgtsvs';
+type GaReportType = 'seMonthly2027' | 'seMonthly' | 'seTimeSheet' | 'vpr' | 'jtsgvmr' | 'evf' | 'jtsgtsvs';
 
 type GaReport = {
   slug: GaReportType;

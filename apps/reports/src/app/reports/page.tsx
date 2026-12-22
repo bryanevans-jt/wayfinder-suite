@@ -15,6 +15,12 @@ import dynamic from 'next/dynamic';
 const SEMonthlyForm = dynamic(() =>
   import('@/components/reports/SEMonthlyForm').then((module) => module.SEMonthlyForm)
 );
+const SEMonthly2027Form = dynamic(() =>
+  import('@/components/reports/SEMonthly2027Form').then((module) => module.SEMonthly2027Form)
+);
+const SETimeSheetForm = dynamic(() =>
+  import('@/components/reports/SETimeSheetForm').then((module) => module.SETimeSheetForm)
+);
 const VPRForm = dynamic(() =>
   import('@/components/reports/VPRForm').then((module) => module.VPRForm)
 );
@@ -45,6 +51,8 @@ type Screen =
   | 'REPORT_SELECTION'
   | 'CLIENT_PICKER'
   | 'REPORT_FORM'
+  | 'SE_MONTHLY_2027_FORM'
+  | 'SE_TIMESHEET_FORM'
   | 'VPR_FORM'
   | 'JTSG_VMR_FORM'
   | 'JTSG_TSVS_FORM'
@@ -57,7 +65,14 @@ type Screen =
   | 'SUBMISSION_STATUS';
 
 type ReportingState = 'GA' | 'TN';
-type ReportType = 'seMonthly' | 'vpr' | 'jtsgvmr' | 'evf' | 'jtsgtsvs';
+type ReportType =
+  | 'seMonthly2027'
+  | 'seMonthly'
+  | 'seTimeSheet'
+  | 'vpr'
+  | 'jtsgvmr'
+  | 'evf'
+  | 'jtsgtsvs';
 
 function ReportsWorkspace() {
   const router = useRouter();
@@ -99,7 +114,13 @@ function ReportsWorkspace() {
       setAdHocClient(false);
     }
 
-    if (report && (report === 'seMonthly' || report === 'jtsgvmr')) {
+    if (
+      report &&
+      (report === 'seMonthly' ||
+        report === 'seMonthly2027' ||
+        report === 'seTimeSheet' ||
+        report === 'jtsgvmr')
+    ) {
       setSelectedState('GA');
       setReportType(report);
       if (client) {
@@ -140,6 +161,18 @@ function ReportsWorkspace() {
         employmentGoal: selection.employmentGoal ?? '',
       });
       setScreen('REPORT_FORM');
+    } else if (reportType === 'seMonthly2027') {
+      setReportData({
+        jobSeekerName: selection.clientName,
+        seSpecialistName: specialistName,
+        seProviderName: 'Joshua Tree Service Group',
+        counselorName: selection.counselorName ?? '',
+        employmentGoal: selection.employmentGoal ?? '',
+      });
+      setScreen('SE_MONTHLY_2027_FORM');
+    } else if (reportType === 'seTimeSheet') {
+      setReportData({});
+      setScreen('SE_TIMESHEET_FORM');
     } else if (reportType === 'jtsgvmr') {
       setReportData({
         ClientName: selection.clientName,
@@ -193,7 +226,12 @@ function ReportsWorkspace() {
 
   function afterReportType(type: ReportType) {
     setReportType(type);
-    if (type === 'seMonthly' || type === 'jtsgvmr') {
+    if (
+      type === 'seMonthly' ||
+      type === 'seMonthly2027' ||
+      type === 'seTimeSheet' ||
+      type === 'jtsgvmr'
+    ) {
       setScreen('CLIENT_PICKER');
     } else if (type === 'vpr') {
       setScreen('VPR_FORM');
@@ -358,6 +396,49 @@ function ReportsWorkspace() {
         />
       )}
 
+      {screen === 'SE_MONTHLY_2027_FORM' && (
+        <SEMonthly2027Form
+          clientName={clientName}
+          esName={esName}
+          wayfinderClientId={wayfinderClientId}
+          adHoc={adHocClient}
+          initialData={reportData}
+          onReview={(data) => {
+            setReportData(data);
+            setTypedEsName(data.seSpecialistName as string);
+            setScreen('REVIEW_AND_SIGN');
+          }}
+          onBack={() => setScreen('CLIENT_PICKER')}
+        />
+      )}
+
+      {screen === 'SE_TIMESHEET_FORM' && (
+        <>
+          {submitError ? (
+            <div className="mx-4 mb-4 p-4 bg-red-100 border border-red-400 text-red-800 rounded-lg">
+              <p className="font-semibold">Submission failed</p>
+              <p className="text-sm mt-1">{submitError}</p>
+            </div>
+          ) : null}
+          <SETimeSheetForm
+            user={user}
+            esName={esName}
+            initialClientName={clientName}
+            wayfinderClientId={wayfinderClientId}
+            onSuccess={(msg) => {
+              setSubmitError(null);
+              setMessage(msg);
+              setScreen('SUBMISSION_STATUS');
+            }}
+            onError={(msg) => setSubmitError(withReportSupportHint(msg))}
+            onBack={() => {
+              setSubmitError(null);
+              setScreen('CLIENT_PICKER');
+            }}
+          />
+        </>
+      )}
+
       {screen === 'VPR_FORM' && (
         <VPRForm
           user={user}
@@ -413,7 +494,8 @@ function ReportsWorkspace() {
         />
       )}
 
-      {screen === 'REVIEW_AND_SIGN' && reportType === 'seMonthly' && (
+      {screen === 'REVIEW_AND_SIGN' &&
+        (reportType === 'seMonthly' || reportType === 'seMonthly2027') && (
         <>
           {submitError ? (
             <div className="mx-4 mb-4 p-4 bg-red-100 border border-red-400 text-red-800 rounded-lg">
@@ -432,7 +514,11 @@ function ReportsWorkspace() {
               setSubmitError(null);
               setLoading(true);
               try {
-                const res = await fetch('/api/reports/se-monthly', {
+                const endpoint =
+                  reportType === 'seMonthly2027'
+                    ? '/api/reports/se-monthly-2027'
+                    : '/api/reports/se-monthly';
+                const res = await fetch(endpoint, {
                   method: 'POST',
                   headers: { 'Content-Type': 'application/json' },
                   body: JSON.stringify({
@@ -454,7 +540,7 @@ function ReportsWorkspace() {
             }}
             onBack={() => {
               setSubmitError(null);
-              setScreen('REPORT_FORM');
+              setScreen(reportType === 'seMonthly2027' ? 'SE_MONTHLY_2027_FORM' : 'REPORT_FORM');
             }}
           />
         </>
