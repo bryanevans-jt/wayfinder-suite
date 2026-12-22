@@ -9,6 +9,17 @@ import {
   GVRA_SE_MONTHLY_TEMPLATE_MISSING,
   resolveGvraSeMonthlyTemplatePath,
 } from "./template-paths";
+import {
+  MONTHLY_BARRIER_CHECKBOXES,
+  MONTHLY_EMPLOYER_ENGAGEMENT_ROW_COUNT,
+  MONTHLY_LEARNING_STYLE_CHECKBOXES,
+  MONTHLY_MODEL_CHECKBOXES,
+  type EmployerEngagementColumn,
+  employerEngagementPdfFieldName,
+  formatMonthlyReportDate,
+  responsiblePersonFormKey,
+  responsiblePersonPdfFieldName,
+} from "./monthly-fields";
 import { formatSignatureDate } from "./timesheet-fields";
 
 /**
@@ -46,11 +57,7 @@ export const MONTHLY_TEXT_FIELD_MAP: Record<string, string> = {
   expirationId: "Expiration date of ID, Driver's License, Visa",
 };
 
-const MODEL_CHECKBOXES: Record<string, string> = {
-  traditional: "Traditional",
-  ips: "IPS",
-  customized: "Customized",
-};
+const DATE_TEXT_KEYS = new Set(["dateRangeCovers", "dateReportSubmitted"]);
 
 export type GvraSeMonthlyFillInput = {
   /** Raw report field bag from the Reports app form. */
@@ -76,9 +83,78 @@ function applyModelCheckboxes(
 ): void {
   const text = asString(modelRaw).toLowerCase();
   if (!text) return;
-  if (text.includes("traditional")) checkIfPresent(form, MODEL_CHECKBOXES.traditional!, true);
-  if (/\bips\b/.test(text)) checkIfPresent(form, MODEL_CHECKBOXES.ips!, true);
-  if (text.includes("custom")) checkIfPresent(form, MODEL_CHECKBOXES.customized!, true);
+  if (text.includes("traditional")) {
+    checkIfPresent(form, MONTHLY_MODEL_CHECKBOXES.traditional!, true);
+  }
+  if (/\bips\b/.test(text)) checkIfPresent(form, MONTHLY_MODEL_CHECKBOXES.ips!, true);
+  if (text.includes("custom")) {
+    checkIfPresent(form, MONTHLY_MODEL_CHECKBOXES.customized!, true);
+  }
+}
+
+function applyCheckboxMap(
+  form: ReturnType<PDFDocument["getForm"]>,
+  map: Record<string, string>,
+  data: Record<string, unknown>
+): void {
+  for (const [key, pdfName] of Object.entries(map)) {
+    const raw = data[key];
+    const on =
+      raw === true ||
+      raw === "true" ||
+      raw === "on" ||
+      (typeof raw === "string" && raw.toLowerCase() === "yes");
+    checkIfPresent(form, pdfName, on);
+  }
+}
+
+function applyEmployerEngagementRows(
+  form: ReturnType<PDFDocument["getForm"]>,
+  data: Record<string, unknown>
+): void {
+  const columns: EmployerEngagementColumn[] = [
+    "date",
+    "business",
+    "contactType",
+    "contactPerson",
+    "infoLearned",
+    "participantInvolvement",
+    "nextSteps",
+  ];
+  for (let row = 1; row <= MONTHLY_EMPLOYER_ENGAGEMENT_ROW_COUNT; row++) {
+    for (const col of columns) {
+      const pdfName = employerEngagementPdfFieldName(row, col);
+      if (!pdfName) continue;
+      const suffix = col.charAt(0).toUpperCase() + col.slice(1);
+      const key = `eeRow${row}${suffix}`;
+      let value = asString(data[key]);
+      if (col === "date" && value) {
+        value = formatMonthlyReportDate(value) || value;
+      }
+      if (value) setTextIfPresent(form, pdfName, value);
+    }
+  }
+}
+
+function applyResponsiblePersons(
+  form: ReturnType<PDFDocument["getForm"]>,
+  data: Record<string, unknown>
+): void {
+  for (let i = 1; i <= 10; i++) {
+    const pdfName = responsiblePersonPdfFieldName(i);
+    if (!pdfName) continue;
+    const value = asString(data[responsiblePersonFormKey(i)]);
+    if (value) setTextIfPresent(form, pdfName, value);
+  }
+}
+
+function formatTextFieldValue(key: string, value: string): string {
+  if (!value) return "";
+  if (key === "dateReportSubmitted") {
+    return formatMonthlyReportDate(value) || value;
+  }
+  if (key === "dateRangeCovers") return value;
+  return value;
 }
 
 /**
@@ -102,6 +178,10 @@ export async function fillGvraSeMonthly2027Pdf(
 
   const data = input.reportData;
   applyModelCheckboxes(form, data.model);
+  applyCheckboxMap(form, MONTHLY_LEARNING_STYLE_CHECKBOXES, data);
+  applyCheckboxMap(form, MONTHLY_BARRIER_CHECKBOXES, data);
+  applyEmployerEngagementRows(form, data);
+  applyResponsiblePersons(form, data);
 
   const medicalCombined = [
     asString(data.medicalConsiderations),
@@ -117,7 +197,10 @@ export async function fillGvraSeMonthly2027Pdf(
     ) {
       continue;
     }
-    const value = asString(data[key]);
+    let value = asString(data[key]);
+    if (DATE_TEXT_KEYS.has(key)) {
+      value = formatTextFieldValue(key, value);
+    }
     if (!value) continue;
     setTextIfPresent(form, fieldName, value);
   }
@@ -131,12 +214,10 @@ export async function fillGvraSeMonthly2027Pdf(
 
   setTextIfPresent(form, "SE Employment Specialist Name", input.specialistName);
   setTextIfPresent(form, "ES Typed Name", input.specialistName);
-  setTextIfPresent(
-    form,
-    "Date",
+  const signedOrSubmitted =
     formatSignatureDate(input.signatureSignedAt) ||
-      asString(data.dateReportSubmitted)
-  );
+    formatMonthlyReportDate(asString(data.dateReportSubmitted));
+  if (signedOrSubmitted) setTextIfPresent(form, "Date", signedOrSubmitted);
 
   if (input.signatureDataUrl) {
     for (const page of doc.getPages()) {

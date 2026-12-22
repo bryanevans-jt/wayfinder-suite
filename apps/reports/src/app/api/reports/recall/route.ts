@@ -22,6 +22,7 @@ export async function GET(request: Request) {
     const adHoc = searchParams.get("adHoc") === "true";
     const wayfinderClientId = searchParams.get("wayfinderClientId")?.trim();
     const clientId = searchParams.get("clientId")?.trim();
+    const reportTypeSlug = searchParams.get("reportTypeSlug")?.trim();
 
     if (adHoc) {
       return NextResponse.json({});
@@ -59,28 +60,47 @@ export async function GET(request: Request) {
       row = data as Record<string, unknown> | null;
     }
 
-    if (!row) {
-      return NextResponse.json({});
+    const recall: Record<string, unknown> = {};
+    if (row) {
+      for (const [key, value] of Object.entries(row)) {
+        if (
+          key === "id" ||
+          key === "client_id" ||
+          key === "wayfinder_client_id" ||
+          key === "last_submitted" ||
+          key === "last_submitted_month" ||
+          key === "created_at" ||
+          key === "updated_at"
+        ) {
+          continue;
+        }
+        const camel = toCamel(key);
+        if (RECALL_SKIP.has(camel.toLowerCase())) {
+          continue;
+        }
+        recall[camel] = value;
+      }
     }
 
-    const recall: Record<string, unknown> = {};
-    for (const [key, value] of Object.entries(row)) {
-      if (
-        key === "id" ||
-        key === "client_id" ||
-        key === "wayfinder_client_id" ||
-        key === "last_submitted" ||
-        key === "last_submitted_month" ||
-        key === "created_at" ||
-        key === "updated_at"
-      ) {
-        continue;
+    if (reportTypeSlug === "seMonthly2027" && wayfinderClientId) {
+      const { data: submission, error: snapErr } = await admin
+        .from("formal_report_submissions")
+        .select("field_snapshot")
+        .eq("wayfinder_client_id", wayfinderClientId)
+        .eq("report_type_slug", "seMonthly2027")
+        .order("created_at", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      if (snapErr) return reportApiLoggedError(route, snapErr, actor);
+      const snap = submission?.field_snapshot as Record<string, unknown> | undefined;
+      if (snap && typeof snap === "object") {
+        for (const [key, value] of Object.entries(snap)) {
+          if (key === "pdfByteLength") continue;
+          const camelKey = key;
+          if (RECALL_SKIP.has(camelKey.toLowerCase())) continue;
+          recall[camelKey] = value;
+        }
       }
-      const camel = toCamel(key);
-      if (RECALL_SKIP.has(camel.toLowerCase())) {
-        continue;
-      }
-      recall[camel] = value;
     }
 
     return NextResponse.json(recall);

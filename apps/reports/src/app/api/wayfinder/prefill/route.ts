@@ -4,6 +4,8 @@ import { buildJobDevelopmentContactRows, buildJobDevelopmentFromContactLogs } fr
 import { resolveReportingEsName } from "@/lib/es-display-name";
 import { formatClientAddress } from "@/lib/tn-prefill";
 import { assertReportingUser, getCaseloadClientById } from "@/lib/wayfinder-caseload";
+import { buildSeMonthly2027WayfinderPrefill } from "@/lib/se-monthly-2027-prefill";
+import { isGvraSe2027ServiceMonth } from "@/lib/gvra-se-effective";
 import { reportApiCatchError } from "@/lib/api-error";
 import { NextResponse } from "next/server";
 
@@ -20,6 +22,7 @@ export async function GET(request: Request) {
     const { searchParams } = new URL(request.url);
     const clientId = searchParams.get("clientId")?.trim();
     const month = searchParams.get("month")?.trim() ?? new Date().toISOString().slice(0, 7);
+    const report = searchParams.get("report")?.trim();
 
     if (!clientId) {
       return NextResponse.json({ error: "clientId required" }, { status: 400 });
@@ -51,7 +54,7 @@ export async function GET(request: Request) {
 
     const esName = resolveReportingEsName(profile, user.user_metadata);
 
-    return NextResponse.json({
+    const base = {
       clientId: client.id,
       clientName: client.name,
       clientAddress: clientRow ? formatClientAddress(clientRow) : "",
@@ -61,7 +64,17 @@ export async function GET(request: Request) {
       officeState: client.officeState,
       jobDevelopment,
       jobDevelopmentContacts,
-    });
+    };
+
+    if (report === "seMonthly2027" && isGvraSe2027ServiceMonth(month)) {
+      const se2027 = await buildSeMonthly2027WayfinderPrefill(admin, {
+        clientId,
+        monthKey: month,
+      });
+      return NextResponse.json({ ...base, ...se2027 });
+    }
+
+    return NextResponse.json(base);
   } catch (e) {
     return reportApiCatchError("api/wayfinder/prefill", e);
   }

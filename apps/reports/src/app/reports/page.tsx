@@ -7,6 +7,10 @@ import { StateSelector } from '@/components/reports/StateSelector';
 import { ReportSelection } from '@/components/reports/ReportSelection';
 import { ClientPicker, type ClientSelection } from '@/components/reports/ClientPicker';
 import { withReportSupportHint } from '@/lib/report-errors';
+import {
+  SE_MONTHLY_2027_LABELS,
+  SE_MONTHLY_2027_ORDERED_KEYS,
+} from '@/lib/se-monthly-2027-review-keys';
 import type { TnReportSelection } from '@/components/reports/ReportSelection';
 import { tagSchemaLabels, tagSchemaOrderedKeys } from '@/lib/tag-schema';
 import { useReportsAuth } from './reports-auth-context';
@@ -505,6 +509,10 @@ function ReportsWorkspace() {
           ) : null}
           <ReviewAndSign
             variant="seMonthly"
+            orderedKeys={
+              reportType === 'seMonthly2027' ? SE_MONTHLY_2027_ORDERED_KEYS : undefined
+            }
+            fieldLabels={reportType === 'seMonthly2027' ? SE_MONTHLY_2027_LABELS : undefined}
             reportData={reportData}
             typedEsName={typedEsName}
             signatureData={signatureData}
@@ -530,6 +538,18 @@ function ReportsWorkspace() {
                 });
                 const data = await res.json().catch(() => ({ error: `Server error (${res.status})` }));
                 if (!res.ok) throw new Error(data.error || 'Submission failed');
+                if (reportType === 'seMonthly2027' && typeof data.pdfBase64 === 'string') {
+                  const bin = atob(data.pdfBase64);
+                  const bytes = new Uint8Array(bin.length);
+                  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+                  const blob = new Blob([bytes], { type: 'application/pdf' });
+                  const url = URL.createObjectURL(blob);
+                  const link = document.createElement('a');
+                  link.href = url;
+                  link.download = 'GVRA-SE-Monthly-Report-2027.pdf';
+                  link.click();
+                  URL.revokeObjectURL(url);
+                }
                 setMessage('Report submitted! You will receive an email with the final PDF shortly.');
                 setScreen('SUBMISSION_STATUS');
               } catch (e) {
