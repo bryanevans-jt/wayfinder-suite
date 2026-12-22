@@ -39,6 +39,7 @@ begin
           'jtsgvmr',
           'evf',
           'jtsgtsvs',
+          'intakeForms',
           'seMonthly2027',
           'seTimeSheet'
         )
