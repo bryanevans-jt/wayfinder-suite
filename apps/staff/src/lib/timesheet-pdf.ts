@@ -486,6 +486,7 @@ export type BuildRoutedClientTimesheetPdfInput = ClientTimesheetPdfInput & {
     specialistDataUrl?: string | null;
     specialistSignedAt?: string | null;
   };
+  vrAuthorization?: string | null;
 };
 
 /**
@@ -516,6 +517,7 @@ export async function buildRoutedClientTimesheetPdf(
       entries: input.entries,
       contactByLogId: input.contactByLogId,
       signatures: input.signatures,
+      vrAuthorization: input.vrAuthorization ?? null,
     });
   }
 

@@ -9,6 +9,58 @@ import {
 import type { EsTimeEntryRow } from "@/lib/es-time-data";
 import { displayServiceTimes } from "@wayfinder/supabase/es-time-tracking";
 import { parseGvraSeActivityCategories } from "@wayfinder/supabase/gvra-se-activity";
+import { shouldUseGvraSeTimesheetPdfLayout } from "@wayfinder/supabase/gvra-se-timesheet-signatures";
+
+const MISSING_TIME_PLACEHOLDER = "—";
+
+/** GVRA SE Dates of Service field: MM/DD/YYYY - MM/DD/YYYY for the full calendar month. */
+export function gvraSeDatesOfServiceFromMonthKey(monthKey: string): string {
+  const month = String(monthKey ?? "").trim().slice(0, 7);
+  const match = /^(\d{4})-(\d{2})$/.exec(month);
+  if (!match) return "";
+  const y = Number(match[1]);
+  const m = Number(match[2]);
+  const lastDay = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  const mm = String(m).padStart(2, "0");
+  const ddLast = String(lastDay).padStart(2, "0");
+  return `${mm}/01/${y} - ${mm}/${ddLast}/${y}`;
+}
+
+function isGvraSeDatesOfServiceLabel(label: string): boolean {
+  return /^\d{2}\/\d{2}\/\d{4}\s*-\s*\d{2}\/\d{2}\/\d{4}$/.test(label.trim());
+}
+
+/**
+ * GVRA SE single-client PDF exports include every team member's entries for that client in the month.
+ */
+export function useClientScopedMonthEntriesForGvraSePdf(opts: {
+  clientId: string | null | undefined;
+  serviceName: string | null | undefined;
+  monthKey: string;
+}): boolean {
+  if (!opts.clientId?.trim()) return false;
+  return shouldUseGvraSeTimesheetPdfLayout({
+    serviceName: opts.serviceName,
+    monthKey: opts.monthKey,
+  });
+}
+
+export function gvraSeDisplayServiceTimes(entry: {
+  service_start_at?: string | null;
+  service_end_at?: string | null;
+  created_at?: string | null;
+  duration_minutes: number;
+}): { start: string | null; end: string | null } {
+  const times = displayServiceTimes(entry);
+  return {
+    start:
+      times.start === MISSING_TIME_PLACEHOLDER || !times.start.trim()
+        ? null
+        : times.start,
+    end:
+      times.end === MISSING_TIME_PLACEHOLDER || !times.end.trim() ? null : times.end,
+  };
+}
 
 export {
   GVRA_SE_TIMESHEET_TEMPLATE_MISSING,
@@ -43,7 +95,7 @@ export function esTimeEntriesToGvraSeTimesheetEntries(
   });
 
   return sorted.map((entry) => {
-    const times = displayServiceTimes(entry);
+    const times = gvraSeDisplayServiceTimes(entry);
     const logId =
       entry.linked_source_type === "contact_log" && entry.linked_source_id?.trim()
         ? entry.linked_source_id.trim()
@@ -79,24 +131,22 @@ export async function fillGvraSeTimesheetPdfBytes(
     | undefined;
 
   const month = String(reportData.month ?? "").slice(0, 7);
+  const periodLabel =
+    typeof reportData.periodLabel === "string" ? reportData.periodLabel.trim() : "";
   const datesOfService =
-    typeof reportData.periodLabel === "string" && reportData.periodLabel.trim()
-      ? reportData.periodLabel.trim()
-      : month.length === 7
-        ? (() => {
-            const [y, m] = month.split("-").map(Number);
-            const last = new Date(Date.UTC(y!, m!, 0)).getUTCDate();
-            const mm = String(m).padStart(2, "0");
-            const dd = String(last).padStart(2, "0");
-            return `${mm}/01/${y} - ${mm}/${dd}/${y}`;
-          })()
-        : "";
+    periodLabel && isGvraSeDatesOfServiceLabel(periodLabel)
+      ? periodLabel
+      : gvraSeDatesOfServiceFromMonthKey(month);
 
   const input: GvraSeTimesheetFillInput = {
     participantName: String(reportData.clientName ?? "").trim() || "Participant",
     specialistName:
       typeof reportData.esName === "string" ? reportData.esName.trim() : "",
     providerName: "Joshua Tree Service Group",
+    vrAuthorization:
+      typeof reportData.vrAuthorization === "string"
+        ? reportData.vrAuthorization.trim()
+        : "",
     datesOfService,
     entries: esTimeEntriesToGvraSeTimesheetEntries(entries, contactByLogId),
     signatures: (reportData.signatures as GvraSeTimesheetFillInput["signatures"]) ?? undefined,

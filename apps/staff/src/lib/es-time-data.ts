@@ -351,6 +351,51 @@ export async function loadEsTimeEntriesForMonth(
   return loadEsTimeEntriesForDateRange(admin, esUserId, start, end);
 }
 
+/** All team members' time entries for one client in a calendar month (excludes rejected). */
+export async function loadEsTimeEntriesForClientMonth(
+  admin: AdminClient,
+  clientId: string,
+  monthKey: string
+): Promise<EsTimeEntryRow[]> {
+  const { start, end } = calendarMonthBoundsFromKey(monthKey);
+  const data = await fetchAllPostgrestRows<RawTimeEntryRow>(
+    admin,
+    "es_time_entries",
+    TIME_ENTRY_SELECT,
+    {
+      order: [
+        { column: "service_date", ascending: true },
+        { column: "created_at", ascending: true },
+        { column: "id", ascending: true },
+      ],
+      applyFilters: (query) =>
+        query
+          .eq("client_id", clientId)
+          .gte("service_date", start)
+          .lte("service_date", end)
+          .neq("status", "rejected"),
+    }
+  );
+
+  return mapEsTimeEntryRows(admin, data as unknown as RawTimeEntryRow[]);
+}
+
+/** Currently assigned team member display name for a client (blank when none). */
+export async function loadClientAssignedSpecialistName(
+  admin: AdminClient,
+  clientId: string
+): Promise<string> {
+  const { data: links } = await admin
+    .from("es_client_assignments")
+    .select("es_user_id")
+    .eq("client_id", clientId)
+    .limit(1);
+  const assigneeId = (links?.[0]?.es_user_id as string | undefined)?.trim();
+  if (!assigneeId) return "";
+  const names = await loadStaffNameById(admin, [assigneeId], "Team member");
+  return (names.get(assigneeId) ?? "").trim();
+}
+
 /** Current calendar month key in America/New_York (YYYY-MM). */
 export function currentMonthKey(now: Date = new Date()): string {
   const today = localDateStringInTz(now, STAFF_CLOCK_TIMEZONE);

@@ -8,10 +8,18 @@ import { loadGvraSeContactLogExtrasByIds } from "@/lib/gvra-se-timesheet-contact
 import {
   calendarMonthBoundsFromKey,
   currentMonthKey,
+  loadClientAssignedSpecialistName,
+  loadEsTimeEntriesForClientMonth,
   loadEsTimeEntriesForMonth,
   loadEsTimeEntriesForWeek,
   monthLabelFromKey,
 } from "@/lib/es-time-data";
+import { useClientScopedMonthEntriesForGvraSePdf } from "@/lib/gvra-se-timesheet-pdf";
+import {
+  loadClientAuthorizations,
+  resolveAuthorizationNumberForReport,
+} from "@wayfinder/supabase/client-authorizations";
+import { loadClientDisplayNameById } from "@/lib/client-display-names";
 import { createServiceRoleClient } from "@wayfinder/supabase/admin-server";
 import { weekEndSaturday, weekStartSunday } from "@wayfinder/supabase/es-time-tracking";
 import { respondWithLoggedError } from "@wayfinder/supabase/error-log";
@@ -28,12 +36,32 @@ import { NextResponse } from "next/server";
 import { supervisorCanAccessEs } from "@/lib/supervisor-client-scope";
 import type { EsTimeEntryRow } from "@/lib/es-time-data";
 
+async function loadGvraSeVrAuthorizationForMonth(
+  admin: ReturnType<typeof createServiceRoleClient>,
+  clientId: string,
+  monthKey: string
+): Promise<string> {
+  const [{ data: clientRow }, historyRows] = await Promise.all([
+    admin
+      .from("clients")
+      .select("authorization_number")
+      .eq("id", clientId)
+      .maybeSingle(),
+    loadClientAuthorizations(admin, clientId).catch(() => []),
+  ]);
+  return resolveAuthorizationNumberForReport({
+    historyRows,
+    serviceMonth: monthKey,
+    clientAuthorizationNumber: (clientRow?.authorization_number as string | null) ?? null,
+  });
+}
+
 async function seTimesheetExtrasForGroup(
   admin: ReturnType<typeof createServiceRoleClient>,
   group: { clientId: string; entries: EsTimeEntryRow[]; serviceName?: string | null },
   monthKey: string,
-  /** Currently assigned specialist profile name; blank when none. */
-  assignedSpecialistName: string
+  /** Fallback specialist name for non-GVRA layouts. */
+  fallbackEsName: string
 ) {
   const serviceName =
     group.serviceName ?? resolveTimesheetGroupServiceName(group.entries);
@@ -42,19 +70,20 @@ async function seTimesheetExtrasForGroup(
       useGvraLayout: false as const,
       contactByLogId: undefined,
       signatures: undefined,
-      esNameForPdf: assignedSpecialistName,
+      esNameForPdf: fallbackEsName,
+      vrAuthorization: undefined as string | undefined,
     };
   }
 
   const logIds = group.entries
     .filter((e) => e.linked_source_type === "contact_log" && e.linked_source_id)
     .map((e) => e.linked_source_id!) as string[];
-  const contactByLogId = await loadGvraSeContactLogExtrasByIds(admin, logIds);
-
-  // Specialist: currently assigned profile name only — blank if none (field stays editable).
-  const sig = await loadSeTimesheetSignature(admin, group.clientId, `${monthKey}-01`).catch(
-    () => null
-  );
+  const [contactByLogId, sig, assignedSpecialistName, vrAuthorization] = await Promise.all([
+    loadGvraSeContactLogExtrasByIds(admin, logIds),
+    loadSeTimesheetSignature(admin, group.clientId, `${monthKey}-01`).catch(() => null),
+    loadClientAssignedSpecialistName(admin, group.clientId),
+    loadGvraSeVrAuthorizationForMonth(admin, group.clientId, monthKey),
+  ]);
 
   return {
     useGvraLayout: true as const,
@@ -67,7 +96,75 @@ async function seTimesheetExtrasForGroup(
           guardianSignedAt: sig.guardian_signed_at,
         }
       : undefined,
-    esNameForPdf: assignedSpecialistName.trim(),
+    esNameForPdf: assignedSpecialistName,
+    vrAuthorization,
+  };
+}
+
+async function clientCurrentServiceDisplayName(
+  admin: ReturnType<typeof createServiceRoleClient>,
+  clientId: string
+): Promise<string | null> {
+  const { data } = await admin
+    .from("clients")
+    .select("services(name)")
+    .eq("id", clientId)
+    .maybeSingle();
+  const services = data?.services as { name?: string } | { name?: string }[] | null | undefined;
+  const row = Array.isArray(services) ? services[0] : services;
+  const name = (row?.name ?? "").trim();
+  return name || null;
+}
+
+async function resolveClientTimesheetGroupForPdf(
+  admin: ReturnType<typeof createServiceRoleClient>,
+  opts: {
+    requestedClientId: string;
+    monthKey: string;
+    useMonthExport: boolean;
+    esScopedGroups: ReturnType<typeof groupApprovedClientEntries>;
+  }
+): Promise<{ clientId: string; clientName: string; entries: EsTimeEntryRow[]; serviceName: string | null } | null> {
+  const fromEs = opts.esScopedGroups.find((g) => g.clientId === opts.requestedClientId);
+  let serviceNameHint =
+    fromEs?.serviceName ?? resolveTimesheetGroupServiceName(fromEs?.entries ?? []);
+  if (!serviceNameHint?.trim() && opts.useMonthExport) {
+    serviceNameHint = (await clientCurrentServiceDisplayName(admin, opts.requestedClientId)) ?? "";
+  }
+  const clientScoped =
+    opts.useMonthExport &&
+    useClientScopedMonthEntriesForGvraSePdf({
+      clientId: opts.requestedClientId,
+      serviceName: serviceNameHint,
+      monthKey: opts.monthKey,
+    });
+
+  if (clientScoped) {
+    const entries = await loadEsTimeEntriesForClientMonth(
+      admin,
+      opts.requestedClientId,
+      opts.monthKey
+    );
+    if (entries.length === 0) return null;
+    const nameById = await loadClientDisplayNameById(admin, [opts.requestedClientId]);
+    return {
+      clientId: opts.requestedClientId,
+      clientName:
+        entries.find((e) => e.client_name)?.client_name ??
+        nameById.get(opts.requestedClientId) ??
+        "Client",
+      entries,
+      serviceName:
+        resolveTimesheetGroupServiceName(entries) || serviceNameHint || null,
+    };
+  }
+
+  if (!fromEs) return null;
+  return {
+    clientId: fromEs.clientId,
+    clientName: fromEs.clientName,
+    entries: fromEs.entries,
+    serviceName: fromEs.serviceName ?? resolveTimesheetGroupServiceName(fromEs.entries),
   };
 }
 
@@ -121,6 +218,7 @@ export async function GET(request: Request) {
   const weekStart = weekStartSunday(weekParam ?? new Date());
   const weekEnd = weekEndSaturday(weekStart);
   const monthBounds = calendarMonthBoundsFromKey(monthKey);
+  const useMonthExport = useMonth || !weekParam;
   const requestedEs = url.searchParams.get("es");
   const requestedClient = url.searchParams.get("client");
   let esUserId = session.effectiveUserId;
@@ -185,7 +283,12 @@ export async function GET(request: Request) {
 
     try {
       if (requestedClient) {
-        const group = clientGroups.find((g) => g.clientId === requestedClient);
+        const group = await resolveClientTimesheetGroupForPdf(admin, {
+          requestedClientId: requestedClient,
+          monthKey,
+          useMonthExport,
+          esScopedGroups: clientGroups,
+        });
         if (!group) {
           return NextResponse.json({ error: "No entries for this client" }, { status: 404 });
         }
@@ -194,7 +297,7 @@ export async function GET(request: Request) {
           admin,
           group,
           shared.monthKey,
-          esNameFromProfile
+          esName
         );
         const pdfBytes = await buildRoutedClientTimesheetPdf({
           ...shared,
@@ -204,6 +307,7 @@ export async function GET(request: Request) {
           serviceName: group.serviceName ?? resolveTimesheetGroupServiceName(group.entries),
           contactByLogId: extras.contactByLogId,
           signatures: extras.signatures,
+          vrAuthorization: extras.vrAuthorization,
         });
 
         const safeClient = group.clientName.replace(/[<>:"/\\|?*]/g, "").trim() || "client";
@@ -221,7 +325,7 @@ export async function GET(request: Request) {
           admin,
           group,
           shared.monthKey,
-          esNameFromProfile
+          esName
         );
         const pdfBytes = await buildRoutedClientTimesheetPdf({
           ...shared,
@@ -231,6 +335,7 @@ export async function GET(request: Request) {
           serviceName: group.serviceName ?? resolveTimesheetGroupServiceName(group.entries),
           contactByLogId: extras.contactByLogId,
           signatures: extras.signatures,
+          vrAuthorization: extras.vrAuthorization,
         });
         const safeClient = group.clientName.replace(/[<>:"/\\|?*]/g, "").trim() || "client";
         return new NextResponse(Buffer.from(pdfBytes), {
@@ -249,7 +354,7 @@ export async function GET(request: Request) {
           admin,
           group,
           shared.monthKey,
-          esNameFromProfile
+          esName
         );
         const pdfBytes = await buildRoutedClientTimesheetPdf({
           ...shared,
@@ -259,6 +364,7 @@ export async function GET(request: Request) {
           serviceName: group.serviceName ?? resolveTimesheetGroupServiceName(group.entries),
           contactByLogId: extras.contactByLogId,
           signatures: extras.signatures,
+          vrAuthorization: extras.vrAuthorization,
         });
         const safeClient = group.clientName.replace(/[<>:"/\\|?*]/g, "").trim() || "client";
         zip.file(`timesheet-${safeClient}-${periodFileStem}.pdf`, pdfBytes);
