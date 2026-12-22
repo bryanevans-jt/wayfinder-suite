@@ -98,6 +98,8 @@ comment on table public.se_timesheet_email_signing_allowances is
 
 -- ============================================
 -- REPORT JOBS: expand report_type check
+-- formal_report_submissions.report_type_slug has no CHECK constraint
+-- (free-text slug); only report_jobs.report_type needs expansion.
 -- ============================================
 
 do $$

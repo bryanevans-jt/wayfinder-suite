@@ -105,8 +105,10 @@ import { ClientActivityReportPanel } from "@/components/client-activity-report-p
 import { SubmittedFormalReportsPanel } from "@/components/submitted-formal-reports-panel";
 import { ClientAccessDenied } from "@/components/client-access-denied";
 import { IjpClientSignatureSection } from "@/components/ijp-client-signature-section";
+import { SeClientTimesheetSignatureSection } from "@/components/se-client-timesheet-signature-section";
 import { canAccessIjpClientSignature } from "@/lib/ijp-field-access";
 import { loadIjpSignatureUiStatus } from "@/lib/ijp-attestation-status";
+import { canAccessSeTimesheetSignature } from "@/lib/se-timesheet-signature-access";
 import { ServiceEpisodeBadges } from "@/components/service-episode-badges";
 import { VocationalServiceRenderedExportPanel } from "@/components/vocational-service-rendered-export-panel";
 import { loadEarlierEnrollmentNotesBlocks } from "@/lib/earlier-enrollment-notes";
@@ -277,6 +279,15 @@ export default async function EsClientDetailPage({ params, searchParams }: PageP
   const ijpSignatureStatus = ijpCanCollect
     ? await loadIjpSignatureUiStatus(admin, client.id as string)
     : null;
+
+  const seSignatureAccess =
+    (canWriteCasework || isAdminTierRole(role)) && !auditPreview
+      ? await canAccessSeTimesheetSignature(admin, {
+          role,
+          userId: session.effectiveUserId,
+          clientId: client.id as string,
+        })
+      : false;
 
   const profileData: ClientProfileData = {
     contact_email: client.contact_email as string | null,
@@ -934,6 +945,12 @@ export default async function EsClientDetailPage({ params, searchParams }: PageP
         {ijpSignatureStatus?.showCollectSignature ? (
           <div id="ijp-signature">
             <IjpClientSignatureSection clientId={client.id as string} />
+          </div>
+        ) : null}
+
+        {seSignatureAccess ? (
+          <div id="se-timesheet-signature">
+            <SeClientTimesheetSignatureSection clientId={client.id as string} />
           </div>
         ) : null}
 

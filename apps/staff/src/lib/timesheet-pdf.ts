@@ -4,7 +4,9 @@ import {
   WAYFINDER_PWA_ICON_PATH,
 } from "@wayfinder/branding";
 import { displayServiceTimes, minutesToDecimalHours } from "@wayfinder/supabase/es-time-tracking";
+import { shouldUseGvraSeTimesheetPdfLayout } from "@wayfinder/supabase/gvra-se-timesheet-signatures";
 import { sanitizePdfWinAnsiText } from "@/lib/pdf-winansi";
+import { fillGvraSeTimesheetPdfBytes } from "@/lib/gvra-se-timesheet-pdf";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { PDFDocument, StandardFonts, rgb, type PDFImage, type PDFFont, type PDFPage } from "pdf-lib";
@@ -28,7 +30,20 @@ export type ClientTimesheetGroup = {
   clientId: string;
   clientName: string;
   entries: EsTimeEntryRow[];
+  /** Dominant service name from entries (for SE vs generic layout selection). */
+  serviceName?: string | null;
 };
+
+/** Pick a representative service name from timesheet entries for layout routing. */
+export function resolveTimesheetGroupServiceName(
+  entries: EsTimeEntryRow[]
+): string | null {
+  for (const entry of entries) {
+    const name = entry.service_name?.trim();
+    if (name) return name;
+  }
+  return null;
+}
 
 export type TimesheetPdfLaidOutRow = {
   pageIndex: number;
@@ -450,6 +465,44 @@ export async function buildClientTimesheetPdf(input: ClientTimesheetPdfInput): P
   return result.bytes;
 }
 
+export type BuildRoutedClientTimesheetPdfInput = ClientTimesheetPdfInput & {
+  /** YYYY-MM service month for GVRA SE layout gate. */
+  monthKey?: string | null;
+  serviceName?: string | null;
+};
+
+/**
+ * Route Traditional SE (2027+) clients to the official GVRA SE timesheet fill path.
+ * Other services keep the generic "Timesheet — Vocational Services" layout.
+ * Throws template-missing errors for SE clients (callers map to 503 — do not fall back).
+ */
+export async function buildRoutedClientTimesheetPdf(
+  input: BuildRoutedClientTimesheetPdfInput
+): Promise<Uint8Array> {
+  const monthKey = input.monthKey?.trim() || input.weekStart.slice(0, 7);
+  const serviceName =
+    input.serviceName?.trim() || resolveTimesheetGroupServiceName(input.entries);
+
+  if (
+    shouldUseGvraSeTimesheetPdfLayout({
+      serviceName,
+      monthKey,
+    })
+  ) {
+    return fillGvraSeTimesheetPdfBytes({
+      clientName: input.clientName,
+      esName: input.esName,
+      month: monthKey,
+      weekStart: input.weekStart,
+      weekEnd: input.weekEnd,
+      periodLabel: input.periodLabel ?? null,
+      entries: input.entries,
+    });
+  }
+
+  return buildClientTimesheetPdf(input);
+}
+
 export function groupApprovedClientEntries(entries: EsTimeEntryRow[]): ClientTimesheetGroup[] {
   const groups = new Map<string, ClientTimesheetGroup>();
 
@@ -458,9 +511,13 @@ export function groupApprovedClientEntries(entries: EsTimeEntryRow[]): ClientTim
     const existing = groups.get(entry.client_id) ?? {
       clientId: entry.client_id,
       clientName: entry.client_name ?? "Client",
-      entries: [],
+      entries: [] as EsTimeEntryRow[],
+      serviceName: null as string | null,
     };
     existing.entries.push(entry);
+    if (!existing.serviceName && entry.service_name?.trim()) {
+      existing.serviceName = entry.service_name.trim();
+    }
     groups.set(entry.client_id, existing);
   }
 
@@ -471,16 +528,19 @@ export async function buildClientTimesheetPdfZip(
   groups: ClientTimesheetGroup[],
   shared: Omit<ClientTimesheetPdfInput, "clientName" | "entries"> & {
     fileStem?: string;
+    monthKey?: string | null;
   }
 ): Promise<Uint8Array> {
   const zip = new JSZip();
   const stem = shared.fileStem ?? shared.weekStart;
 
   for (const group of groups) {
-    const pdfBytes = await buildClientTimesheetPdf({
+    const pdfBytes = await buildRoutedClientTimesheetPdf({
       ...shared,
       clientName: group.clientName,
       entries: group.entries,
+      serviceName: group.serviceName ?? resolveTimesheetGroupServiceName(group.entries),
+      monthKey: shared.monthKey,
     });
     const filename = `timesheet-${sanitizeFilename(group.clientName)}-${stem}.pdf`;
     zip.file(filename, pdfBytes);

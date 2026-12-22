@@ -83,6 +83,7 @@
     "./client-billable": "./src/client-billable.ts",
     "./gvra-monthly-allowance": "./src/gvra-monthly-allowance.ts",
     "./gvra-se-activity": "./src/gvra-se-activity.ts",
+    "./gvra-se-timesheet-signatures": "./src/gvra-se-timesheet-signatures.ts",
     "./es-client-assignment-events": "./src/es-client-assignment-events.ts",
     "./es-assignment-audit": "./src/es-assignment-audit.ts",
     "./kra-billable-settings": "./src/kra-billable-settings.ts",

@@ -1,8 +1,10 @@
 import {
-  buildClientTimesheetPdf,
   buildClientTimesheetPdfZip,
+  buildRoutedClientTimesheetPdf,
   groupApprovedClientEntries,
+  resolveTimesheetGroupServiceName,
 } from "@/lib/timesheet-pdf";
+import { isGvraSeTimesheetTemplateMissingError } from "@/lib/gvra-se-timesheet-pdf";
 import {
   calendarMonthBoundsFromKey,
   currentMonthKey,
@@ -127,55 +129,71 @@ export async function GET(request: Request) {
       weekEnd: periodEnd,
       periodLabel,
       fileStem: periodFileStem,
+      monthKey: useMonth || !weekParam ? monthKey : periodStart.slice(0, 7),
       approvedAt: null as string | null,
       approvedByName: null as string | null,
       publicDir: path.join(process.cwd(), "public"),
     };
 
-    if (requestedClient) {
-      const group = clientGroups.find((g) => g.clientId === requestedClient);
-      if (!group) {
-        return NextResponse.json({ error: "No entries for this client" }, { status: 404 });
+    try {
+      if (requestedClient) {
+        const group = clientGroups.find((g) => g.clientId === requestedClient);
+        if (!group) {
+          return NextResponse.json({ error: "No entries for this client" }, { status: 404 });
+        }
+
+        const pdfBytes = await buildRoutedClientTimesheetPdf({
+          ...shared,
+          clientName: group.clientName,
+          entries: group.entries,
+          serviceName: group.serviceName ?? resolveTimesheetGroupServiceName(group.entries),
+        });
+
+        const safeClient = group.clientName.replace(/[<>:"/\\|?*]/g, "").trim() || "client";
+        return new NextResponse(Buffer.from(pdfBytes), {
+          headers: {
+            "Content-Type": "application/pdf",
+            "Content-Disposition": `attachment; filename="timesheet-${safeClient}-${periodFileStem}.pdf"`,
+          },
+        });
       }
 
-      const pdfBytes = await buildClientTimesheetPdf({
-        ...shared,
-        clientName: group.clientName,
-        entries: group.entries,
-      });
+      if (clientGroups.length === 1) {
+        const group = clientGroups[0]!;
+        const pdfBytes = await buildRoutedClientTimesheetPdf({
+          ...shared,
+          clientName: group.clientName,
+          entries: group.entries,
+          serviceName: group.serviceName ?? resolveTimesheetGroupServiceName(group.entries),
+        });
+        const safeClient = group.clientName.replace(/[<>:"/\\|?*]/g, "").trim() || "client";
+        return new NextResponse(Buffer.from(pdfBytes), {
+          headers: {
+            "Content-Type": "application/pdf",
+            "Content-Disposition": `attachment; filename="timesheet-${safeClient}-${periodFileStem}.pdf"`,
+          },
+        });
+      }
 
-      const safeClient = group.clientName.replace(/[<>:"/\\|?*]/g, "").trim() || "client";
-      return new NextResponse(Buffer.from(pdfBytes), {
+      const zipBytes = await buildClientTimesheetPdfZip(clientGroups, shared);
+      return new NextResponse(Buffer.from(zipBytes), {
         headers: {
-          "Content-Type": "application/pdf",
-          "Content-Disposition": `attachment; filename="timesheet-${safeClient}-${periodFileStem}.pdf"`,
+          "Content-Type": "application/zip",
+          "Content-Disposition": `attachment; filename="timesheets-${periodFileStem}.zip"`,
         },
       });
+    } catch (pdfErr) {
+      if (isGvraSeTimesheetTemplateMissingError(pdfErr)) {
+        return NextResponse.json(
+          {
+            error:
+              "SE Time Sheet template is not installed yet. Place form-a.pdf under gvra-se-forms/ and retry.",
+          },
+          { status: 503 }
+        );
+      }
+      throw pdfErr;
     }
-
-    if (clientGroups.length === 1) {
-      const group = clientGroups[0]!;
-      const pdfBytes = await buildClientTimesheetPdf({
-        ...shared,
-        clientName: group.clientName,
-        entries: group.entries,
-      });
-      const safeClient = group.clientName.replace(/[<>:"/\\|?*]/g, "").trim() || "client";
-      return new NextResponse(Buffer.from(pdfBytes), {
-        headers: {
-          "Content-Type": "application/pdf",
-          "Content-Disposition": `attachment; filename="timesheet-${safeClient}-${periodFileStem}.pdf"`,
-        },
-      });
-    }
-
-    const zipBytes = await buildClientTimesheetPdfZip(clientGroups, shared);
-    return new NextResponse(Buffer.from(zipBytes), {
-      headers: {
-        "Content-Type": "application/zip",
-        "Content-Disposition": `attachment; filename="timesheets-${periodFileStem}.zip"`,
-      },
-    });
   } catch (err) {
     return respondWithLoggedError("staff", route, err, actor);
   }
