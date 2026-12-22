@@ -54,11 +54,30 @@ export function roleMayCorrectAuthorizationNumber(role: string | null | undefine
 }
 
 /**
+ * Who may UPDATE client_authorizations.authorized_hours in place (edit or clear).
+ * Super Admin only — Operations Specialist, Admin, and Accounts Specialist cannot.
+ */
+export function roleMayCorrectAuthorizedHours(role: string | null | undefined): boolean {
+  return isSuperAdminRole(role);
+}
+
+/**
  * Who may create a client's first authorization history row when none exists
  * (catch-up / missing auth #). Super Admin only — other roles keep existing renew flows.
  */
 export function roleMayBootstrapClientAuthorization(role: string | null | undefined): boolean {
   return isSuperAdminRole(role);
+}
+
+/**
+ * Payload for an in-place authorized-hours correction.
+ * Intentionally only includes authorized_hours so callers cannot widen the update.
+ * Empty clears to null; 0 is a real value meaning zero hours.
+ */
+export function authorizedHoursCorrectionUpdate(authorizedHours: number | null): {
+  authorized_hours: number | null;
+} {
+  return { authorized_hours: authorizedHours };
 }
 
 /** Intake audit event when Super Admin creates a missing authorization period. */

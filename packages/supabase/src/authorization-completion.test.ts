@@ -5,6 +5,7 @@ import {
   PROFILE_AUTHORIZATION_SENTINEL_ID,
   authorizationEligibleForAutoComplete,
   authorizationNumberCorrectionUpdate,
+  authorizedHoursCorrectionUpdate,
   buildProfileAuthorizationDisplayItem,
   canManageAuthorizationCompletion,
   clientHasLaterOrFutureAuthorization,
@@ -15,6 +16,7 @@ import {
   roleMayCorrectAuthorizationEndDate,
   roleMayBootstrapClientAuthorization,
   roleMayCorrectAuthorizationNumber,
+  roleMayCorrectAuthorizedHours,
   selectAuthorizationsForAutoComplete,
   serviceCompleteBadgeLabel,
   shouldClearAutoCompletionAfterEndDateCorrection,
@@ -22,6 +24,7 @@ import {
   validateAuthorizationEndDateCorrection,
   validateAuthorizationNumberCorrection,
 } from "./authorization-completion";
+import { parseAuthorizedHours } from "./referral-authorization-fields";
 import { addCalendarDaysYmd } from "./authorization-completion-dates";
 import {
   contactLogSaveBlockedForRole,
@@ -167,6 +170,38 @@ describe("roleMayBootstrapClientAuthorization", () => {
     assert.equal(roleMayBootstrapClientAuthorization("supervisor"), false);
     assert.equal(roleMayBootstrapClientAuthorization("vocational_director"), false);
     assert.equal(roleMayBootstrapClientAuthorization(null), false);
+  });
+});
+
+describe("roleMayCorrectAuthorizedHours", () => {
+  it("allows only super_admin", () => {
+    assert.equal(roleMayCorrectAuthorizedHours("super_admin"), true);
+    assert.equal(roleMayCorrectAuthorizedHours("admin"), false);
+    assert.equal(roleMayCorrectAuthorizedHours("operations_specialist"), false);
+    assert.equal(roleMayCorrectAuthorizedHours("accountant"), false);
+    assert.equal(roleMayCorrectAuthorizedHours("es"), false);
+    assert.equal(roleMayCorrectAuthorizedHours("supervisor"), false);
+    assert.equal(roleMayCorrectAuthorizedHours("vocational_director"), false);
+    assert.equal(roleMayCorrectAuthorizedHours(null), false);
+  });
+});
+
+describe("authorizedHoursCorrectionUpdate", () => {
+  it("updates only authorized_hours and can clear to null", () => {
+    assert.deepEqual(authorizedHoursCorrectionUpdate(40), { authorized_hours: 40 });
+    assert.deepEqual(authorizedHoursCorrectionUpdate(0), { authorized_hours: 0 });
+    assert.deepEqual(authorizedHoursCorrectionUpdate(null), { authorized_hours: null });
+    assert.deepEqual(Object.keys(authorizedHoursCorrectionUpdate(12.5)), ["authorized_hours"]);
+  });
+
+  it("clears empty input to null, keeps 0, and rejects negatives or non-numeric text", () => {
+    assert.deepEqual(parseAuthorizedHours(""), { ok: true, value: null });
+    assert.deepEqual(parseAuthorizedHours("  "), { ok: true, value: null });
+    assert.deepEqual(parseAuthorizedHours(0), { ok: true, value: 0 });
+    assert.deepEqual(parseAuthorizedHours("0"), { ok: true, value: 0 });
+    assert.equal(parseAuthorizedHours(-1).ok, false);
+    assert.equal(parseAuthorizedHours("-3").ok, false);
+    assert.equal(parseAuthorizedHours("abc").ok, false);
   });
 });
 

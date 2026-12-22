@@ -32,6 +32,8 @@ type Props = {
   canCorrectEndDate?: boolean;
   /** Super Admin or Operations Specialist — correct authorization number in place (no new period). */
   canCorrectAuthorizationNumber?: boolean;
+  /** Super Admin only — edit or clear authorized hours on an existing history row. */
+  canCorrectAuthorizedHours?: boolean;
   /**
    * Super Admin only — create the first authorization when history is empty
    * (org view has no renew form via casework write).
@@ -61,6 +63,7 @@ export function ClientAuthorizationsPanel({
   canManageCompletion = false,
   canCorrectEndDate = false,
   canCorrectAuthorizationNumber = false,
+  canCorrectAuthorizedHours = false,
   canBootstrapAuthorization = false,
   showBeginNewServiceHint = false,
 }: Props) {
@@ -85,6 +88,9 @@ export function ClientAuthorizationsPanel({
   const [editingAuthNumberId, setEditingAuthNumberId] = useState<string | null>(null);
   const [editAuthNumberValue, setEditAuthNumberValue] = useState("");
   const [authNumberBusyId, setAuthNumberBusyId] = useState<string | null>(null);
+  const [editingAuthHoursId, setEditingAuthHoursId] = useState<string | null>(null);
+  const [editAuthHoursValue, setEditAuthHoursValue] = useState("");
+  const [authHoursBusyId, setAuthHoursBusyId] = useState<string | null>(null);
   const [warning, setWarning] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
@@ -244,6 +250,7 @@ export function ClientAuthorizationsPanel({
     setError(null);
     setWarning(null);
     setEditingAuthNumberId(null);
+    setEditingAuthHoursId(null);
     setEditingEndDateId(a.id);
     setEditEndDateValue((a.endDate ?? "").toString().slice(0, 10));
   }
@@ -252,8 +259,18 @@ export function ClientAuthorizationsPanel({
     setError(null);
     setWarning(null);
     setEditingEndDateId(null);
+    setEditingAuthHoursId(null);
     setEditingAuthNumberId(a.id);
     setEditAuthNumberValue(a.authorizationNumber?.trim() ?? "");
+  }
+
+  function beginEditAuthHours(a: ClientAuthorizationListItem) {
+    setError(null);
+    setWarning(null);
+    setEditingEndDateId(null);
+    setEditingAuthNumberId(null);
+    setEditingAuthHoursId(a.id);
+    setEditAuthHoursValue(a.authorizedHours == null ? "" : String(a.authorizedHours));
   }
 
   async function saveEndDate(authId: string, startDateYmd: string) {
@@ -369,6 +386,73 @@ export function ClientAuthorizationsPanel({
     }
   }
 
+  async function saveAuthHours(authId: string) {
+    if (!canCorrectAuthorizedHours) return;
+    const trimmed = editAuthHoursValue.trim();
+    if (trimmed !== "") {
+      const n = Number(trimmed);
+      if (!Number.isFinite(n)) {
+        setError("Authorized hours must be a valid number.");
+        return;
+      }
+      if (n < 0) {
+        setError("Authorized hours cannot be negative.");
+        return;
+      }
+    }
+    const confirmed = window.confirm(
+      trimmed === ""
+        ? "Clear authorized hours on this existing authorization? Leave blank to save no hours (not zero)."
+        : "Update authorized hours on this existing authorization only? Authorization number and dates will not change."
+    );
+    if (!confirmed) return;
+
+    setAuthHoursBusyId(authId);
+    setError(null);
+    setWarning(null);
+    try {
+      const res = await fetch(
+        `/api/clients/${encodeURIComponent(clientId)}/authorizations/${encodeURIComponent(authId)}`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            // Empty string clears to null on the server; 0 is a real value.
+            authorizedHours: trimmed === "" ? "" : trimmed,
+          }),
+        }
+      );
+      const data = (await res.json()) as {
+        error?: string;
+        authorizedHours?: number | null;
+      };
+      if (!res.ok) {
+        throw new Error(data.error ?? USER_FACING_SYSTEM_ERROR);
+      }
+      setAuthorizations((prev) =>
+        prev.map((a) =>
+          a.id === authId
+            ? {
+                ...a,
+                authorizedHours:
+                  data.authorizedHours === undefined
+                    ? trimmed === ""
+                      ? null
+                      : Number(trimmed)
+                    : data.authorizedHours,
+              }
+            : a
+        )
+      );
+      setEditingAuthHoursId(null);
+      router.refresh();
+    } catch (err) {
+      setError(friendlyClientError(err));
+    } finally {
+      setAuthHoursBusyId(null);
+    }
+  }
+
   return (
     <section className="space-y-4 rounded-xl border border-neutral-200 bg-white p-4">
       <div>
@@ -449,6 +533,51 @@ export function ClientAuthorizationsPanel({
                         className="text-xs font-semibold text-brand-green hover:underline"
                       >
                         Edit authorization number
+                      </button>
+                    )
+                  ) : null}
+                  {canCorrectAuthorizedHours && !isProfileAuthorizationSentinel(a.id) ? (
+                    editingAuthHoursId === a.id ? (
+                      <div className="flex flex-wrap items-end gap-2">
+                        <label className="block text-xs">
+                          <span className="font-medium text-brand-black/70">
+                            Authorized hours
+                          </span>
+                          <input
+                            type="number"
+                            min={0}
+                            step="any"
+                            value={editAuthHoursValue}
+                            onChange={(e) => setEditAuthHoursValue(e.target.value)}
+                            disabled={authHoursBusyId === a.id}
+                            placeholder="Leave blank to clear"
+                            className="mt-1 block min-w-[10rem] rounded-lg border border-neutral-200 px-2 py-1 text-sm"
+                          />
+                        </label>
+                        <button
+                          type="button"
+                          disabled={authHoursBusyId === a.id}
+                          onClick={() => void saveAuthHours(a.id)}
+                          className="rounded-lg bg-brand-green px-2.5 py-1 text-xs font-semibold text-white hover:bg-brand-green/90 disabled:opacity-50"
+                        >
+                          {authHoursBusyId === a.id ? "Saving…" : "Save"}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={authHoursBusyId === a.id}
+                          onClick={() => setEditingAuthHoursId(null)}
+                          className="text-xs font-semibold text-brand-black/60 hover:underline disabled:opacity-50"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => beginEditAuthHours(a)}
+                        className="text-xs font-semibold text-brand-green hover:underline"
+                      >
+                        Edit authorized hours
                       </button>
                     )
                   ) : null}

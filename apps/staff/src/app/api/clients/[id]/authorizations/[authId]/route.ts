@@ -1,12 +1,14 @@
 import { createServerClient } from "@wayfinder/supabase";
 import {
   authorizationNumberCorrectionUpdate,
+  authorizedHoursCorrectionUpdate,
   clientHasLaterOrFutureAuthorization,
   duplicateAuthorizationNumberWarning,
   isProfileAuthorizationSentinel,
   resolveProfileAuthorizationStartDateYmd,
   roleMayCorrectAuthorizationEndDate,
   roleMayCorrectAuthorizationNumber,
+  roleMayCorrectAuthorizedHours,
   shouldClearAutoCompletionAfterEndDateCorrection,
   validateAuthorizationEndDateCorrection,
   validateAuthorizationNumberCorrection,
@@ -16,7 +18,10 @@ import {
   jsonClientProfileError,
 } from "@/lib/client-profile-auth";
 import { ensureInitialClientAuthorizationFromProfile } from "@wayfinder/supabase/client-authorizations";
-import { parseAuthorizationEndDate } from "@wayfinder/supabase/referral-authorization-fields";
+import {
+  parseAuthorizationEndDate,
+  parseAuthorizedHours,
+} from "@wayfinder/supabase/referral-authorization-fields";
 import { localDateStringInTz, STAFF_CLOCK_TIMEZONE } from "@wayfinder/supabase/staff-time-clock-shared";
 import { USER_FACING_FORBIDDEN } from "@wayfinder/supabase/error-log";
 import { NextRequest, NextResponse } from "next/server";
@@ -27,6 +32,7 @@ type RouteContext = { params: Promise<{ id: string; authId: string }> };
  * In-place authorization corrections:
  * - endDate: admin-tier typo fix (user-session client for end_date immutability trigger)
  * - authorizationNumber: super_admin or operations_specialist number correction (updates that column only)
+ * - authorizedHours: super_admin only hours edit/clear (empty → null; 0 stays 0)
  *
  * Neither path creates a new authorization, changes units/status/intake, or sends notifications.
  */
@@ -37,6 +43,7 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
     const body = (await request.json()) as {
       endDate?: unknown;
       authorizationNumber?: unknown;
+      authorizedHours?: unknown;
     };
 
     if (body.authorizationNumber !== undefined) {
@@ -45,6 +52,15 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
         clientId,
         authId,
         authorizationNumber: body.authorizationNumber,
+      });
+    }
+
+    if (Object.prototype.hasOwnProperty.call(body, "authorizedHours")) {
+      return await correctAuthorizedHours({
+        auth,
+        clientId,
+        authId,
+        authorizedHours: body.authorizedHours,
       });
     }
 
@@ -145,6 +161,90 @@ async function correctAuthorizationNumber(opts: {
     ok: true,
     authorizationNumber: validated.authorizationNumber,
     ...(duplicateWarning ? { duplicateWarning } : {}),
+  });
+}
+
+async function correctAuthorizedHours(opts: {
+  auth: Awaited<ReturnType<typeof assertClientProfileAccess>>;
+  clientId: string;
+  authId: string;
+  authorizedHours: unknown;
+}) {
+  const { auth, clientId, authId } = opts;
+  if (!roleMayCorrectAuthorizedHours(auth.role)) {
+    return NextResponse.json({ error: USER_FACING_FORBIDDEN }, { status: 403 });
+  }
+
+  if (isProfileAuthorizationSentinel(authId)) {
+    return NextResponse.json(
+      {
+        error:
+          "Add or open an authorization history row before editing authorized hours.",
+      },
+      { status: 400 }
+    );
+  }
+
+  const parsed = parseAuthorizedHours(opts.authorizedHours);
+  if (!parsed.ok) {
+    return NextResponse.json({ error: parsed.error }, { status: 400 });
+  }
+
+  const { data: row, error: loadErr } = await auth.admin
+    .from("client_authorizations")
+    .select("id, client_id, authorized_hours")
+    .eq("id", authId)
+    .maybeSingle();
+  if (loadErr) {
+    return NextResponse.json({ error: loadErr.message }, { status: 500 });
+  }
+  if (!row || row.client_id !== clientId) {
+    return NextResponse.json({ error: "Authorization not found." }, { status: 404 });
+  }
+
+  const previousHours =
+    row.authorized_hours == null || !Number.isFinite(Number(row.authorized_hours))
+      ? null
+      : Number(row.authorized_hours);
+  if (previousHours === parsed.value) {
+    return NextResponse.json({
+      ok: true,
+      unchanged: true,
+      authorizedHours: parsed.value,
+    });
+  }
+
+  // Service-role update of ONLY authorized_hours — sync trigger copies onto the
+  // client profile when this row is the current authorization.
+  const { error: updErr } = await auth.admin
+    .from("client_authorizations")
+    .update(authorizedHoursCorrectionUpdate(parsed.value))
+    .eq("id", authId)
+    .eq("client_id", clientId);
+
+  if (updErr) {
+    return NextResponse.json(
+      { error: updErr.message ?? "Could not update authorized hours." },
+      { status: 400 }
+    );
+  }
+
+  await auth.admin.from("client_intake_events").insert({
+    client_id: clientId,
+    actor_user_id: auth.session.effectiveUserId,
+    event_type: "authorization_hours_corrected",
+    from_value: previousHours == null ? null : String(previousHours),
+    to_value: parsed.value == null ? null : String(parsed.value),
+    metadata: {
+      authorizationId: authId,
+      from: previousHours,
+      to: parsed.value,
+    },
+  });
+
+  return NextResponse.json({
+    ok: true,
+    authorizedHours: parsed.value,
   });
 }
 
