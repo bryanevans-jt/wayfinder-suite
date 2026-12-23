@@ -4,12 +4,15 @@ import {
   currentPreEtsServiceMonthKey,
   instructorNamesFromAssignmentRows,
   isPreEtsAssignmentPickerRole,
+  mayRewritePreEtsProgramGroupInstructorName,
   preEtsAssignmentInstructorPropagateFromMonth,
+  preEtsProgramGroupInstructorRecordIsFrozen,
   preEtsServiceMonthUsesFrozenWorksheetInstructor,
   primaryUserIdFromAssignmentRows,
   resolvePreEtsPipelineInstructorDisplay,
   type PreEtsAssignmentInstructorRow,
 } from "./pre-ets-staff-assignments";
+import { nyLocalToUtc } from "./staff-time-clock-shared";
 
 describe("instructorNamesFromAssignmentRows", () => {
   const rows: PreEtsAssignmentInstructorRow[] = [
@@ -118,7 +121,7 @@ describe("isPreEtsAssignmentPickerRole", () => {
 });
 
 describe("resolvePreEtsPipelineInstructorDisplay", () => {
-  const asOf = new Date(2027, 2, 15); // March 2027 local
+  const asOf = nyLocalToUtc(2027, 3, 15, 12, 0, 0); // March 15, 2027 noon ET
 
   it("keeps frozen worksheet text for Oct–Dec 2026 including blanks", () => {
     assert.equal(
@@ -181,15 +184,68 @@ describe("preEts assignment instructor month helpers", () => {
     assert.equal(preEtsServiceMonthUsesFrozenWorksheetInstructor("2027-01-01"), false);
   });
 
-  it("propagates from max(current, Jan 2027)", () => {
+  it("uses America/New_York for the current service month key", () => {
+    // 11:30pm ET on Jan 31 is still January; early UTC Feb 1 must not flip the month.
+    const lateJanEt = nyLocalToUtc(2027, 1, 31, 23, 30, 0);
+    assert.equal(currentPreEtsServiceMonthKey(lateJanEt), "2027-01-01");
     assert.equal(
-      preEtsAssignmentInstructorPropagateFromMonth(new Date(2026, 11, 10)),
+      preEtsAssignmentInstructorPropagateFromMonth(lateJanEt),
+      "2027-01-01"
+    );
+
+    const earlyFebEt = nyLocalToUtc(2027, 2, 1, 0, 30, 0);
+    assert.equal(currentPreEtsServiceMonthKey(earlyFebEt), "2027-02-01");
+  });
+
+  it("propagates from max(current ET month, Jan 2027)", () => {
+    assert.equal(
+      preEtsAssignmentInstructorPropagateFromMonth(nyLocalToUtc(2026, 12, 10, 12, 0, 0)),
       "2027-01-01"
     );
     assert.equal(
-      preEtsAssignmentInstructorPropagateFromMonth(new Date(2027, 2, 10)),
+      preEtsAssignmentInstructorPropagateFromMonth(nyLocalToUtc(2027, 3, 10, 12, 0, 0)),
       "2027-03-01"
     );
-    assert.equal(currentPreEtsServiceMonthKey(new Date(2027, 0, 5)), "2027-01-01");
+  });
+});
+
+describe("past-month instructor_name freeze (Jan 2027+)", () => {
+  const marchEt = nyLocalToUtc(2027, 3, 15, 12, 0, 0);
+
+  it("freezes past Jan 2027+ months like Oct–Dec 2026 for rewrites", () => {
+    assert.equal(preEtsProgramGroupInstructorRecordIsFrozen("2026-10-01", marchEt), true);
+    assert.equal(preEtsProgramGroupInstructorRecordIsFrozen("2026-12-01", marchEt), true);
+    assert.equal(preEtsProgramGroupInstructorRecordIsFrozen("2027-01-01", marchEt), true);
+    assert.equal(preEtsProgramGroupInstructorRecordIsFrozen("2027-02-01", marchEt), true);
+    assert.equal(mayRewritePreEtsProgramGroupInstructorName("2027-01-01", marchEt), false);
+  });
+
+  it("allows rewrite only for current and future Jan 2027+ months", () => {
+    assert.equal(mayRewritePreEtsProgramGroupInstructorName("2027-03-01", marchEt), true);
+    assert.equal(mayRewritePreEtsProgramGroupInstructorName("2027-04-01", marchEt), true);
+    assert.equal(preEtsProgramGroupInstructorRecordIsFrozen("2027-03-01", marchEt), false);
+  });
+
+  it("blocks re-upload rewrite of a past January-2027-or-later month", () => {
+    // Simulates spreadsheet commit/reprocess updating an existing group: past months
+    // must not refresh instructor_name from the current Assignments primary.
+    const wouldRewriteOnImportUpdate = (serviceMonth: string, asOf: Date) =>
+      mayRewritePreEtsProgramGroupInstructorName(serviceMonth, asOf);
+
+    assert.equal(wouldRewriteOnImportUpdate("2027-01-01", marchEt), false);
+    assert.equal(wouldRewriteOnImportUpdate("2027-02-01", marchEt), false);
+    assert.equal(wouldRewriteOnImportUpdate("2027-03-01", marchEt), true);
+  });
+
+  it("blocks assignment/new-school propagation into past months", () => {
+    assert.equal(preEtsAssignmentInstructorPropagateFromMonth(marchEt), "2027-03-01");
+    // Propagation query is .gte(service_month, fromMonth), so January/February stay intact.
+    assert.ok("2027-01-01" < preEtsAssignmentInstructorPropagateFromMonth(marchEt));
+    assert.ok("2027-02-01" < preEtsAssignmentInstructorPropagateFromMonth(marchEt));
+  });
+
+  it("blocks label-edit rewrite of past-month instructor_name", () => {
+    assert.equal(mayRewritePreEtsProgramGroupInstructorName("2027-01-01", marchEt), false);
+    assert.equal(mayRewritePreEtsProgramGroupInstructorName("2026-11-01", marchEt), false);
   });
 });

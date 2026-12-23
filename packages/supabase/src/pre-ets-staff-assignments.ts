@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isInstructorRole, isEsRole, isTransitionSpecialistRole, normalizeRole } from "./roles";
+import { localDateStringInTz, STAFF_CLOCK_TIMEZONE } from "./staff-time-clock-shared";
 
 export type PreEtsSchoolInstructor = {
   userId: string;
@@ -30,9 +31,38 @@ export function preEtsServiceMonthUsesFrozenWorksheetInstructor(
   );
 }
 
-/** Local calendar YYYY-MM-01 (matches Assignments tab month inputs). */
+/**
+ * Current Pre-ETS service month as YYYY-MM-01 in America/New_York.
+ * Using Eastern avoids treating a month as "past" hours early on its last evening.
+ */
 export function currentPreEtsServiceMonthKey(now = new Date()): string {
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-01`;
+  const ymd = localDateStringInTz(now, STAFF_CLOCK_TIMEZONE);
+  return `${ymd.slice(0, 7)}-01`;
+}
+
+/**
+ * True when `pre_ets_program_groups.instructor_name` for this service month must not be
+ * rewritten: every month before Jan 2027, and any Jan-2027-or-later month that is already
+ * past relative to the America/New_York current service month.
+ */
+export function preEtsProgramGroupInstructorRecordIsFrozen(
+  serviceMonth: string,
+  asOf: Date = new Date()
+): boolean {
+  const month = normalizePreEtsAssignmentServiceMonthKey(serviceMonth);
+  if (month < PRE_ETS_ASSIGNMENT_INSTRUCTOR_RECORD_FROM) return true;
+  return month < currentPreEtsServiceMonthKey(asOf);
+}
+
+/**
+ * Whether an existing program group's instructor_name may be rewritten (import update,
+ * label edit, assignment stamp). Inserts of brand-new groups may still set an initial value.
+ */
+export function mayRewritePreEtsProgramGroupInstructorName(
+  serviceMonth: string,
+  asOf: Date = new Date()
+): boolean {
+  return !preEtsProgramGroupInstructorRecordIsFrozen(serviceMonth, asOf);
 }
 
 /**
@@ -63,13 +93,9 @@ export function resolvePreEtsPipelineInstructorDisplay(input: {
 }): string | null {
   const month = normalizePreEtsAssignmentServiceMonthKey(input.serviceMonth);
   const stored = input.storedInstructorName ?? null;
+  const asOf = input.asOf ?? new Date();
 
-  if (month < PRE_ETS_ASSIGNMENT_INSTRUCTOR_RECORD_FROM) {
-    return stored;
-  }
-
-  const current = currentPreEtsServiceMonthKey(input.asOf);
-  if (month < current) {
+  if (preEtsProgramGroupInstructorRecordIsFrozen(month, asOf)) {
     return stored;
   }
 

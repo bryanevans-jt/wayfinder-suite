@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { mayRewritePreEtsProgramGroupInstructorName } from "./pre-ets-staff-assignments";
 
 /** Strip worksheet suffixes like "(Muscogee County)" before staff lookup. */
 export function normalizeInstructorNameForLookup(name: string): string {
@@ -227,10 +228,19 @@ export async function assignPreEtsPrimaryInstructorFromWorksheet(
   });
 
   const canonicalName = displayName ?? raw;
-  await admin
+  const { data: groupRow } = await admin
     .from("pre_ets_program_groups")
-    .update({ instructor_name: canonicalName })
-    .eq("id", input.programGroupId);
+    .select("service_month")
+    .eq("id", input.programGroupId)
+    .maybeSingle();
+  if (
+    mayRewritePreEtsProgramGroupInstructorName(String(groupRow?.service_month ?? ""))
+  ) {
+    await admin
+      .from("pre_ets_program_groups")
+      .update({ instructor_name: canonicalName })
+      .eq("id", input.programGroupId);
+  }
 
   return { matched: true, userId, displayName: canonicalName };
 }

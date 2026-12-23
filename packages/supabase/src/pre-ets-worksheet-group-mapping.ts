@@ -10,6 +10,7 @@ import {
   looksLikeKnownWorksheetSchoolLabel,
 } from "./pre-ets-worksheet-known-schools";
 import { parseGroupHeader } from "./pre-ets-worksheet-parser";
+import { mayRewritePreEtsProgramGroupInstructorName } from "./pre-ets-staff-assignments";
 
 export type PreEtsWorksheetGroupMappingRow = {
   id: string;
@@ -332,14 +333,19 @@ export async function updateProgramGroupLabels(
     (pg.worksheet_header_key as string | null) ??
     (headerRaw ? normalizeWorksheetHeaderKey(headerRaw) : null);
 
+  const groupUpdate: Record<string, unknown> = {
+    school_id: targetSchoolId,
+    group_name: groupName,
+    worksheet_header_key,
+  };
+  // Past months (and all months before Jan 2027) keep their recorded instructor.
+  if (mayRewritePreEtsProgramGroupInstructorName(String(pg.service_month ?? ""))) {
+    groupUpdate.instructor_name = input.instructorName?.trim() || null;
+  }
+
   const { error: updateErr } = await admin
     .from("pre_ets_program_groups")
-    .update({
-      school_id: targetSchoolId,
-      group_name: groupName,
-      instructor_name: input.instructorName?.trim() || null,
-      worksheet_header_key,
-    })
+    .update(groupUpdate)
     .eq("id", input.programGroupId);
 
   if (updateErr) {

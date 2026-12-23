@@ -39,6 +39,7 @@ import {
 import { isPreEtsAuthorizationReleasedToField } from "./pre-ets-release";
 import { notifyPreEtsRosterUpdated } from "./pre-ets-roster-released-notify";
 import {
+  mayRewritePreEtsProgramGroupInstructorName,
   preEtsServiceMonthUsesFrozenWorksheetInstructor,
   resolvePrimaryInstructorForSchool,
 } from "./pre-ets-staff-assignments";
@@ -99,9 +100,10 @@ export type ReprocessCommittedWorksheetImportResult =
   | { ok: false; error: string };
 
 /**
- * Instructor text stored on the program group for this import.
- * Before Jan 2027: keep spreadsheet / mapping instructor text (frozen records).
- * Jan 2027+: stamp from the school's Assignments-tab primary (or blank).
+ * Instructor text for a program group on import.
+ * Before Jan 2027: spreadsheet / mapping text.
+ * Jan 2027+: Assignments-tab primary (or blank) — only applied on insert, or on
+ * update when the service month is still current/future (never rewrite past months).
  */
 async function resolveInstructorNameForProgramGroupImport(
   admin: SupabaseClient,
@@ -173,9 +175,10 @@ async function upsertProgramGroup(
       service_label: serviceLabel,
       worksheet_header_key: headerKey || null,
     };
-    // Oct–Dec 2026 (and earlier): never rewrite stored instructor text on re-import.
-    // Jan 2027+: refresh the per-month snapshot from the Assignments-tab primary.
-    if (!preEtsServiceMonthUsesFrozenWorksheetInstructor(input.serviceMonth)) {
+    // Never rewrite instructor_name once the service month is a past record
+    // (all months before Jan 2027, and past Jan-2027+ months). Current/future
+    // Jan 2027+ months may refresh from the Assignments-tab primary.
+    if (mayRewritePreEtsProgramGroupInstructorName(input.serviceMonth)) {
       updatePayload.instructor_name = input.instructorName;
     }
 
