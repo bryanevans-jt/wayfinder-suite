@@ -127,6 +127,7 @@ export async function POST(
         reparsedGroupCount: result.reparsedGroupCount,
         reparsedStudentCount: result.reparsedStudentCount,
         servingMetrics: result.servingMetrics ?? null,
+        newSchools: result.newSchools ?? [],
         archivedToDrive: archive.ok,
         archiveError: archive.ok ? null : archive.error,
       });
@@ -163,6 +164,7 @@ export async function POST(
         schoolNameWarnings: result.schoolNameWarnings ?? [],
         skippedEmptyGroups: result.skippedEmptyGroups ?? [],
         servingMetrics: result.servingMetrics ?? null,
+        newSchools: result.newSchools ?? [],
         archivedToDrive: archive.ok,
         archiveError: archive.ok ? null : archive.error,
       });

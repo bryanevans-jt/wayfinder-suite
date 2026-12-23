@@ -20,7 +20,6 @@ import {
   resolveAuthorizationForWorksheetRow,
   type AuthMatchStats,
 } from "./pre-ets-worksheet-auth-match";
-import { syncPreEtsSchoolAssignmentsFromSpreadsheet } from "./pre-ets-instructor-sync";
 import { hideEmptyPreEtsProgramGroupsForMonth } from "./pre-ets-empty-pipeline-shells";
 import { restorePreEtsProgramGroupFromWorksheetImport } from "./pre-ets-program-group-visibility";
 import {
@@ -39,6 +38,10 @@ import {
 } from "./pre-ets-field-release";
 import { isPreEtsAuthorizationReleasedToField } from "./pre-ets-release";
 import { notifyPreEtsRosterUpdated } from "./pre-ets-roster-released-notify";
+import {
+  preEtsServiceMonthUsesFrozenWorksheetInstructor,
+  resolvePrimaryInstructorForSchool,
+} from "./pre-ets-staff-assignments";
 
 export type PreEtsYtdWarning = {
   participantId: string;
@@ -52,6 +55,11 @@ export type SkippedEmptyWorksheetGroup = {
   schoolName: string;
   groupName: string;
   headerRaw: string;
+};
+
+export type NewlyCreatedWorksheetSchool = {
+  schoolId: string;
+  schoolName: string;
 };
 
 export type CommitWorksheetImportResult =
@@ -69,6 +77,11 @@ export type CommitWorksheetImportResult =
       districtNumber: string;
       /** District-wide serving totals for this billing month after commit (PID students). */
       servingMetrics: PreEtsServingMetricsMonth | null;
+      /**
+       * Schools inserted by this commit that did not exist before. Uploader should
+       * choose an Assignments-tab instructor (may leave blank / unassigned).
+       */
+      newSchools: NewlyCreatedWorksheetSchool[];
     }
   | { ok: false; error: string };
 
@@ -85,6 +98,26 @@ export type ReprocessCommittedWorksheetImportResult =
   | (CommitWorksheetImportResult & { ok: true; reparsedGroupCount: number; reparsedStudentCount: number })
   | { ok: false; error: string };
 
+/**
+ * Instructor text stored on the program group for this import.
+ * Before Jan 2027: keep spreadsheet / mapping instructor text (frozen records).
+ * Jan 2027+: stamp from the school's Assignments-tab primary (or blank).
+ */
+async function resolveInstructorNameForProgramGroupImport(
+  admin: SupabaseClient,
+  input: {
+    schoolId: string;
+    serviceMonth: string;
+    spreadsheetInstructorName: string | null | undefined;
+  }
+): Promise<string | null> {
+  if (preEtsServiceMonthUsesFrozenWorksheetInstructor(input.serviceMonth)) {
+    return input.spreadsheetInstructorName?.trim() || null;
+  }
+  const primary = await resolvePrimaryInstructorForSchool(admin, input.schoolId);
+  return primary?.fullName?.trim() || null;
+}
+
 async function upsertProgramGroup(
   admin: SupabaseClient,
   input: {
@@ -94,6 +127,7 @@ async function upsertProgramGroup(
     serviceMonth: string;
     group: ParsedWorksheetGroup;
     settings: Awaited<ReturnType<typeof loadPreEtsSettings>>;
+    instructorName: string | null;
   }
 ): Promise<string | null> {
   const { serviceCode, serviceLabel } = resolvePreEtsWorksheetServiceFields(
@@ -129,20 +163,23 @@ async function upsertProgramGroup(
   }
 
   if (existingId) {
-    await admin
-      .from("pre_ets_program_groups")
-      .update({
-        worksheet_import_id: input.importId,
-        header_raw: input.group.headerRaw,
-        group_name: input.group.groupName,
-        frequency: input.group.frequency,
-        instructor_name: input.group.instructorName,
-        class_time: input.group.classTime,
-        service_code: serviceCode,
-        service_label: serviceLabel,
-        worksheet_header_key: headerKey || null,
-      })
-      .eq("id", existingId);
+    const updatePayload: Record<string, unknown> = {
+      worksheet_import_id: input.importId,
+      header_raw: input.group.headerRaw,
+      group_name: input.group.groupName,
+      frequency: input.group.frequency,
+      class_time: input.group.classTime,
+      service_code: serviceCode,
+      service_label: serviceLabel,
+      worksheet_header_key: headerKey || null,
+    };
+    // Oct–Dec 2026 (and earlier): never rewrite stored instructor text on re-import.
+    // Jan 2027+: refresh the per-month snapshot from the Assignments-tab primary.
+    if (!preEtsServiceMonthUsesFrozenWorksheetInstructor(input.serviceMonth)) {
+      updatePayload.instructor_name = input.instructorName;
+    }
+
+    await admin.from("pre_ets_program_groups").update(updatePayload).eq("id", existingId);
     return existingId;
   }
 
@@ -157,7 +194,7 @@ async function upsertProgramGroup(
       worksheet_header_key: headerKey || null,
       group_name: input.group.groupName,
       frequency: input.group.frequency,
-      instructor_name: input.group.instructorName,
+      instructor_name: input.instructorName,
       class_time: input.group.classTime,
       service_code: serviceCode,
       service_label: serviceLabel,
@@ -328,6 +365,7 @@ export async function commitWorksheetImport(
   const schoolNameWarnings: SchoolNameResolutionWarning[] = [];
   const skippedEmptyGroups: SkippedEmptyWorksheetGroup[] = [];
   const schoolGroupLabels = new Set<string>();
+  const newSchoolsById = new Map<string, NewlyCreatedWorksheetSchool>();
 
   const { data: district, error: distErr } = await admin
     .from("pre_ets_districts")
@@ -436,6 +474,13 @@ export async function commitWorksheetImport(
       }
 
       if (!schoolId) {
+        const { data: existingSchool } = await admin
+          .from("pre_ets_schools")
+          .select("id")
+          .eq("district_id", districtId)
+          .eq("name", schoolName)
+          .maybeSingle();
+
         const { data: school, error: schoolErr } = await admin
           .from("pre_ets_schools")
           .upsert(
@@ -451,7 +496,22 @@ export async function commitWorksheetImport(
 
         if (schoolErr || !school) continue;
         schoolId = school.id as string;
+        if (!existingSchool?.id) {
+          newSchoolsById.set(schoolId, {
+            schoolId,
+            schoolName,
+          });
+        }
       }
+
+      const instructorNameForGroup = await resolveInstructorNameForProgramGroupImport(
+        admin,
+        {
+          schoolId,
+          serviceMonth: parsed.serviceMonth,
+          spreadsheetInstructorName: group.instructorName,
+        }
+      );
 
       const programGroupId = await upsertProgramGroup(admin, {
         schoolId,
@@ -460,6 +520,7 @@ export async function commitWorksheetImport(
         serviceMonth: parsed.serviceMonth,
         group,
         settings,
+        instructorName: instructorNameForGroup,
       });
 
       if (!programGroupId) continue;
@@ -744,16 +805,9 @@ export async function commitWorksheetImport(
     parsed.serviceMonth
   );
 
-  try {
-    const assignmentSync = await syncPreEtsSchoolAssignmentsFromSpreadsheet(admin, {
-      serviceMonth: parsed.serviceMonth,
-      districtId,
-    });
-    authMatchStats.instructorSchoolsAssigned = assignmentSync.schoolsUpdated;
-    authMatchStats.instructorNamesIgnored = assignmentSync.namesIgnored;
-  } catch {
-    // Assignment sync must not block roster commit.
-  }
+  // Spreadsheet instructor names must never create/change school assignments.
+  authMatchStats.instructorSchoolsAssigned = 0;
+  authMatchStats.instructorNamesIgnored = 0;
 
   let servingMetrics: PreEtsServingMetricsMonth | null = null;
   try {
@@ -819,6 +873,9 @@ export async function commitWorksheetImport(
     serviceMonth: parsed.serviceMonth,
     districtNumber: parsed.districtNumber,
     servingMetrics,
+    newSchools: [...newSchoolsById.values()].sort((a, b) =>
+      a.schoolName.localeCompare(b.schoolName)
+    ),
   };
 }
 

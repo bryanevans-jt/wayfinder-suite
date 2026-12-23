@@ -2,6 +2,10 @@
 
 import type { ParsedDistrictWorksheet } from "@wayfinder/supabase/pre-ets-worksheet-parser";
 import {
+  PreEtsNewSchoolInstructorsPrompt,
+  type NewSchoolForInstructorPrompt,
+} from "@/components/pre-ets-new-school-instructors-prompt";
+import {
   PRE_ETS_TEST_ROSTER_ZIP_CHUNK_SIZE,
   preEtsTestRosterZipDownloadUrl,
   preEtsTestRosterZipPartCount,
@@ -94,7 +98,16 @@ export function PreEtsWorksheetPanel() {
   const [rosterExportProgress, setRosterExportProgress] = useState<string | null>(null);
   const [testRosterList, setTestRosterList] = useState<TestRosterRow[] | null>(null);
   const [servingMetrics, setServingMetrics] = useState<ServingMetricsSummary | null>(null);
+  const [newSchoolsPrompt, setNewSchoolsPrompt] = useState<NewSchoolForInstructorPrompt[]>([]);
   const rosterSequentialCancelRef = useRef(false);
+
+  function maybePromptNewSchoolInstructors(
+    schools: NewSchoolForInstructorPrompt[] | undefined | null
+  ) {
+    if (schools && schools.length > 0) {
+      setNewSchoolsPrompt(schools);
+    }
+  }
 
   const loadServingMetrics = useCallback(async () => {
     const res = await fetch("/api/pre-ets/serving-metrics?allSchoolYears=1");
@@ -180,6 +193,7 @@ export function PreEtsWorksheetPanel() {
         error?: string;
         parsed?: ParsedDistrictWorksheet;
         schoolGroupLabels?: string[];
+        newSchools?: NewSchoolForInstructorPrompt[];
       }>;
       ytdWarnings?: YtdWarning[];
       authMatchStats?: AuthMatchStats | null;
@@ -187,6 +201,7 @@ export function PreEtsWorksheetPanel() {
       schoolNameWarnings?: SchoolNameWarning[];
       skippedEmptyGroups?: SkippedEmptyGroup[];
       servingMetrics?: ServingMetricsSummary | null;
+      newSchools?: NewSchoolForInstructorPrompt[];
       archivedToDrive?: boolean;
       archiveError?: string | null;
       error?: string;
@@ -250,6 +265,12 @@ export function PreEtsWorksheetPanel() {
               badRows.length ? ` ${badRows.length} tab(s) skipped — see flags below.` : ""
             }${testingOverrideEnabled ? " Testing override is ON." : ""}`
       );
+      if (data.committed) {
+        maybePromptNewSchoolInstructors(
+          data.newSchools ??
+            okRows.flatMap((d) => d.newSchools ?? [])
+        );
+      }
       setPreview(null);
       void load();
       return;
@@ -283,6 +304,7 @@ export function PreEtsWorksheetPanel() {
             : ""
         }`
       );
+      maybePromptNewSchoolInstructors(data.newSchools);
       setPreview(null);
       void load();
       return;
@@ -317,6 +339,7 @@ export function PreEtsWorksheetPanel() {
       schoolNameWarnings?: SchoolNameWarning[];
       skippedEmptyGroups?: SkippedEmptyGroup[];
       servingMetrics?: ServingMetricsSummary | null;
+      newSchools?: NewSchoolForInstructorPrompt[];
       archivedToDrive?: boolean;
       archiveError?: string | null;
       error?: string;
@@ -356,6 +379,7 @@ export function PreEtsWorksheetPanel() {
           data.archivedToDrive ? " Archived to Google Drive." : ""
         }`
       );
+      maybePromptNewSchoolInstructors(data.newSchools);
       void load();
       return;
     }
@@ -387,6 +411,7 @@ export function PreEtsWorksheetPanel() {
           : ""
       }`
     );
+    maybePromptNewSchoolInstructors(data.newSchools);
     setPreview(null);
     void load();
   }
@@ -874,14 +899,6 @@ export function PreEtsWorksheetPanel() {
               <dt className="text-brand-black/55">Pending auths remaining (district)</dt>
               <dd className="font-semibold">{authMatchStats.pendingAuthsRemaining}</dd>
             </div>
-            <div>
-              <dt className="text-brand-black/55">School assignments updated (spreadsheet)</dt>
-              <dd className="font-semibold">{authMatchStats.instructorSchoolsAssigned ?? 0}</dd>
-            </div>
-            <div>
-              <dt className="text-brand-black/55">Instructor names ignored (no profile)</dt>
-              <dd className="font-semibold">{authMatchStats.instructorNamesIgnored ?? 0}</dd>
-            </div>
           </dl>
         </div>
       ) : null}
@@ -993,6 +1010,13 @@ export function PreEtsWorksheetPanel() {
           </tbody>
         </table>
       </div>
+
+      {newSchoolsPrompt.length > 0 ? (
+        <PreEtsNewSchoolInstructorsPrompt
+          schools={newSchoolsPrompt}
+          onClose={() => setNewSchoolsPrompt([])}
+        />
+      ) : null}
     </section>
   );
 }

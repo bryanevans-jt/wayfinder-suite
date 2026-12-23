@@ -135,7 +135,7 @@ export function PreEtsSetupPanel() {
     void load();
   }
 
-  async function importCsv(applyAssignments: boolean) {
+  async function importCsv(linkSchools: boolean) {
     if (!csvText.trim()) {
       setError("Paste CSV rows first.");
       return;
@@ -146,7 +146,7 @@ export function PreEtsSetupPanel() {
     const res = await fetch("/api/pre-ets/setup/bulk", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ csv: csvText, applyAssignments }),
+      body: JSON.stringify({ csv: csvText, applyAssignments: linkSchools }),
     });
     const data = (await res.json()) as {
       imported?: number;
@@ -164,15 +164,16 @@ export function PreEtsSetupPanel() {
       data.errors?.length ? ` ${data.errors.length} row(s) skipped.` : "";
     setMessage(
       `Imported ${data.imported ?? 0} row(s).` +
-        (data.schoolsLinked ? ` Linked ${data.schoolsLinked} school(s).` : "") +
-        (applyAssignments ? ` Synced ${data.assignmentsApplied ?? 0} staff assignment(s).` : "") +
+        (linkSchools && data.schoolsLinked
+          ? ` Linked ${data.schoolsLinked} school(s).`
+          : "") +
         errNote
     );
     setCsvText("");
     void load();
   }
 
-  async function applyAssignments() {
+  async function linkSchoolsFromSetup() {
     setBusy(true);
     setError(null);
     const res = await fetch("/api/pre-ets/setup/apply-assignments", { method: "POST" });
@@ -183,11 +184,11 @@ export function PreEtsSetupPanel() {
     };
     setBusy(false);
     if (!res.ok) {
-      setError(data.error ?? "Could not apply assignments.");
+      setError(data.error ?? "Could not link schools.");
       return;
     }
     setMessage(
-      `Linked ${data.schoolsLinked ?? 0} school(s) from class setup and synced ${data.applied ?? 0} staff assignment(s).`
+      `Linked ${data.schoolsLinked ?? 0} school(s) from class setup. Staff instructors are set on the Assignments tab.`
     );
   }
 
@@ -212,9 +213,7 @@ export function PreEtsSetupPanel() {
       `Loaded ${data.imported ?? 0} school row(s) from your regional chat setup.` +
         (data.errors?.length ? ` ${data.errors.length} row(s) skipped.` : "") +
         (data.schoolsLinked ? ` Linked ${data.schoolsLinked} school(s).` : "") +
-        (data.assignmentsApplied
-          ? ` Synced ${data.assignmentsApplied} staff assignment(s) where Wayfinder profiles matched.`
-          : "")
+        " Set instructors on the Assignments tab."
     );
     void load();
   }
@@ -226,7 +225,7 @@ export function PreEtsSetupPanel() {
         <p className="mt-1 max-w-3xl text-sm text-brand-black/65">
           Plan schools, Transition Specialists, and requested class days/times before Accounts
           uploads district worksheets. When a worksheet is committed, matching schools link
-          automatically and TS/supervisor assignments can sync to staff assignments.
+          automatically. Staff school instructors are set only on the Assignments tab.
           {schoolYear ? (
             <>
               {" "}
@@ -303,15 +302,15 @@ export function PreEtsSetupPanel() {
             className="rounded-lg bg-brand-green px-3 py-1.5 text-sm font-semibold text-white"
             onClick={() => void importCsv(true)}
           >
-            Import + apply linked assignments
+            Import + link schools
           </button>
           <button
             type="button"
             disabled={busy}
             className="rounded-lg border border-brand-gold px-3 py-1.5 text-sm font-semibold text-brand-gold"
-            onClick={() => void applyAssignments()}
+            onClick={() => void linkSchoolsFromSetup()}
           >
-            Apply linked assignments
+            Link schools
           </button>
         </div>
       </div>

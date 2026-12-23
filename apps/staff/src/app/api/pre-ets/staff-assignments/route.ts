@@ -4,6 +4,7 @@ import {
   clearPreEtsPrimaryInstructorForSchool,
   isPreEtsAssignmentPickerRole,
   loadPreEtsRosterSchoolsForServiceMonth,
+  propagatePreEtsAssignmentInstructorToProgramGroups,
 } from "@wayfinder/supabase/pre-ets-staff-assignments";
 import { replacePreEtsPrimaryInstructorForSchool } from "@wayfinder/supabase/pre-ets-instructor-match";
 import { isPreEtsApiError, requirePreEtsApi } from "@/lib/pre-ets-api-auth";
@@ -92,12 +93,16 @@ export async function POST(request: Request) {
       const userId = typeof body.userId === "string" ? body.userId.trim() : "";
       if (!userId) {
         await clearPreEtsPrimaryInstructorForSchool(admin, body.schoolId);
+        await propagatePreEtsAssignmentInstructorToProgramGroups(admin, {
+          schoolId: body.schoolId,
+          instructorName: null,
+        });
         return NextResponse.json({ ok: true, cleared: true });
       }
 
       const { data: profile, error: profileError } = await admin
         .from("profiles")
-        .select("id, role, is_active")
+        .select("id, full_name, role, is_active")
         .eq("id", userId)
         .maybeSingle();
 
@@ -120,6 +125,11 @@ export async function POST(request: Request) {
       await replacePreEtsPrimaryInstructorForSchool(admin, {
         schoolId: body.schoolId,
         userId,
+      });
+      const displayName = (profile.full_name as string | null)?.trim() || null;
+      await propagatePreEtsAssignmentInstructorToProgramGroups(admin, {
+        schoolId: body.schoolId,
+        instructorName: displayName,
       });
       return NextResponse.json({ ok: true, schoolId: body.schoolId, userId });
     }

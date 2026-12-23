@@ -185,7 +185,7 @@ export async function upsertPreEtsPrimarySchoolAssignment(
   );
 }
 
-/** One primary Transition Specialist / Instructor per school — spreadsheet is source of truth. */
+/** One primary Transition Specialist / Instructor / Supervisor per school (Assignments tab). */
 export async function replacePreEtsPrimaryInstructorForSchool(
   admin: SupabaseClient,
   input: { schoolId: string; userId: string }

@@ -10,9 +10,9 @@ export type AuthMatchStats = {
   authorizationsCreated: number;
   rosterEntriesUpdated: number;
   unmatchedStudents: Array<{ participantId: string; fullName: string; reason: string }>;
-  /** Schools whose primary staff assignment was set from a matched spreadsheet instructor. */
+  /** @deprecated Always 0 — spreadsheet no longer updates school assignments. */
   instructorSchoolsAssigned: number;
-  /** Spreadsheet instructor names skipped (no Transition Specialist / Instructor profile). */
+  /** @deprecated Always 0 — spreadsheet no longer updates school assignments. */
   instructorNamesIgnored: number;
   pendingAuthsRemaining: number;
 };

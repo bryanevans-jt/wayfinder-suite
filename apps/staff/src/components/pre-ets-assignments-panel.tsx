@@ -41,8 +41,6 @@ export function PreEtsAssignmentsPanel() {
   const [message, setMessage] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [classSetupRows, setClassSetupRows] = useState<ClassSetupRow[]>([]);
-  const [syncBusy, setSyncBusy] = useState(false);
-  const [syncMonth, setSyncMonth] = useState(() => currentLocalMonthKey());
 
   const load = useCallback(async () => {
     setLoadError(null);
@@ -110,73 +108,23 @@ export function PreEtsAssignmentsPanel() {
     void load();
   }
 
-  async function syncFromWorksheetInstructors() {
-    setSyncBusy(true);
-    setMessage(null);
-    const res = await fetch("/api/pre-ets/instructors/sync-assignments", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ serviceMonth: syncMonth }),
-    });
-    const data = (await res.json()) as {
-      processed?: number;
-      schoolsUpdated?: number;
-      namesIgnored?: number;
-      error?: string;
-    };
-    setSyncBusy(false);
-    if (!res.ok) {
-      setMessage(data.error ?? "Assignment sync failed.");
-      void load();
-      return;
-    }
-    setMessage(
-      `Updated primary assignments for ${data.schoolsUpdated ?? 0} school(s) from spreadsheet instructor names (${data.processed ?? 0} group row(s) scanned; ${data.namesIgnored ?? 0} name(s) skipped with no Transition Specialist / Instructor profile).`
-    );
-    void load();
-  }
-
-  async function syncFromClassSetup() {
-    setSyncBusy(true);
-    setMessage(null);
-    const res = await fetch("/api/pre-ets/setup/apply-assignments", { method: "POST" });
-    const data = (await res.json()) as {
-      applied?: number;
-      schoolsLinked?: number;
-      error?: string;
-    };
-    setSyncBusy(false);
-    setMessage(
-      res.ok
-        ? `Linked ${data.schoolsLinked ?? 0} school(s) and synced ${data.applied ?? 0} staff assignment(s) from class setup.`
-        : data.error ?? "Sync failed."
-    );
-    void load();
-  }
-
   return (
     <section className="space-y-4">
       <div>
         <h2 className="text-lg font-semibold text-brand-black">Staff school assignments</h2>
         <p className="mt-1 text-sm text-brand-black/65">
           Assign a Transition Specialist, Instructor, or Supervisor to each school with a roster
-          this month. Search and instructor school scoping use this mapping.
+          this month. Search and instructor school scoping use this mapping. Spreadsheet uploads and
+          class setup no longer change these assignments.
         </p>
       </div>
 
       {classSetupRows.length > 0 ? (
         <div className="space-y-3 rounded-xl border border-neutral-200 p-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="font-semibold text-brand-black">Class setup ({classSetupRows.length} rows)</h3>
-            <button
-              type="button"
-              disabled={syncBusy}
-              className="rounded-lg bg-brand-green px-3 py-1.5 text-sm font-semibold text-white"
-              onClick={() => void syncFromClassSetup()}
-            >
-              {syncBusy ? "Syncing…" : "Sync from class setup"}
-            </button>
-          </div>
+          <h3 className="font-semibold text-brand-black">Class setup ({classSetupRows.length} rows)</h3>
+          <p className="text-xs text-brand-black/65">
+            Reference only — use the pickers below to set each school&apos;s instructor.
+          </p>
           <div className="overflow-x-auto">
             <table className="min-w-full text-left text-xs">
               <thead className="text-brand-black/60">
@@ -296,31 +244,6 @@ export function PreEtsAssignmentsPanel() {
             )}
           </tbody>
         </table>
-      </div>
-
-      <div className="flex flex-wrap items-end gap-3 rounded-xl border border-neutral-200 bg-neutral-50 p-4 text-sm">
-        <label className="block">
-          <span className="font-medium">Update from spreadsheet</span>
-          <input
-            type="month"
-            className="mt-1 block rounded-lg border border-neutral-300 px-2 py-1.5"
-            value={syncMonth}
-            onChange={(e) => setSyncMonth(e.target.value)}
-          />
-        </label>
-        <button
-          type="button"
-          disabled={syncBusy}
-          className="rounded-lg border border-brand-green bg-white px-3 py-2 text-sm font-semibold text-brand-green"
-          onClick={() => void syncFromWorksheetInstructors()}
-        >
-          {syncBusy ? "Working…" : "Update assignments from spreadsheet"}
-        </button>
-        <p className="max-w-md text-xs text-brand-black/65">
-          Sets each school&apos;s primary assignment from the instructor on committed worksheet
-          rows. Names that are not an active Transition Specialist or Instructor profile are
-          ignored.
-        </p>
       </div>
     </section>
   );

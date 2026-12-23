@@ -42,6 +42,7 @@ type DistrictUploadResult =
       schoolNameWarnings?: unknown[];
       skippedEmptyGroups?: SkippedEmptyWorksheetGroup[];
       servingMetrics?: unknown;
+      newSchools?: Array<{ schoolId: string; schoolName: string }>;
       archivedToDrive?: boolean;
       archiveError?: string | null;
     }
@@ -210,6 +211,7 @@ export async function POST(request: Request) {
           schoolNameWarnings: commit.schoolNameWarnings,
           skippedEmptyGroups: commit.skippedEmptyGroups,
           servingMetrics: commit.servingMetrics,
+          newSchools: commit.newSchools ?? [],
           archivedToDrive: archive.ok,
           archiveError: archive.ok ? null : archive.error,
         });
@@ -242,6 +244,8 @@ export async function POST(request: Request) {
       );
     }
 
+    const newSchools = successes.flatMap((s) => s.newSchools ?? []);
+
     if (workbook.sheets.length === 1 && successes.length === 1) {
       const one = successes[0]!;
       return NextResponse.json({
@@ -255,6 +259,7 @@ export async function POST(request: Request) {
         schoolNameWarnings: one.schoolNameWarnings,
         skippedEmptyGroups: one.skippedEmptyGroups,
         servingMetrics: one.servingMetrics,
+        newSchools,
         archivedToDrive: one.archivedToDrive,
         archiveError: one.archiveError,
         uploadFormat: workbook.format,
@@ -268,6 +273,7 @@ export async function POST(request: Request) {
       committed: successes.every((s) => s.committed),
       importCount: successes.length,
       failedCount: failures.length,
+      newSchools,
     });
   } catch (err) {
     return respondWithLoggedError("staff", route, err, {

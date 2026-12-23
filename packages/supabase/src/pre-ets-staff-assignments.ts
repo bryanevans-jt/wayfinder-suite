@@ -6,6 +6,98 @@ export type PreEtsSchoolInstructor = {
   fullName: string | null;
 };
 
+/**
+ * Service months on or after this date use Assignments-tab instructors for
+ * Schools & groups (current/future) and stamp `pre_ets_program_groups.instructor_name`
+ * as the per-month record. Months before this stay frozen worksheet text.
+ */
+export const PRE_ETS_ASSIGNMENT_INSTRUCTOR_RECORD_FROM = "2027-01-01";
+
+/** Normalize a service month to YYYY-MM-01 for comparisons. */
+export function normalizePreEtsAssignmentServiceMonthKey(month: string): string {
+  const trimmed = month.trim();
+  if (/^\d{4}-\d{2}$/.test(trimmed)) return `${trimmed}-01`;
+  return trimmed.slice(0, 10);
+}
+
+/** True for Oct–Dec 2026 (and any earlier month): keep stored worksheet instructor text. */
+export function preEtsServiceMonthUsesFrozenWorksheetInstructor(
+  serviceMonth: string
+): boolean {
+  return (
+    normalizePreEtsAssignmentServiceMonthKey(serviceMonth) <
+    PRE_ETS_ASSIGNMENT_INSTRUCTOR_RECORD_FROM
+  );
+}
+
+/** Local calendar YYYY-MM-01 (matches Assignments tab month inputs). */
+export function currentPreEtsServiceMonthKey(now = new Date()): string {
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-01`;
+}
+
+/**
+ * Earliest service month whose program-group `instructor_name` may be rewritten when
+ * an Assignments-tab (or new-school prompt) primary changes. Past months and all
+ * months before January 2027 are never updated.
+ */
+export function preEtsAssignmentInstructorPropagateFromMonth(
+  asOf: Date = new Date()
+): string {
+  const current = currentPreEtsServiceMonthKey(asOf);
+  return current < PRE_ETS_ASSIGNMENT_INSTRUCTOR_RECORD_FROM
+    ? PRE_ETS_ASSIGNMENT_INSTRUCTOR_RECORD_FROM
+    : current;
+}
+
+/**
+ * Schools & groups Instructor column:
+ * - before Jan 2027: stored `instructor_name` (including blanks)
+ * - Jan 2027+ past months: stored `instructor_name` snapshot
+ * - Jan 2027+ current/future: Assignments-tab primary name (blank if unassigned)
+ */
+export function resolvePreEtsPipelineInstructorDisplay(input: {
+  serviceMonth: string;
+  storedInstructorName: string | null | undefined;
+  assignmentInstructorName: string | null | undefined;
+  asOf?: Date;
+}): string | null {
+  const month = normalizePreEtsAssignmentServiceMonthKey(input.serviceMonth);
+  const stored = input.storedInstructorName ?? null;
+
+  if (month < PRE_ETS_ASSIGNMENT_INSTRUCTOR_RECORD_FROM) {
+    return stored;
+  }
+
+  const current = currentPreEtsServiceMonthKey(input.asOf);
+  if (month < current) {
+    return stored;
+  }
+
+  const assigned = (input.assignmentInstructorName ?? "").trim();
+  return assigned || null;
+}
+
+/**
+ * Write the school's current primary instructor display name onto program groups for
+ * the current service month and future months (never before Jan 2027 or past months).
+ */
+export async function propagatePreEtsAssignmentInstructorToProgramGroups(
+  admin: SupabaseClient,
+  input: {
+    schoolId: string;
+    instructorName: string | null;
+    asOf?: Date;
+  }
+): Promise<void> {
+  const fromMonth = preEtsAssignmentInstructorPropagateFromMonth(input.asOf);
+  const { error } = await admin
+    .from("pre_ets_program_groups")
+    .update({ instructor_name: input.instructorName })
+    .eq("school_id", input.schoolId)
+    .gte("service_month", fromMonth);
+  if (error) throw new Error(error.message);
+}
+
 /** Active staff roles eligible for the Assignments-tab instructor picker. */
 export const PRE_ETS_ASSIGNMENT_PICKER_ROLES = [
   "transition_specialist",

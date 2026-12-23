@@ -5,7 +5,6 @@ import {
   normalizeInstructorNameForLookup,
   PRE_ETS_CLASS_SETUP_TS_ROLES,
   resolvePreEtsStaffProfileByName,
-  upsertPreEtsPrimarySchoolAssignment,
 } from "./pre-ets-instructor-match";
 import { expandSchoolAbbreviation, pickBestSchoolNameMatch } from "./pre-ets-school-name-match";
 import { canonicalizeWorksheetSchoolName } from "./pre-ets-worksheet-known-schools";
@@ -443,14 +442,9 @@ export async function linkPreEtsClassSetupToSchool(
         .is("class_time", null);
     }
 
-    await applyPreEtsClassSetupAssignmentsForRow(admin, {
-      schoolId: input.schoolId,
-      row: {
-        transition_specialist_user_id: transitionSpecialistUserId,
-        regional_supervisor_user_id: null,
-      },
-      setupId: row.id as string,
-    });
+    // School assignments are managed only on the Assignments tab (or new-school
+    // prompt). Class setup may link schools / class times but must not write
+    // pre_ets_staff_school_assignments.
   }
 }
 
@@ -546,47 +540,10 @@ export async function linkClassSetupRowsToSchools(
   return { linked };
 }
 
-async function applyPreEtsClassSetupAssignmentsForRow(
-  admin: SupabaseClient,
-  input: {
-    schoolId: string;
-    setupId: string;
-    row: {
-      transition_specialist_user_id: string | null;
-      regional_supervisor_user_id?: string | null;
-    };
-  }
-): Promise<void> {
-  const { data: setup } = await admin
-    .from("pre_ets_class_setup")
-    .select("regional_supervisor_user_id, transition_specialist_user_id")
-    .eq("id", input.setupId)
-    .maybeSingle();
-
-  const tsUserId =
-    setup?.transition_specialist_user_id ?? input.row.transition_specialist_user_id;
-  const supervisorUserId = setup?.regional_supervisor_user_id ?? null;
-
-  if (tsUserId) {
-    await upsertPreEtsPrimarySchoolAssignment(admin, {
-      schoolId: input.schoolId,
-      userId: tsUserId,
-    });
-  }
-
-  if (supervisorUserId) {
-    await admin.from("pre_ets_staff_school_assignments").upsert(
-      {
-        school_id: input.schoolId,
-        user_id: supervisorUserId,
-        assignment_role: "supervisor",
-      },
-      { onConflict: "school_id,user_id,assignment_role" }
-    );
-  }
-}
-
-/** Apply all linked setup rows to staff school assignments. */
+/**
+ * Link class-setup rows to schools. Does not create or change
+ * `pre_ets_staff_school_assignments` — those are Assignments-tab only.
+ */
 export async function applyPreEtsClassSetupAssignments(
   admin: SupabaseClient,
   schoolYear?: string
@@ -595,24 +552,7 @@ export async function applyPreEtsClassSetupAssignments(
   const year = schoolYear?.trim() || settings.school_year;
 
   const { linked: schoolsLinked } = await linkClassSetupRowsToSchools(admin, year);
-
-  const { data: rows } = await admin
-    .from("pre_ets_class_setup")
-    .select("id, school_id, transition_specialist_user_id, regional_supervisor_user_id")
-    .eq("school_year", year)
-    .not("school_id", "is", null);
-
-  let applied = 0;
-  for (const row of rows ?? []) {
-    if (!row.school_id) continue;
-    await applyPreEtsClassSetupAssignmentsForRow(admin, {
-      schoolId: row.school_id as string,
-      setupId: row.id as string,
-      row: row as { transition_specialist_user_id: string | null },
-    });
-    applied++;
-  }
-  return { applied, schoolsLinked };
+  return { applied: 0, schoolsLinked };
 }
 
 function parseClassSetupCsvLine(line: string): string[] {

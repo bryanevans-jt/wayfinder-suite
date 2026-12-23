@@ -10,7 +10,12 @@ import {
   shouldOmitEmptySchoolShell,
 } from "./pre-ets-empty-pipeline-shells";
 import { normalizePreEtsServiceMonth } from "./pre-ets-service-month";
-import { loadPreEtsAssignedSchoolIds } from "./pre-ets-staff-assignments";
+import {
+  loadPreEtsAssignedSchoolIds,
+  loadPreEtsAssignmentInstructorsBySchoolIds,
+  preEtsServiceMonthUsesFrozenWorksheetInstructor,
+  resolvePreEtsPipelineInstructorDisplay,
+} from "./pre-ets-staff-assignments";
 import {
   authorizationMatchesProgramGroupHeader,
 } from "./pre-ets-program-group-roster";
@@ -302,6 +307,28 @@ export async function loadPreEtsSchoolPipeline(
     }
   }
 
+  const assignmentInstructorsBySchool = preEtsServiceMonthUsesFrozenWorksheetInstructor(
+    serviceMonth
+  )
+    ? null
+    : await loadPreEtsAssignmentInstructorsBySchoolIds(admin, schoolIds);
+
+  const instructorDisplayForSchool = (
+    schoolId: string,
+    storedInstructorName: string | null
+  ): string | null => {
+    const instructors = assignmentInstructorsBySchool?.get(schoolId);
+    // Assignments tab source of truth is the primary picker (blank = unassigned).
+    const assignmentInstructorName = instructors?.primaryUserId
+      ? instructors.instructorNames[0] ?? null
+      : null;
+    return resolvePreEtsPipelineInstructorDisplay({
+      serviceMonth,
+      storedInstructorName,
+      assignmentInstructorName,
+    });
+  };
+
   for (const school of schools) {
     const schoolId = school.id;
     const schoolName = school.name;
@@ -333,7 +360,7 @@ export async function loadPreEtsSchoolPipeline(
         authType: null,
         fieldReleasedAt: null,
         serviceCode: null,
-        instructorName: null,
+        instructorName: instructorDisplayForSchool(schoolId, null),
         classTime: null,
         hidden: false,
         mergedIntoProgramGroupId: null,
@@ -348,13 +375,14 @@ export async function loadPreEtsSchoolPipeline(
       const mergedIntoGroupName = mergedIntoId
         ? mergeTargetNames.get(mergedIntoId) ?? null
         : null;
+      const storedInstructorName = (group.instructor_name as string | null) ?? null;
       const base = {
         schoolId,
         schoolName,
         groupName: (group.group_name as string) || schoolName,
         programGroupId: group.id,
         serviceMonth,
-        instructorName: (group.instructor_name as string | null) ?? null,
+        instructorName: instructorDisplayForSchool(schoolId, storedInstructorName),
         classTime: (group.class_time as string | null) ?? null,
         hidden: Boolean(group.hidden_at),
         mergedIntoProgramGroupId: mergedIntoId,
