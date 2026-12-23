@@ -194,6 +194,10 @@ describe("director role helpers", () => {
       true
     );
     assert.equal(
+      isDirectorMutationAllowedPath("/api/clients/x/stage", "vocational_director"),
+      true
+    );
+    assert.equal(
       isDirectorMutationAllowedPath("/api/portal/assignments", "vocational_director"),
       true
     );
@@ -211,6 +215,11 @@ describe("director role helpers", () => {
     );
     assert.equal(
       isDirectorMutationAllowedPath("/api/portal/users", "vocational_director"),
+      false
+    );
+    // Client page server actions stay blocked; stage saves use /api/clients/.../stage.
+    assert.equal(
+      isDirectorMutationAllowedPath("/dashboard/clients/x", "vocational_director"),
       false
     );
   });

@@ -7,7 +7,6 @@ import {
 } from "@wayfinder/supabase/client-archive";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState, useTransition } from "react";
-import { updateClientCurrentStage } from "./actions";
 
 export type MilestoneOption = { id: string; title: string; order_index: number };
 
@@ -55,7 +54,19 @@ export function ClientStageForm({
     }
     startTransition(async () => {
       try {
-        await updateClientCurrentStage(clientId, value);
+        // POST under /api/clients so vocational directors clear the mutation
+        // allow-list without exposing other client-page server actions.
+        const res = await fetch(`/api/clients/${encodeURIComponent(clientId)}/stage`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ milestoneId: value }),
+        });
+        const payload = (await res.json().catch(() => null)) as
+          | { ok?: boolean; error?: string }
+          | null;
+        if (!res.ok || !payload?.ok) {
+          throw new Error(payload?.error ?? "We could not save this stage.");
+        }
         router.refresh();
       } catch (e) {
         setError(friendlyClientError(e));

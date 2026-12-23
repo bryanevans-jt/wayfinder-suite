@@ -16,6 +16,7 @@ import { assertNotPreviewMutation } from "@wayfinder/supabase/preview-server";
 import { revalidatePath } from "next/cache";
 import { assertStaffClientWriteAccess } from "@/lib/es-client-access";
 import { saveClientContactLog } from "@/lib/save-client-contact-log";
+import { updateClientStageForAdmin } from "@/lib/update-client-stage";
 import { createServiceRoleClient } from "@wayfinder/supabase/admin-server";
 import { processEmploymentCelebration } from "@wayfinder/supabase/employment-celebrations";
 import { advanceIjpClientToWorkingAfterHire } from "@wayfinder/supabase";
@@ -92,63 +93,10 @@ export async function addClientContactLog(
 export async function updateClientCurrentStage(clientId: string, milestoneId: string) {
   await assertNotPreviewMutation();
   const { admin } = await assertStaffClientWriteAccess(clientId);
-
-  const { data: client, error: clientErr } = await admin
-    .from("clients")
-    .select("id, current_service_id, current_stage_id, full_name, contact_email")
-    .eq("id", clientId)
-    .maybeSingle();
-
-  if (clientErr || !client?.current_service_id) {
-    throw new Error("Client not found or has no service");
+  const result = await updateClientStageForAdmin(admin, clientId, milestoneId);
+  if (!result.ok) {
+    throw new Error(result.error);
   }
-
-  const { data: milestone, error: msErr } = await admin
-    .from("service_milestones")
-    .select("id, title")
-    .eq("id", milestoneId)
-    .eq("service_id", client.current_service_id)
-    .maybeSingle();
-
-  if (msErr || !milestone) {
-    throw new Error("Invalid milestone for this client’s service");
-  }
-
-  const prevStageId = client.current_stage_id as string | null;
-  let prevTitle = "";
-  if (prevStageId) {
-    const { data: prev } = await admin
-      .from("service_milestones")
-      .select("title")
-      .eq("id", prevStageId)
-      .maybeSingle();
-    prevTitle = String(prev?.title ?? "");
-  }
-
-  const { error: updErr } = await admin
-    .from("clients")
-    .update({
-      current_stage_id: milestoneId,
-      last_activity_at: new Date().toISOString(),
-    })
-    .eq("id", clientId);
-
-  if (updErr) {
-    throw new Error(updErr.message ?? "Update failed");
-  }
-
-  const nextTitle = String(milestone.title ?? "");
-  const fromIntake =
-    /phase\s*1\s*:\s*intake/i.test(prevTitle) || /^needs\s+intake$/i.test(prevTitle.trim());
-  const leftIntake =
-    fromIntake &&
-    !/phase\s*1\s*:\s*intake/i.test(nextTitle) &&
-    !/^needs\s+intake$/i.test(nextTitle.trim());
-  if (leftIntake) {
-    const { markIntakeReadyToBill } = await import("@wayfinder/supabase/intake-billing");
-    await markIntakeReadyToBill(admin, { clientId, reason: "intake_stage" });
-  }
-
   revalidateClientPaths(clientId);
 }
 
