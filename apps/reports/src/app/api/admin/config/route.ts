@@ -22,7 +22,16 @@ export async function GET() {
     if (error) return reportApiLoggedError(route, error, actor);
 
     const cfg = data || {
-      drive_folders: { se_monthly: '', vpr_default: '', vpr_by_stage: {}, jtsg_vmr: '', evf: '', jtsg_tsvs: '', signature_temp: '' },
+      drive_folders: {
+        se_monthly: '',
+        vpr_default: '',
+        vpr_by_stage: {},
+        jtsg_vmr: '',
+        evf: '',
+        jtsg_tsvs: '',
+        intake_forms: '',
+        signature_temp: '',
+      },
       doc_templates: { se_monthly: '', vpr: '', jtsg_vmr: '', evf: '', jtsg_tsvs: '' },
       report_notification_recipients: [],
     };

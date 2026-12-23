@@ -6,7 +6,15 @@ import type { TagSchemaField } from '@/lib/tag-schema';
 import { parseTagSchema } from '@/lib/tag-schema';
 
 type ReportingState = 'GA' | 'TN';
-type GaReportType = 'seMonthly2027' | 'seMonthly' | 'seTimeSheet' | 'vpr' | 'jtsgvmr' | 'evf' | 'jtsgtsvs';
+type GaReportType =
+  | 'seMonthly2027'
+  | 'seMonthly'
+  | 'seTimeSheet'
+  | 'vpr'
+  | 'jtsgvmr'
+  | 'evf'
+  | 'jtsgtsvs'
+  | 'intakeForms';
 
 type GaReport = {
   slug: GaReportType;
@@ -49,6 +57,8 @@ interface Props {
   onSelectBuiltin: (slug: string) => void;
   onSelectTn: (report: TnReportSelection) => void;
   onBack: () => void;
+  /** When false, hide "Change state" (single-state deployments). */
+  showChangeState?: boolean;
 }
 
 export function ReportSelection({
@@ -58,6 +68,7 @@ export function ReportSelection({
   onSelectBuiltin,
   onSelectTn,
   onBack,
+  showChangeState = true,
 }: Props) {
   const [gaReports, setGaReports] = useState<GaReport[]>([]);
   const [builtinReports, setBuiltinReports] = useState<BuiltinReport[]>([]);
@@ -104,9 +115,11 @@ export function ReportSelection({
   return (
     <div className="flex flex-col items-center min-h-screen bg-gray-50 p-4">
       <div className="bg-white p-8 rounded-2xl shadow-lg w-full max-w-lg mt-10">
-        <button type="button" onClick={onBack} className="text-sm text-gray-500 hover:text-green-600 mb-4">
-          ← Change state
-        </button>
+        {showChangeState ? (
+          <button type="button" onClick={onBack} className="text-sm text-gray-500 hover:text-green-600 mb-4">
+            ← Change state
+          </button>
+        ) : null}
         <h1 className="text-3xl font-bold mb-2 text-center text-green-800">
           {state === 'GA' ? 'Georgia reports' : 'Tennessee reports'}
         </h1>

@@ -43,6 +43,9 @@ const TnDynamicForm = dynamic(() =>
 const TnPdfUploadForm = dynamic(() =>
   import('@/components/reports/TnPdfUploadForm').then((module) => module.TnPdfUploadForm)
 );
+const IntakeForm = dynamic(() =>
+  import('@/components/reports/IntakeForm').then((module) => module.IntakeForm)
+);
 const ReviewAndSign = dynamic(() =>
   import('@/components/reports/ReviewAndSign').then((module) => module.ReviewAndSign)
 );
@@ -61,6 +64,7 @@ type Screen =
   | 'JTSG_VMR_FORM'
   | 'JTSG_TSVS_FORM'
   | 'EVF_FORM'
+  | 'INTAKE_FORM'
   | 'TN_FORM'
   | 'TN_PDF_UPLOAD'
   | 'TN_REVIEW_AND_SIGN'
@@ -76,7 +80,8 @@ type ReportType =
   | 'vpr'
   | 'jtsgvmr'
   | 'evf'
-  | 'jtsgtsvs';
+  | 'jtsgtsvs'
+  | 'intakeForms';
 
 function ReportsWorkspace() {
   const router = useRouter();
@@ -98,6 +103,8 @@ function ReportsWorkspace() {
   const [deepLinkHandled, setDeepLinkHandled] = useState(false);
   const [tnReport, setTnReport] = useState<TnReportSelection | null>(null);
   const [tnFieldLabels, setTnFieldLabels] = useState<Record<string, string>>({});
+  /** More than one reporting state → show state picker / "Change state". */
+  const [multiStateAvailable, setMultiStateAvailable] = useState(false);
 
   useEffect(() => {
     setEsName(user.displayName);
@@ -137,11 +144,37 @@ function ReportsWorkspace() {
       else if (report === 'evf') setScreen('EVF_FORM');
       else if (report === 'jtsgtsvs') {
         setScreen('JTSG_TSVS_FORM');
+      } else if (report === 'intakeForms') {
+        setScreen('INTAKE_FORM');
       }
     }
 
     setDeepLinkHandled(true);
   }, [loading, deepLinkHandled, searchParams]);
+
+  function resetToReportSelection(state: ReportingState = 'GA') {
+    setSelectedState(state);
+    setReportType('');
+    setTnReport(null);
+    setWayfinderClientId(null);
+    setAdHocClient(false);
+    setSubmitError(null);
+    setScreen('REPORT_SELECTION');
+  }
+
+  function resetAfterSubmission() {
+    if (multiStateAvailable) {
+      setSelectedState('');
+      setReportType('');
+      setTnReport(null);
+      setWayfinderClientId(null);
+      setAdHocClient(false);
+      setSubmitError(null);
+      setScreen('STATE_SELECTION');
+      return;
+    }
+    resetToReportSelection('GA');
+  }
 
   function afterClientSelected(selection: ClientSelection) {
     const specialistName = selection.esSpecialistName.trim() || esName;
@@ -243,6 +276,8 @@ function ReportsWorkspace() {
       setScreen('EVF_FORM');
     } else if (type === 'jtsgtsvs') {
       setScreen('JTSG_TSVS_FORM');
+    } else if (type === 'intakeForms') {
+      setScreen('INTAKE_FORM');
     }
   }
 
@@ -266,6 +301,7 @@ function ReportsWorkspace() {
       {screen === 'STATE_SELECTION' && (
         <StateSelector
           user={user}
+          onStatesLoaded={(states) => setMultiStateAvailable(states.length > 1)}
           onSelect={(state) => {
             setSelectedState(state);
             setScreen('REPORT_SELECTION');
@@ -277,6 +313,7 @@ function ReportsWorkspace() {
         <ReportSelection
           user={user}
           state={selectedState}
+          showChangeState={multiStateAvailable}
           onSelectGa={afterReportType}
           onSelectBuiltin={(slug) => {
             if (slug === 'vpr') {
@@ -498,6 +535,18 @@ function ReportsWorkspace() {
         />
       )}
 
+      {screen === 'INTAKE_FORM' && (
+        <IntakeForm
+          user={user}
+          onSuccess={(msg) => {
+            setMessage(msg);
+            setScreen('SUBMISSION_STATUS');
+          }}
+          onError={(msg) => setMessage(msg)}
+          onBack={() => setScreen('REPORT_SELECTION')}
+        />
+      )}
+
       {screen === 'REVIEW_AND_SIGN' &&
         (reportType === 'seMonthly' || reportType === 'seMonthly2027') && (
         <>
@@ -617,15 +666,7 @@ function ReportsWorkspace() {
         <SubmissionStatus
           message={message}
           onHome={() => router.push('/')}
-          onSubmitAnother={() => {
-            setScreen('STATE_SELECTION');
-            setReportType('');
-            setSelectedState('');
-            setTnReport(null);
-            setWayfinderClientId(null);
-            setAdHocClient(false);
-            setSubmitError(null);
-          }}
+          onSubmitAnother={resetAfterSubmission}
         />
       )}
     </div>

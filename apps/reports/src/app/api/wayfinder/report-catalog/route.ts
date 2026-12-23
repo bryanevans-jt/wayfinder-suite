@@ -14,6 +14,7 @@ const GA_REPORTS = [
   { slug: "jtsgvmr", name: "JTSG Vocational Monthly Reports", requiresClient: true, requiresSignature: true },
   { slug: "jtsgtsvs", name: "JTSG Time Sheet for Vocational Services", requiresClient: false, requiresSignature: false },
   { slug: "evf", name: "Employment Verification Form", requiresClient: false, requiresSignature: false },
+  { slug: "intakeForms", name: "Intake Forms", requiresClient: false, requiresSignature: false },
 ] as const;
 
 /** Same GA VPR flow (form, template, Drive stage folders) offered under Tennessee. */

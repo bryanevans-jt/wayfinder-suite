@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { SignOutButton } from '@/components/SignOutButton';
 import { ALL_VPR_SERVICE_STAGES } from '@/lib/constants';
+import { DEFAULT_INTAKE_FORMS_FOLDER_ID, formatServiceStageLabel } from '@/lib/intake';
 // TN catalog admin hidden while Georgia-only reporting is in effect.
 // import { TnCatalogAdmin } from '@/components/admin/TnCatalogAdmin';
 
@@ -246,15 +247,20 @@ export function AdminPortal({ userEmail, isSuperadmin }: Props) {
             { key: 'jtsg_vmr', label: 'JTSG Vocational Monthly Reports' },
             { key: 'evf', label: 'Employment Verification Form' },
             { key: 'jtsg_tsvs', label: 'JTSG Time Sheet' },
+            {
+              key: 'intake_forms',
+              label: 'Intake Forms',
+              placeholder: DEFAULT_INTAKE_FORMS_FOLDER_ID,
+            },
             { key: 'signature_temp', label: 'Signature Temp (for PDF generation)' },
-          ].map(({ key, label }) => (
+          ].map(({ key, label, placeholder }: { key: string; label: string; placeholder?: string }) => (
             <div key={key}>
               <label className="block text-sm font-medium text-gray-700 mb-1">{label}</label>
               <input
                 type="text"
                 value={(folders[key] as string) || ''}
                 onChange={(e) => updateFolder(key, e.target.value)}
-                placeholder="Drive folder ID"
+                placeholder={placeholder || 'Drive folder ID'}
                 className="w-full px-3 py-2 border rounded-lg"
               />
             </div>
@@ -263,7 +269,7 @@ export function AdminPortal({ userEmail, isSuperadmin }: Props) {
             <h3 className="text-sm font-medium text-gray-700 mb-2">VPR by Service Stage</h3>
             {ALL_VPR_SERVICE_STAGES.map((stage) => (
               <div key={stage} className="mb-2">
-                <label className="block text-xs text-gray-600">{stage}</label>
+                <label className="block text-xs text-gray-600">{formatServiceStageLabel(stage)}</label>
                 <input
                   type="text"
                   value={vprByStage[stage] || ''}

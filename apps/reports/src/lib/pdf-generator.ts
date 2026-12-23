@@ -8,6 +8,7 @@ type DriveFolders = {
   jtsg_vmr: string;
   evf: string;
   jtsg_tsvs: string;
+  intake_forms: string;
   signature_temp: string;
 };
 
