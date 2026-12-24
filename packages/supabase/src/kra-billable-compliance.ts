@@ -6,6 +6,7 @@ import {
 } from "./client-billable";
 import {
   buildAssigneeIdsByClientFromEvents,
+  buildKraExpectationAssigneeByClient,
   buildLastAssigneeByClientFromEvents,
   calendarMonthBoundsFromKey,
   type AssignmentEventRow,
@@ -14,6 +15,7 @@ import { clientCountsTowardKraExpected } from "./kra-authorization-month-overlap
 import {
   expectedBillableMinutesForClients,
   formatExpectedBillableHours,
+  kraVsPayrollMinutesForExpectationHolder,
 } from "./kra-billable-expected";
 import {
   buildKraUncountedHoursBreakdown,
@@ -28,6 +30,12 @@ import {
 } from "./kra-billable-settings";
 import { fetchAllPostgrestRows, fetchAllPostgrestRowsByIn } from "./postgrest-fetch-all";
 import { isStaffRole } from "./roles";
+import { localDateStringInTz, STAFF_CLOCK_TIMEZONE } from "./staff-time-clock-shared";
+
+/** Current calendar month key in America/New_York (YYYY-MM). */
+export function kraCurrentMonthKey(now: Date = new Date()): string {
+  return localDateStringInTz(now, STAFF_CLOCK_TIMEZONE).slice(0, 7);
+}
 
 /** Roles that appear on the KRA roster (active profiles). */
 export const KRA_ROSTER_ROLES = [
@@ -306,9 +314,58 @@ export async function loadKraBillableComplianceRollup(
 
   const assigneesByClient = buildAssigneeIdsByClientFromEvents(eventsByClient, monthKey);
   const lastAssigneeByClient = buildLastAssigneeByClientFromEvents(eventsByClient, monthKey);
+  const currentMonthKey = kraCurrentMonthKey();
+
+  const liveAssignmentRows =
+    liveStaffIds.length > 0
+      ? await fetchAllPostgrestRowsByIn<{
+          client_id: string;
+          es_user_id: string;
+        }>(
+          admin,
+          "es_client_assignments",
+          "client_id, es_user_id",
+          "es_user_id",
+          liveStaffIds,
+          { order: { column: "client_id", ascending: true } }
+        )
+      : [];
+  const liveAssigneeByClient = new Map<string, string | null>();
+  for (const row of liveAssignmentRows) {
+    liveAssigneeByClient.set(row.client_id as string, row.es_user_id as string);
+  }
+
+  const expectationClientIds = new Set<string>([
+    ...eventsByClient.keys(),
+    ...liveAssigneeByClient.keys(),
+  ]);
+  const expectationAssigneeByClient = buildKraExpectationAssigneeByClient({
+    monthKey,
+    currentMonthKey,
+    lastAssigneeByClient,
+    liveAssigneeByClient,
+    clientIds: expectationClientIds,
+  });
+
+  const candidateClientIds = new Set<string>();
+  for (const [clientId, holder] of expectationAssigneeByClient) {
+    if (holder && staffIdSet.has(holder)) {
+      candidateClientIds.add(clientId);
+    }
+  }
+  // Keep overlapping-roster clients as candidates so archived/ineligible filtering
+  // still sees them; attribution below only credits the expectation holder.
+  for (const [clientId, assignees] of assigneesByClient) {
+    if (assignees.some((id) => staffIdSet.has(id))) {
+      candidateClientIds.add(clientId);
+    }
+  }
 
   const assigneeProfileIds = [
-    ...new Set([...assigneesByClient.values()].flatMap((ids) => ids)),
+    ...new Set([
+      ...[...assigneesByClient.values()].flatMap((ids) => ids),
+      ...[...expectationAssigneeByClient.values()].filter((id): id is string => Boolean(id)),
+    ]),
   ];
   const assigneeProfiles =
     assigneeProfileIds.length > 0
@@ -333,13 +390,6 @@ export async function loadKraBillableComplianceRollup(
       },
     ])
   );
-
-  const candidateClientIds = new Set<string>();
-  for (const [clientId, assignees] of assigneesByClient) {
-    if (assignees.some((id) => staffIdSet.has(id))) {
-      candidateClientIds.add(clientId);
-    }
-  }
 
   const clientIds = [...candidateClientIds];
   const clientRows =
@@ -456,38 +506,40 @@ export async function loadKraBillableComplianceRollup(
       (client.contact_email as string | null) ??
       clientId;
     const lastAssignee = lastAssigneeByClient.get(clientId) ?? null;
-    const assignees = assigneesByClient.get(clientId) ?? [];
+    const staffId = expectationAssigneeByClient.get(clientId) ?? null;
     const countsTowardExpected = clientCountsTowardKraExpected(
       authPeriodsByClient.get(clientId) ?? [],
       monthKey
     );
 
-    for (const staffId of assignees) {
-      if (!staffIdSet.has(staffId)) continue;
-      const selfMinutes = loggedByStaffClient.get(`${staffId}:${clientId}`) ?? 0;
-      const othersMinutes = Math.max(0, totalMinutes - selfMinutes);
-      const kraMinutes = settings.successor_inherits_client_month_hours
-        ? totalMinutes
-        : selfMinutes;
+    // Only the month's expectation holder gets this client (not every overlapping assignee).
+    if (!staffId || !staffIdSet.has(staffId)) continue;
 
-      const row: KraClientComplianceRow = {
-        clientId,
-        clientName,
-        serviceId,
-        thresholdHours,
-        kraBillableMinutes: kraMinutes,
-        kraBillableHours: formatBillableHours(kraMinutes),
-        loggedBySelfMinutes: selfMinutes,
-        loggedByOthersMinutes: othersMinutes,
-        gvraAllowanceMinutes: gvraByClient.get(clientId) ?? 0,
-        met: countsTowardExpected && kraMinutes >= thresholdMinutes,
-        lastAssigneeInMonthUserId: lastAssignee,
-        countsTowardExpected,
-      };
-      const list = staffClients.get(staffId) ?? [];
-      list.push(row);
-      staffClients.set(staffId, list);
-    }
+    const selfMinutes = loggedByStaffClient.get(`${staffId}:${clientId}`) ?? 0;
+    const othersMinutes = Math.max(0, totalMinutes - selfMinutes);
+    const { kraMinutes } = kraVsPayrollMinutesForExpectationHolder({
+      clientMonthTotalMinutes: totalMinutes,
+      holderSelfMinutes: selfMinutes,
+      successorInheritsClientMonthHours: settings.successor_inherits_client_month_hours,
+    });
+
+    const row: KraClientComplianceRow = {
+      clientId,
+      clientName,
+      serviceId,
+      thresholdHours,
+      kraBillableMinutes: kraMinutes,
+      kraBillableHours: formatBillableHours(kraMinutes),
+      loggedBySelfMinutes: selfMinutes,
+      loggedByOthersMinutes: othersMinutes,
+      gvraAllowanceMinutes: gvraByClient.get(clientId) ?? 0,
+      met: countsTowardExpected && kraMinutes >= thresholdMinutes,
+      lastAssigneeInMonthUserId: lastAssignee,
+      countsTowardExpected,
+    };
+    const list = staffClients.get(staffId) ?? [];
+    list.push(row);
+    staffClients.set(staffId, list);
   }
 
   // ES/TS always listed; supervisors & directors only when they have in-scope clients.
@@ -540,7 +592,7 @@ export async function loadKraBillableComplianceRollup(
     end,
     settings,
     inScopeServiceIds,
-    assigneesByClient,
+    expectationAssigneeByClient,
     assigneeProfileById,
     staffIdSet,
   });
@@ -567,7 +619,7 @@ async function buildUncountedForMonth(
     end: string;
     settings: KraBillableSettingsRow;
     inScopeServiceIds: Set<string>;
-    assigneesByClient: Map<string, string[]>;
+    expectationAssigneeByClient: Map<string, string | null>;
     assigneeProfileById: Map<
       string,
       {
@@ -616,12 +668,12 @@ async function buildUncountedForMonth(
       clientId && serviceId && opts.inScopeServiceIds.has(serviceId)
     );
 
-    const assignees = clientId ? opts.assigneesByClient.get(clientId) ?? [] : [];
-    const hasKraRosterAssignee = assignees.some((id) => opts.staffIdSet.has(id));
+    const holder = clientId ? opts.expectationAssigneeByClient.get(clientId) ?? null : null;
+    const hasKraRosterAssignee = Boolean(holder && opts.staffIdSet.has(holder));
     const hasOnlyFormerStaffAssignees =
-      assignees.length > 0 &&
+      Boolean(holder) &&
       !hasKraRosterAssignee &&
-      assignees.every((id) => opts.assigneeProfileById.get(id)?.isFormerStaff === true);
+      opts.assigneeProfileById.get(holder!)?.isFormerStaff === true;
 
     classifications.push(
       classifyPayrollEntryForKra({

@@ -128,3 +128,47 @@ export function buildLastAssigneeByClientFromEvents(
   }
   return out;
 }
+
+/**
+ * Who receives the client's billable-hour expectation for a calendar month.
+ *
+ * - Past months: assignee at end of that month (last assignment event on/before month end).
+ * - Current month: live caseload assignee; if unassigned, nobody gets the expectation.
+ *
+ * Directors and supervisors count the same as field specialists when they are that assignee.
+ */
+export function kraExpectationAssigneeUserId(opts: {
+  monthKey: string;
+  currentMonthKey: string;
+  lastAssigneeInMonthUserId: string | null | undefined;
+  liveAssigneeUserId: string | null | undefined;
+}): string | null {
+  if (opts.monthKey === opts.currentMonthKey) {
+    const live = (opts.liveAssigneeUserId ?? "").trim();
+    return live || null;
+  }
+  const last = (opts.lastAssigneeInMonthUserId ?? "").trim();
+  return last || null;
+}
+
+export function buildKraExpectationAssigneeByClient(opts: {
+  monthKey: string;
+  currentMonthKey: string;
+  lastAssigneeByClient: Map<string, string | null>;
+  liveAssigneeByClient: Map<string, string | null>;
+  clientIds: Iterable<string>;
+}): Map<string, string | null> {
+  const out = new Map<string, string | null>();
+  for (const clientId of opts.clientIds) {
+    out.set(
+      clientId,
+      kraExpectationAssigneeUserId({
+        monthKey: opts.monthKey,
+        currentMonthKey: opts.currentMonthKey,
+        lastAssigneeInMonthUserId: opts.lastAssigneeByClient.get(clientId) ?? null,
+        liveAssigneeUserId: opts.liveAssigneeByClient.get(clientId) ?? null,
+      })
+    );
+  }
+  return out;
+}

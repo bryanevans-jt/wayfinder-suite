@@ -160,8 +160,8 @@ export function KraBillableSettingsPanel() {
             }
           />
           <span>
-            KRA uses full client-month billable pool for each assignee (handoff fairness; payroll
-            unchanged)
+            KRA uses full client-month billable pool for the expectation holder (includes hours
+            billed by others on that client; payroll actuals stay each specialist&apos;s own hours)
           </span>
         </label>
       </div>

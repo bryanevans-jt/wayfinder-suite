@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   assigneesOverlappingMonth,
+  kraExpectationAssigneeUserId,
   lastAssigneeInCalendarMonth,
   type AssignmentEventRow,
 } from "./es-client-assignment-events";
@@ -12,9 +13,13 @@ import {
   KRA_ROSTER_ROLES,
   type KraStaffComplianceRow,
 } from "./kra-billable-compliance";
-import { expectedBillableMinutesForClients } from "./kra-billable-expected";
+import {
+  expectedBillableMinutesForClients,
+  kraVsPayrollMinutesForExpectationHolder,
+} from "./kra-billable-expected";
 import { clientCountsTowardKraExpected } from "./kra-authorization-month-overlap";
 import { POSTGREST_DEFAULT_PAGE_SIZE } from "./postgrest-fetch-all";
+import { sumBillableMinutesFromTimeEntryRows } from "./client-billable";
 
 describe("KRA roster roles", () => {
   it("includes supervisors and directors alongside ES and transition specialists", () => {
@@ -168,12 +173,9 @@ describe("KRA assignment month helpers", () => {
     },
   ];
 
-  it("includes both assignees when handoff is mid-month", () => {
+  it("still detects both overlapping assignees for history, but expectation is end-of-month only", () => {
     const ids = assigneesOverlappingMonth(events, "2026-01");
     assert.deepEqual(new Set(ids), new Set(["es-a", "es-b"]));
-  });
-
-  it("last assignee in month is the latest event on or before month end", () => {
     assert.equal(lastAssigneeInCalendarMonth(events, "2026-01"), "es-b");
   });
 
@@ -187,5 +189,161 @@ describe("KRA assignment month helpers", () => {
     ];
     assert.deepEqual(assigneesOverlappingMonth(onlyA, "2026-01"), ["es-a"]);
     assert.equal(lastAssigneeInCalendarMonth(onlyA, "2026-01"), "es-a");
+  });
+});
+
+describe("kraExpectationAssigneeUserId", () => {
+  it("current month: only the live assignee gets the expectation after mid-month reassign", () => {
+    assert.equal(
+      kraExpectationAssigneeUserId({
+        monthKey: "2026-12",
+        currentMonthKey: "2026-12",
+        lastAssigneeInMonthUserId: "ts-holder",
+        liveAssigneeUserId: "director-holder",
+      }),
+      "director-holder"
+    );
+    assert.equal(
+      kraExpectationAssigneeUserId({
+        monthKey: "2026-12",
+        currentMonthKey: "2026-12",
+        lastAssigneeInMonthUserId: "ts-holder",
+        liveAssigneeUserId: "ts-holder",
+      }),
+      "ts-holder"
+    );
+  });
+
+  it("current month: unassigned client credits nobody", () => {
+    assert.equal(
+      kraExpectationAssigneeUserId({
+        monthKey: "2026-12",
+        currentMonthKey: "2026-12",
+        lastAssigneeInMonthUserId: "former-holder",
+        liveAssigneeUserId: null,
+      }),
+      null
+    );
+  });
+
+  it("past month: uses end-of-month assignee, not today's live assignee", () => {
+    assert.equal(
+      kraExpectationAssigneeUserId({
+        monthKey: "2026-11",
+        currentMonthKey: "2026-12",
+        lastAssigneeInMonthUserId: "nov-holder",
+        liveAssigneeUserId: "dec-holder",
+      }),
+      "nov-holder"
+    );
+  });
+
+  it("directors and supervisors can be the expectation holder", () => {
+    assert.equal(
+      kraExpectationAssigneeUserId({
+        monthKey: "2026-12",
+        currentMonthKey: "2026-12",
+        lastAssigneeInMonthUserId: "vocational-director",
+        liveAssigneeUserId: "vocational-director",
+      }),
+      "vocational-director"
+    );
+  });
+});
+
+describe("mid-month reassignment KRA vs payroll", () => {
+  it("reassigned client counts only for current holder; KRA includes others; payroll self-only", () => {
+    const monthKey = "2026-12";
+    const currentMonthKey = "2026-12";
+    const priorSpecialist = "ts-prior";
+    const currentHolder = "director-now";
+    const thresholdHours = 10;
+
+    // Client A: assigned to prior from Dec 1, reassigned to holder on Dec 8.
+    // Prior logged 0h; another specialist logged 0h on A; holder has four other clients at 10h.
+    const clientAHolder = kraExpectationAssigneeUserId({
+      monthKey,
+      currentMonthKey,
+      lastAssigneeInMonthUserId: currentHolder,
+      liveAssigneeUserId: currentHolder,
+    });
+    assert.equal(clientAHolder, currentHolder);
+    assert.notEqual(
+      kraExpectationAssigneeUserId({
+        monthKey,
+        currentMonthKey,
+        lastAssigneeInMonthUserId: currentHolder,
+        liveAssigneeUserId: currentHolder,
+      }),
+      priorSpecialist
+    );
+
+    const clientATotalMinutes = 0;
+    const clientAHolderSelf = 0;
+    const clientASplit = kraVsPayrollMinutesForExpectationHolder({
+      clientMonthTotalMinutes: clientATotalMinutes,
+      holderSelfMinutes: clientAHolderSelf,
+      successorInheritsClientMonthHours: true,
+    });
+
+    // Holder's other four clients: 10h each, all self-logged.
+    const otherClients = [600, 600, 600, 600];
+    const holderKraClients = [
+      { thresholdHours, kraBillableMinutes: clientASplit.kraMinutes, countsTowardExpected: true },
+      ...otherClients.map((mins) => ({
+        thresholdHours,
+        kraBillableMinutes: mins,
+        countsTowardExpected: true,
+      })),
+    ];
+
+    const priorKraClients: typeof holderKraClients = []; // prior no longer holds client A
+
+    assert.equal(holderKraClients.length, 5);
+    assert.equal(priorKraClients.length, 0);
+    assert.equal(expectedBillableMinutesForClients(holderKraClients), 5 * 600);
+    assert.equal(expectedBillableMinutesForClients(priorKraClients), 0);
+
+    const holderKraTotal = holderKraClients.reduce((s, c) => s + c.kraBillableMinutes, 0);
+    assert.equal(holderKraTotal, 2400);
+    assert.equal(formatPercentOfExpectedHours(holderKraTotal, 5 * 600), "80%");
+
+    // Hours billed by a prior specialist on a different client the holder now owns:
+    // KRA total includes them; payroll for the holder does not.
+    const handedOffWithPriorHours = kraVsPayrollMinutesForExpectationHolder({
+      clientMonthTotalMinutes: 180, // prior logged 3h before handoff
+      holderSelfMinutes: 0,
+      successorInheritsClientMonthHours: true,
+    });
+    assert.equal(handedOffWithPriorHours.kraMinutes, 180);
+    assert.equal(handedOffWithPriorHours.payrollSelfMinutes, 0);
+
+    // Payroll org actuals: sum by time-entry author only (unchanged).
+    const priorEntry = {
+      duration_minutes: 180,
+      flags: {},
+      service_activity_types: { code: "JT-ACT-010", counts_toward_client_billable: true },
+    };
+    const holderEntry = {
+      duration_minutes: 600,
+      flags: {},
+      service_activity_types: { code: "JT-ACT-010", counts_toward_client_billable: true },
+    };
+    const payrollByAuthor = new Map<string, number>();
+    payrollByAuthor.set(
+      priorSpecialist,
+      sumBillableMinutesFromTimeEntryRows([priorEntry])
+    );
+    payrollByAuthor.set(
+      currentHolder,
+      sumBillableMinutesFromTimeEntryRows([holderEntry])
+    );
+    assert.equal(payrollByAuthor.get(priorSpecialist), 180);
+    assert.equal(payrollByAuthor.get(currentHolder), 600);
+    // Holder's payroll does not absorb the prior specialist's 180 minutes.
+    assert.notEqual(
+      payrollByAuthor.get(currentHolder),
+      handedOffWithPriorHours.kraMinutes + 600
+    );
   });
 });
