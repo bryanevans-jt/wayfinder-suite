@@ -4,6 +4,10 @@
  */
 
 import {
+  clientArchiveLocksCasework,
+  isCompleteOrDismissedStageTitle,
+} from "./client-archive";
+import {
   isFieldSpecialistRole,
   isSupervisorRole,
   isAdminTierRole,
@@ -61,6 +65,15 @@ export type ContactLogLockClientProps = {
   periods: AuthorizationDateRange[];
   /** Active admin exception — form stays unlocked with a note. */
   exceptionActive?: boolean;
+  /**
+   * Complete/Dismissed archive catch-up: form stays writable with date limits.
+   * Distinct from authorization-ended catch-up and from admin exceptions.
+   */
+  archiveCatchUp?: boolean;
+  /** Inclusive HTML date min for dated authorization periods. */
+  dateMin?: string | null;
+  /** Inclusive HTML date max for dated authorization periods. */
+  dateMax?: string | null;
 };
 
 export function toAuthorizationDateRanges(
@@ -225,4 +238,194 @@ export function clientAuthorizationEndedForAllowanceGrant(input: {
   todayYmd: string;
 }): boolean {
   return evaluateClientContactLogLock(input).locked;
+}
+
+/** Authorizations that have both a start date and an explicit end date. */
+export function datedAuthorizationPeriodsOnly(
+  authorizations: ClientAuthorizationPeriod[]
+): ClientAuthorizationPeriod[] {
+  return authorizations.filter(
+    (a) => Boolean(normalizeAuthYmd(a.startDate)) && Boolean(normalizeAuthYmd(a.endDate))
+  );
+}
+
+/** Earliest start / latest end among dated (start+end) authorization ranges. */
+export function authorizationPeriodDateBounds(
+  periods: AuthorizationDateRange[]
+): { min: string | null; max: string | null } {
+  let min: string | null = null;
+  let max: string | null = null;
+  for (const p of periods) {
+    const start = normalizeAuthYmd(p.start);
+    const end = normalizeAuthYmd(p.end);
+    if (!start || !end) continue;
+    if (!min || start < min) min = start;
+    if (!max || end > max) max = end;
+  }
+  return { min, max };
+}
+
+/**
+ * Prefer today when it falls in a dated period; otherwise the latest period end.
+ * Used so Complete/Dismissed catch-up opens on a valid service date.
+ */
+export function defaultServiceDateWithinDatedPeriods(
+  periods: AuthorizationDateRange[],
+  todayYmd: string
+): string {
+  const today = normalizeAuthYmd(todayYmd) ?? todayYmd;
+  if (serviceDateAllowedByAuthorizationPeriods(periods, today)) {
+    return today;
+  }
+  const dated = periods
+    .map((p) => ({
+      start: normalizeAuthYmd(p.start),
+      end: normalizeAuthYmd(p.end),
+    }))
+    .filter((p): p is { start: string; end: string } => Boolean(p.start && p.end))
+    .sort((a, b) => b.end.localeCompare(a.end));
+  return dated[0]?.end ?? today;
+}
+
+export const COMPLETE_DISMISSED_CONTACT_LOG_MESSAGE =
+  "This client is Complete or Dismissed. You can still add contact logs for service dates inside an authorization that has both a start and end date.";
+
+export const COMPLETE_DISMISSED_CONTACT_LOG_DATE_MESSAGE =
+  "Service date must fall within an authorization period that has both a start and end date.";
+
+export const COMPLETE_DISMISSED_NO_END_DATE_MESSAGE =
+  "Contact logs stay locked because this client's authorization has no end date. Logs are only allowed for dates inside an authorization with both a start and end date.";
+
+export const COMPLETE_DISMISSED_UNASSIGNED_MESSAGE =
+  "Only the currently assigned team member can add contact logs for this client.";
+
+export const ARCHIVED_CONTACT_LOG_BLOCKED_MESSAGE =
+  "This client is archived. Contact logs cannot be added.";
+
+export type CompleteDismissedContactLogEligibility = {
+  archiveLocksCasework: boolean;
+  isCompleteOrDismissed: boolean;
+  isAssigned: boolean;
+  datedPeriods: ClientAuthorizationPeriod[];
+  /** Writable contact-log form despite archive casework lock (date still validated separately). */
+  canAddContactLogs: boolean;
+  blockedReason: string | null;
+};
+
+/**
+ * Eligibility for assigned specialists to add contact logs on Complete/Dismissed
+ * clients (pending or fully archived). Open clients are out of scope here
+ * (`canAddContactLogs` is false; callers keep existing open-client rules).
+ *
+ * Assignment must come from es_client_assignments (caller passes `isAssigned`).
+ * Only authorizations with both start and end dates qualify.
+ */
+export function evaluateCompleteDismissedContactLogEligibility(input: {
+  archivedAt: string | null | undefined;
+  stageTitle: string | null | undefined;
+  isAssigned: boolean;
+  authorizations: ClientAuthorizationPeriod[];
+  nowMs?: number;
+}): CompleteDismissedContactLogEligibility {
+  const archiveLocks = clientArchiveLocksCasework(input.archivedAt, input.nowMs);
+  const isCompleteOrDismissed = isCompleteOrDismissedStageTitle(input.stageTitle);
+  const datedPeriods = datedAuthorizationPeriodsOnly(input.authorizations);
+
+  if (!archiveLocks) {
+    return {
+      archiveLocksCasework: false,
+      isCompleteOrDismissed,
+      isAssigned: input.isAssigned,
+      datedPeriods,
+      canAddContactLogs: false,
+      blockedReason: null,
+    };
+  }
+
+  if (!isCompleteOrDismissed) {
+    return {
+      archiveLocksCasework: true,
+      isCompleteOrDismissed: false,
+      isAssigned: input.isAssigned,
+      datedPeriods,
+      canAddContactLogs: false,
+      blockedReason: ARCHIVED_CONTACT_LOG_BLOCKED_MESSAGE,
+    };
+  }
+
+  if (!input.isAssigned) {
+    return {
+      archiveLocksCasework: true,
+      isCompleteOrDismissed: true,
+      isAssigned: false,
+      datedPeriods,
+      canAddContactLogs: false,
+      blockedReason: COMPLETE_DISMISSED_UNASSIGNED_MESSAGE,
+    };
+  }
+
+  if (datedPeriods.length === 0) {
+    return {
+      archiveLocksCasework: true,
+      isCompleteOrDismissed: true,
+      isAssigned: true,
+      datedPeriods,
+      canAddContactLogs: false,
+      blockedReason: COMPLETE_DISMISSED_NO_END_DATE_MESSAGE,
+    };
+  }
+
+  return {
+    archiveLocksCasework: true,
+    isCompleteOrDismissed: true,
+    isAssigned: true,
+    datedPeriods,
+    canAddContactLogs: true,
+    blockedReason: null,
+  };
+}
+
+/** Server/UI check that a service date falls in a dated Complete/Dismissed catch-up period. */
+export function contactLogServiceDateAllowedForCompleteDismissed(input: {
+  eligibility: CompleteDismissedContactLogEligibility;
+  serviceDateYmd: string | null | undefined;
+}): { allowed: boolean; message: string | null } {
+  if (!input.eligibility.archiveLocksCasework) {
+    return { allowed: true, message: null };
+  }
+  if (!input.eligibility.canAddContactLogs) {
+    return {
+      allowed: false,
+      message:
+        input.eligibility.blockedReason ?? ARCHIVED_CONTACT_LOG_BLOCKED_MESSAGE,
+    };
+  }
+  const day = normalizeAuthYmd(input.serviceDateYmd);
+  if (!day) {
+    return { allowed: false, message: COMPLETE_DISMISSED_CONTACT_LOG_DATE_MESSAGE };
+  }
+  const inPeriod = input.eligibility.datedPeriods.some((p) =>
+    authorizationPeriodCoversDate(p, day)
+  );
+  if (!inPeriod) {
+    return { allowed: false, message: COMPLETE_DISMISSED_CONTACT_LOG_DATE_MESSAGE };
+  }
+  return { allowed: true, message: null };
+}
+
+/** Serializable lock props that force date-limited catch-up on Complete/Dismissed clients. */
+export function buildCompleteDismissedContactLogClientProps(
+  eligibility: CompleteDismissedContactLogEligibility
+): ContactLogLockClientProps | null {
+  if (!eligibility.canAddContactLogs) return null;
+  const periods = toAuthorizationDateRanges(eligibility.datedPeriods);
+  const bounds = authorizationPeriodDateBounds(periods);
+  return {
+    locked: true,
+    message: COMPLETE_DISMISSED_CONTACT_LOG_MESSAGE,
+    periods,
+    archiveCatchUp: true,
+    dateMin: bounds.min,
+    dateMax: bounds.max,
+  };
 }

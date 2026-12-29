@@ -2,8 +2,25 @@
 export const TERMINAL_STAGE_PATTERN =
   /^(closed(\s+successfully)?|complete|dismissed|services\s+interrupted)$/i;
 
+/** Complete / Dismissed only — contact-log catch-up while archived or closing. */
+export const COMPLETE_OR_DISMISSED_STAGE_PATTERN = /^(complete|dismissed)$/i;
+
 export function isTerminalStageTitle(title: string | null | undefined): boolean {
   return TERMINAL_STAGE_PATTERN.test((title ?? "").trim());
+}
+
+export function isCompleteOrDismissedStageTitle(
+  title: string | null | undefined
+): boolean {
+  return COMPLETE_OR_DISMISSED_STAGE_PATTERN.test((title ?? "").trim());
+}
+
+/** Casework read-only while pending archive (24h) or fully archived. */
+export function clientArchiveLocksCasework(
+  archivedAt: string | null | undefined,
+  nowMs: number = Date.now()
+): boolean {
+  return isArchivedClient(archivedAt, nowMs) || isPendingArchive(archivedAt, nowMs);
 }
 
 /**

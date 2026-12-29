@@ -36,7 +36,7 @@ import { loadIntakeAppointmentsAsMeetings } from "@wayfinder/supabase/hospitalit
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireAppSession, requireStaffClientAccess } from "@/lib/app-session";
-import { getEsCaseloadAdmin } from "@/lib/es-caseload-data";
+import { esIsAssignedToClient, getEsCaseloadAdmin } from "@/lib/es-caseload-data";
 import { portalPathForRole } from "@/lib/staff-nav";
 import { findEmployerMatches } from "@/lib/employer-matching";
 import { loadHospitalityIntakeOptions } from "@/lib/hospitality-intake-options";
@@ -80,8 +80,10 @@ import {
   mapAuthorizationRowsToPeriods,
 } from "@wayfinder/supabase/client-authorizations";
 import {
+  buildCompleteDismissedContactLogClientProps,
   buildContactLogLockClientProps,
   evaluateClientContactLogLock,
+  evaluateCompleteDismissedContactLogEligibility,
 } from "@wayfinder/supabase/client-authorization-lock";
 import {
   authorizationCoversToday,
@@ -702,12 +704,29 @@ export default async function EsClientDetailPage({ params, searchParams }: PageP
       revokedAt: viewerException?.revoked_at,
       authorizationCoversToday: authCoversToday,
     });
-  const contactLogLockClient = buildContactLogLockClientProps({
-    role,
-    lock: contactLogLock,
-    authorizations: authPeriods,
-    exceptionActive: contactLogExceptionActive,
-  });
+  const viewerAssignedToClient = await esIsAssignedToClient(
+    session.effectiveUserId,
+    client.id as string
+  );
+  const completeDismissedContactLogEligibility =
+    evaluateCompleteDismissedContactLogEligibility({
+      archivedAt: client.archived_at,
+      stageTitle: stage?.title ?? null,
+      isAssigned: viewerAssignedToClient,
+      authorizations: authPeriods,
+    });
+  const contactLogArchiveCatchUp =
+    buildCompleteDismissedContactLogClientProps(completeDismissedContactLogEligibility);
+  const contactLogLockClient =
+    contactLogArchiveCatchUp ??
+    buildContactLogLockClientProps({
+      role,
+      lock: contactLogLock,
+      authorizations: authPeriods,
+      exceptionActive: contactLogExceptionActive,
+    });
+  const contactLogFormReadOnly =
+    formReadOnly && !completeDismissedContactLogEligibility.canAddContactLogs;
 
   const canManageContactLogExceptions =
     roleMayManageContactLogExceptions(role) && !auditPreview && !session.isPreviewing;
@@ -818,8 +837,9 @@ export default async function EsClientDetailPage({ params, searchParams }: PageP
         </div>
         {archiveLocksCasework && hasWriteAccess && !auditPreview ? (
           <p className="mt-3 max-w-2xl text-sm text-brand-black/70">
-            This client is archived. Profile details are view-only — you can still open official
-            monthly reporting from Generate Activity Report below.
+            {completeDismissedContactLogEligibility.canAddContactLogs
+              ? "This client is Complete or Dismissed. Profile details stay view-only, but the assigned team member can still add contact logs for service dates inside an authorization that has both a start and end date. You can also open official monthly reporting from Generate Activity Report below."
+              : "This client is archived. Profile details are view-only — you can still open official monthly reporting from Generate Activity Report below."}
           </p>
         ) : null}
         {hasPriorServiceView && !hasWriteAccess && !auditPreview ? (
@@ -1080,7 +1100,7 @@ export default async function EsClientDetailPage({ params, searchParams }: PageP
             esName={esDisplayName}
             canSubmitVpr={!auditPreview}
             activeEpisodes={episodeContext.activeEpisodes}
-            readOnly={formReadOnly}
+            readOnly={contactLogFormReadOnly}
             contactLogLock={contactLogLockClient}
             isTraditionalSe={
               Boolean(service?.name) &&

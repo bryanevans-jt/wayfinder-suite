@@ -9,6 +9,7 @@ import {
   isNoteOnlyActivityCode,
 } from "@wayfinder/supabase/client-billable";
 import {
+  defaultServiceDateWithinDatedPeriods,
   serviceDateAllowedByAuthorizationPeriods,
   type ContactLogLockClientProps,
 } from "@wayfinder/supabase/client-authorization-lock";
@@ -74,7 +75,12 @@ export function ClientContactLogForm({
   const [gvraCategories, setGvraCategories] = useState<GvraSeActivityCategory[]>([]);
   const [gvraActivityOther, setGvraActivityOther] = useState("");
   const [serviceEpisodeId, setServiceEpisodeId] = useState(activeEpisodes[0]?.id ?? "");
-  const [serviceDate, setServiceDate] = useState(todayLocalDate());
+  const [serviceDate, setServiceDate] = useState(() => {
+    if (contactLogLock?.archiveCatchUp && contactLogLock.periods.length > 0) {
+      return defaultServiceDateWithinDatedPeriods(contactLogLock.periods, todayLocalDate());
+    }
+    return todayLocalDate();
+  });
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
@@ -84,6 +90,17 @@ export function ClientContactLogForm({
       setServiceEpisodeId(activeEpisodes[0].id);
     }
   }, [activeEpisodes, serviceEpisodeId]);
+
+  useEffect(() => {
+    if (!contactLogLock?.archiveCatchUp || contactLogLock.periods.length === 0) {
+      return;
+    }
+    setServiceDate((current) =>
+      serviceDateAllowedByAuthorizationPeriods(contactLogLock.periods, current)
+        ? current
+        : defaultServiceDateWithinDatedPeriods(contactLogLock.periods, todayLocalDate())
+    );
+  }, [contactLogLock?.archiveCatchUp, contactLogLock?.periods]);
 
   useEffect(() => {
     const match =
@@ -115,8 +132,10 @@ export function ClientContactLogForm({
   const contactLogLockedMessage = contactLogLock?.locked
     ? contactLogLock.message
     : null;
+  const archiveCatchUp = Boolean(contactLogLock?.archiveCatchUp);
   const catchUpOnly = Boolean(contactLogLock?.locked && contactLogLock.periods.length > 0);
   const exceptionActive = Boolean(contactLogLock?.exceptionActive);
+  const requireDatedServiceDate = catchUpOnly || archiveCatchUp;
 
   function toggleGvraCategory(slug: GvraSeActivityCategory) {
     setGvraCategories((prev) =>
@@ -132,11 +151,13 @@ export function ClientContactLogForm({
       return;
     }
     if (
-      catchUpOnly &&
+      requireDatedServiceDate &&
       !serviceDateAllowedByAuthorizationPeriods(contactLogLock?.periods, serviceDate)
     ) {
       setError(
-        "Pick a service date within an authorization period, or ask operations to add a new authorization."
+        archiveCatchUp
+          ? "Pick a service date within an authorization period that has both a start and end date."
+          : "Pick a service date within an authorization period, or ask operations to add a new authorization."
       );
       return;
     }
@@ -174,7 +195,7 @@ export function ClientContactLogForm({
             contactNotes,
             internalNotes,
             serviceEpisodeId: serviceEpisodeId || undefined,
-            contactServiceDate: catchUpOnly ? serviceDate : undefined,
+            contactServiceDate: requireDatedServiceDate ? serviceDate : undefined,
             clientPresent,
             deliveryMode,
             ...(isTraditionalSe
@@ -242,9 +263,11 @@ export function ClientContactLogForm({
       {contactLogLockedMessage ? (
         <p className="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950">
           {contactLogLockedMessage}
-          {catchUpOnly
-            ? " You can still log contact for a service date inside a past authorization period below."
-            : null}
+          {archiveCatchUp
+            ? " Choose a service date from the authorization start through end date below."
+            : catchUpOnly
+              ? " You can still log contact for a service date inside a past authorization period below."
+              : null}
         </p>
       ) : null}
       {exceptionActive && !contactLogLockedMessage ? (
@@ -385,9 +408,17 @@ export function ClientContactLogForm({
               type="date"
               value={serviceDate}
               onChange={(e) => setServiceDate(e.target.value)}
+              min={contactLogLock?.dateMin ?? undefined}
+              max={contactLogLock?.dateMax ?? undefined}
               disabled={pending || readOnly}
               className="mt-1 w-full max-w-xs rounded-lg border border-neutral-300 px-3 py-2 text-sm"
             />
+            {archiveCatchUp && contactLogLock?.dateMin && contactLogLock?.dateMax ? (
+              <span className="mt-1 block text-xs font-normal text-brand-black/60">
+                Allowed dates: {contactLogLock.dateMin} through {contactLogLock.dateMax} (must fall
+                inside an authorization with a start and end date).
+              </span>
+            ) : null}
           </label>
         ) : null}
         <TimeActivityFields

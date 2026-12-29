@@ -12,7 +12,9 @@ import { friendlyApplicationSaveError } from "@wayfinder/supabase/error-log";
 import { resolveEpisodeForActivity } from "@wayfinder/supabase/service-episodes";
 import {
   contactLogSaveBlockedForRole,
+  contactLogServiceDateAllowedForCompleteDismissed,
   evaluateClientContactLogLock,
+  evaluateCompleteDismissedContactLogEligibility,
 } from "@wayfinder/supabase/client-authorization-lock";
 import {
   loadClientAuthorizations,
@@ -89,7 +91,9 @@ export async function saveClientContactLog(
 
   const { data: clientMeta } = await admin
     .from("clients")
-    .select("id, current_service_id, authorization_end_date, created_at")
+    .select(
+      "id, current_service_id, current_stage_id, authorization_end_date, created_at, archived_at"
+    )
     .eq("id", input.clientId)
     .maybeSingle();
   let serviceName: string | null = null;
@@ -98,6 +102,25 @@ export async function saveClientContactLog(
     const { data: svc } = await admin.from("services").select("name").eq("id", serviceId).maybeSingle();
     serviceName = (svc?.name as string | null) ?? null;
   }
+
+  let stageTitle: string | null = null;
+  const stageId = (clientMeta?.current_stage_id as string | null) ?? null;
+  if (stageId) {
+    const { data: stage } = await admin
+      .from("service_milestones")
+      .select("title")
+      .eq("id", stageId)
+      .maybeSingle();
+    stageTitle = (stage?.title as string | null) ?? null;
+  }
+
+  const { data: assignmentRow } = await admin
+    .from("es_client_assignments")
+    .select("client_id")
+    .eq("es_user_id", userId)
+    .eq("client_id", input.clientId)
+    .maybeSingle();
+  const isAssigned = Boolean(assignmentRow);
 
   const todayYmd = localDateStringInTz(new Date(), STAFF_CLOCK_TIMEZONE);
   const authRows = await loadClientAuthorizations(admin, input.clientId);
@@ -115,39 +138,61 @@ export async function saveClientContactLog(
       : [];
   const authPeriods =
     authRows.length > 0 ? mapAuthorizationRowsToPeriods(authRows) : fallbackPeriod;
-  const lock = evaluateClientContactLogLock({
-    authorizations: authPeriods,
-    serviceName,
-    todayYmd,
-  });
-  const coversToday = authorizationCoversToday(authPeriods, todayYmd);
-  const exceptionRow = await loadActiveContactLogException(admin, {
-    clientId: input.clientId,
-    staffUserId: userId,
-  });
-  if (exceptionRow?.id && coversToday) {
-    await autoRevokeContactLogExceptionIfAuthCoversToday(admin, {
-      exceptionId: exceptionRow.id,
-      revokedBy: null,
-      authorizationCoversToday: true,
-    });
-  }
-  const exceptionActive =
-    Boolean(exceptionRow?.id) &&
-    isContactLogExceptionEffectivelyActive({
-      revokedAt: exceptionRow?.revoked_at,
-      authorizationCoversToday: coversToday,
-    });
   const serviceDateYmd =
     input.contactServiceDate?.trim() || input.time?.serviceDate?.trim() || todayYmd;
-  const block = contactLogSaveBlockedForRole({
-    role: input.actorRole,
-    lock,
-    serviceDateYmd,
-    exceptionActive,
+
+  const archiveEligibility = evaluateCompleteDismissedContactLogEligibility({
+    archivedAt: (clientMeta?.archived_at as string | null) ?? null,
+    stageTitle,
+    isAssigned,
+    authorizations: authPeriods,
   });
-  if (block.blocked) {
-    return { ok: false, error: block.message ?? "Authorization ended — contact logs paused." };
+  if (archiveEligibility.archiveLocksCasework) {
+    const archiveDateCheck = contactLogServiceDateAllowedForCompleteDismissed({
+      eligibility: archiveEligibility,
+      serviceDateYmd,
+    });
+    if (!archiveDateCheck.allowed) {
+      return {
+        ok: false,
+        error:
+          archiveDateCheck.message ??
+          "This client is archived. Contact logs cannot be added.",
+      };
+    }
+  } else {
+    const lock = evaluateClientContactLogLock({
+      authorizations: authPeriods,
+      serviceName,
+      todayYmd,
+    });
+    const coversToday = authorizationCoversToday(authPeriods, todayYmd);
+    const exceptionRow = await loadActiveContactLogException(admin, {
+      clientId: input.clientId,
+      staffUserId: userId,
+    });
+    if (exceptionRow?.id && coversToday) {
+      await autoRevokeContactLogExceptionIfAuthCoversToday(admin, {
+        exceptionId: exceptionRow.id,
+        revokedBy: null,
+        authorizationCoversToday: true,
+      });
+    }
+    const exceptionActive =
+      Boolean(exceptionRow?.id) &&
+      isContactLogExceptionEffectivelyActive({
+        revokedAt: exceptionRow?.revoked_at,
+        authorizationCoversToday: coversToday,
+      });
+    const block = contactLogSaveBlockedForRole({
+      role: input.actorRole,
+      lock,
+      serviceDateYmd,
+      exceptionActive,
+    });
+    if (block.blocked) {
+      return { ok: false, error: block.message ?? "Authorization ended — contact logs paused." };
+    }
   }
 
   const fkIds = await clientFkIds(admin, input.clientId);
