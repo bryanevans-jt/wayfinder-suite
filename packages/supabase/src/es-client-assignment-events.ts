@@ -71,21 +71,28 @@ function buildSegmentsForClient(events: AssignmentEventRow[]): Segment[] {
   return segments;
 }
 
+/** Assignees whose tenure overlaps an inclusive instant range. */
+export function assigneesOverlappingInstantRange(
+  events: AssignmentEventRow[],
+  rangeStartMs: number,
+  rangeEndMs: number
+): string[] {
+  const segments = buildSegmentsForClient(events);
+  const ids = new Set<string>();
+  for (const seg of segments) {
+    if (seg.startMs <= rangeEndMs && seg.endMs > rangeStartMs) {
+      ids.add(seg.esUserId);
+    }
+  }
+  return [...ids];
+}
+
 export function assigneesOverlappingMonth(
   events: AssignmentEventRow[],
   monthKey: string
 ): string[] {
   const { startIso, endIso } = calendarMonthInstantBounds(monthKey);
-  const monthStartMs = Date.parse(startIso);
-  const monthEndMs = Date.parse(endIso);
-  const segments = buildSegmentsForClient(events);
-  const ids = new Set<string>();
-  for (const seg of segments) {
-    if (seg.startMs <= monthEndMs && seg.endMs > monthStartMs) {
-      ids.add(seg.esUserId);
-    }
-  }
-  return [...ids];
+  return assigneesOverlappingInstantRange(events, Date.parse(startIso), Date.parse(endIso));
 }
 
 /** Last assignee with an assignment event on or before month end (handles end-of-month unassign). */

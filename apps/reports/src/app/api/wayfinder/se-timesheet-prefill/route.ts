@@ -32,7 +32,10 @@ export async function GET(request: Request) {
 
     const admin = createAdminClient();
     await assertReportingUser(admin, user.id);
-    const client = await getCaseloadClientById(admin, user.id, clientId);
+    // Timesheet months are 2027+; pass month so Dec 2026 history exception does not apply.
+    const client = await getCaseloadClientById(admin, user.id, clientId, {
+      reportMonth: month,
+    });
     if (!client) {
       return NextResponse.json({ error: "Client not found in your caseload" }, { status: 404 });
     }

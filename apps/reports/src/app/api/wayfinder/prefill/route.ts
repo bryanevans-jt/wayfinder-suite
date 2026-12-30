@@ -32,7 +32,11 @@ export async function GET(request: Request) {
 
     const admin = createAdminClient();
     await assertReportingUser(admin, user.id);
-    const client = await getCaseloadClientById(admin, user.id, clientId);
+    // Pass report month so the temporary Dec 2026 reassignment exception only
+    // unlocks December 2026 — not other months for history-only clients.
+    const client = await getCaseloadClientById(admin, user.id, clientId, {
+      reportMonth: month,
+    });
     if (!client) {
       return NextResponse.json({ error: "Client not found in your caseload" }, { status: 404 });
     }

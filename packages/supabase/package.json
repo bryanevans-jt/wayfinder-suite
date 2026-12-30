@@ -86,6 +86,7 @@
     "./gvra-se-activity": "./src/gvra-se-activity.ts",
     "./gvra-se-timesheet-signatures": "./src/gvra-se-timesheet-signatures.ts",
     "./es-client-assignment-events": "./src/es-client-assignment-events.ts",
+    "./temp-dec-2026-monthly-report-exception": "./src/temp-dec-2026-monthly-report-exception.ts",
     "./es-assignment-audit": "./src/es-assignment-audit.ts",
     "./kra-billable-settings": "./src/kra-billable-settings.ts",
     "./kra-billable-compliance": "./src/kra-billable-compliance.ts",

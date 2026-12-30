@@ -17,6 +17,12 @@ import {
   isSupervisorRole,
 } from "@wayfinder/supabase/roles";
 import { loadSupervisorScope } from "@wayfinder/supabase/supervisor-client-scope";
+import {
+  isTempDec2026MonthlyReportExceptionActive,
+  isTempDec2026MonthlyReportMonth,
+  loadTempDec2026ExceptionClientIdsForUser,
+  userWasAssignedToClientDuringTempDec2026Month,
+} from "@wayfinder/supabase/temp-dec-2026-monthly-report-exception";
 
 /** Pure gates for Wayfinder caseload APIs used by the Reports app. */
 export function roleMayUseReportingCaseloadApis(role: string | null | undefined): boolean {
@@ -110,7 +116,12 @@ async function filterActiveMarketClientIds(
 async function loadScopedClientIds(
   admin: SupabaseClient,
   userId: string,
-  role: string | null
+  role: string | null,
+  opts?: {
+    /** Include temporary Dec 2026 history clients for the reports picker. */
+    includeTempDec2026Exception?: boolean;
+    now?: Date;
+  }
 ): Promise<Set<string> | "all"> {
   if (!role || reportingCaseloadScopeIsOrgWide(role)) {
     return "all";
@@ -121,10 +132,24 @@ async function loadScopedClientIds(
       .from("es_client_assignments")
       .select("client_id")
       .eq("es_user_id", userId);
-    return filterActiveMarketClientIds(
-      admin,
-      (links ?? []).map((l) => l.client_id as string)
-    );
+    const clientIds = new Set((links ?? []).map((l) => l.client_id as string));
+
+    // Temporary: Dec 2026 monthly report reassignment exception. Safe to delete after cutoff.
+    if (
+      opts?.includeTempDec2026Exception !== false &&
+      isTempDec2026MonthlyReportExceptionActive(opts?.now)
+    ) {
+      const extra = await loadTempDec2026ExceptionClientIdsForUser(
+        admin,
+        userId,
+        opts?.now ?? new Date()
+      );
+      for (const id of extra) {
+        clientIds.add(id);
+      }
+    }
+
+    return filterActiveMarketClientIds(admin, clientIds);
   }
 
   if (isSupervisorRole(role)) {
@@ -260,13 +285,18 @@ export async function getAvailableReportingStates(
 export async function searchCaseloadClients(
   admin: SupabaseClient,
   userId: string,
-  opts: { state: ReportingState; query?: string; limit?: number }
+  opts: { state: ReportingState; query?: string; limit?: number; now?: Date }
 ): Promise<CaseloadClientRow[]> {
   if (opts.state !== "GA") {
     return [];
   }
   const role = await loadProfileRole(admin, userId);
-  const scope = await loadScopedClientIds(admin, userId, role);
+  // While the temporary Dec 2026 exception is active, include history clients so
+  // specialists can start December 2026 monthly reports after reassignment.
+  const scope = await loadScopedClientIds(admin, userId, role, {
+    includeTempDec2026Exception: true,
+    now: opts.now,
+  });
   if (scope !== "all" && scope.size === 0) {
     return [];
   }
@@ -321,25 +351,66 @@ export async function searchCaseloadClients(
     .slice(0, limit);
 }
 
+export type ReportingClientAccessOpts = {
+  /**
+   * Service / report month (YYYY-MM). When set, temporary Dec 2026 exception
+   * access is allowed only for 2026-12. When omitted, picker/by-id lookups may
+   * include exception clients while the window is open.
+   */
+  reportMonth?: string | null;
+  now?: Date;
+};
+
 export async function userCanAccessClient(
   admin: SupabaseClient,
   userId: string,
-  clientId: string
+  clientId: string,
+  opts?: ReportingClientAccessOpts
 ): Promise<boolean> {
   const role = await loadProfileRole(admin, userId);
-  const scope = await loadScopedClientIds(admin, userId, role);
+  // Current caseload only — do not expand via the temporary exception here.
+  const scope = await loadScopedClientIds(admin, userId, role, {
+    includeTempDec2026Exception: false,
+    now: opts?.now,
+  });
   if (scope === "all") {
     return true;
   }
-  return scope.has(clientId);
+  if (scope.has(clientId)) {
+    return true;
+  }
+
+  // Temporary: Dec 2026 monthly report reassignment exception. Safe to delete after cutoff.
+  if (!isTempDec2026MonthlyReportExceptionActive(opts?.now)) {
+    return false;
+  }
+  if (!isFieldSpecialistRole(role)) {
+    return false;
+  }
+
+  const month = (opts?.reportMonth ?? "").trim().slice(0, 7);
+  if (month) {
+    if (!isTempDec2026MonthlyReportMonth(month)) {
+      return false;
+    }
+  }
+  // No month → picker / deep-link resolution while the window is open.
+
+  return userWasAssignedToClientDuringTempDec2026Month(
+    admin,
+    userId,
+    clientId,
+    opts?.now ?? new Date()
+  );
 }
 
 export async function getCaseloadClientById(
   admin: SupabaseClient,
   userId: string,
-  clientId: string
+  clientId: string,
+  opts?: ReportingClientAccessOpts
 ): Promise<CaseloadClientRow | null> {
-  const allowed = await userCanAccessClient(admin, userId, clientId);
+  const allowed = await userCanAccessClient(admin, userId, clientId, opts);
   if (!allowed) {
     return null;
   }
