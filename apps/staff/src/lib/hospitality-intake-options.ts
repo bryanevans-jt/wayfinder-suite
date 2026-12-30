@@ -3,6 +3,7 @@ import {
   CASELOAD_ASSIGNEE_ROLES,
   type CaseloadAssigneeRole,
 } from "@wayfinder/supabase/caseload-assignee";
+import { canAssignAsClientSupervisor } from "@wayfinder/supabase/roles";
 import { loadStaffNameById } from "@/lib/staff-names";
 import {
   filterSunsetCounselors,
@@ -16,6 +17,7 @@ export type HospitalitySupervisorOption = {
   id: string;
   name: string;
   primaryOfficeId: string | null;
+  role: string;
 };
 
 export type HospitalityOfficeOption = {
@@ -50,7 +52,11 @@ export async function loadHospitalityIntakeOptions(admin: Admin): Promise<{
     { data: counselorOffices },
     { data: esRows },
   ] = await Promise.all([
-      admin.from("profiles").select("id").eq("role", "supervisor").eq("is_active", true),
+      admin
+        .from("profiles")
+        .select("id, role")
+        .in("role", ["supervisor", "vocational_director"])
+        .eq("is_active", true),
       admin.from("offices").select("id, name, state").order("name"),
       admin
         .from("counselors")
@@ -64,7 +70,13 @@ export async function loadHospitalityIntakeOptions(admin: Admin): Promise<{
         .eq("is_active", true),
     ]);
 
-  const supervisorIds = (supervisorRows ?? []).map((r) => r.id as string);
+  const supervisorProfileRows = (supervisorRows ?? []).filter((r) =>
+    canAssignAsClientSupervisor(r.role as string)
+  );
+  const supervisorIds = supervisorProfileRows.map((r) => r.id as string);
+  const supervisorRoleById = new Map(
+    supervisorProfileRows.map((r) => [r.id as string, String(r.role ?? "supervisor")])
+  );
   const esIds = (esRows ?? []).map((r) => r.id as string);
   const nameById = await loadStaffNameById(
     admin,
@@ -94,6 +106,7 @@ export async function loadHospitalityIntakeOptions(admin: Admin): Promise<{
       id,
       name: nameById.get(id) ?? "Supervisor",
       primaryOfficeId: primaryOfficeByUser.get(id) ?? null,
+      role: supervisorRoleById.get(id) ?? "supervisor",
     }))
     .sort((a, b) => a.name.localeCompare(b.name));
 

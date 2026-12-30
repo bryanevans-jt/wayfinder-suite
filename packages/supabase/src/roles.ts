@@ -147,6 +147,14 @@ export function isVocationalDirectorRole(role: string | null | undefined): boole
   return normalizeRole(role) === "vocational_director";
 }
 
+/**
+ * Who may be stored on clients.supervisor_user_id (Hospitality Start Client /
+ * referral edit). Regional supervisors and the vocational director.
+ */
+export function canAssignAsClientSupervisor(role: string | null | undefined): boolean {
+  return isSupervisorRole(role) || isVocationalDirectorRole(role);
+}
+
 /** Director of Transition Services or Director of Development & Vocational Services. */
 export function isDirectorRole(role: string | null | undefined): boolean {
   return isTransitionDirectorRole(role) || isVocationalDirectorRole(role);

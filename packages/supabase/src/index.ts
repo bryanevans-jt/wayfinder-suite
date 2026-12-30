@@ -12,6 +12,7 @@ export * from "./roles";
 export * from "./director-scope";
 export * from "./client-activity-fk";
 export * from "./contact-logs-query";
+export * from "./default-client-supervisor";
 export * from "./client-insert";
 export * from "./client-create";
 export * from "./client-bulk-import";

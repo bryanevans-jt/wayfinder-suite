@@ -7,6 +7,7 @@ import { getAppSession } from "@wayfinder/supabase/preview-server";
 import { staffHomePath } from "@wayfinder/supabase/roles";
 import { INTAKE_CALLS_PATH } from "@/lib/staff-nav";
 import { loadReferralExportRows } from "@/lib/referral-export-data";
+import { resolveDefaultClientSupervisorUserId } from "@/lib/default-client-supervisor";
 import { loadHospitalityIntakeOptions } from "@/lib/hospitality-intake-options";
 import { ReferralInfoEditForm } from "@/components/referral-info-edit-form";
 import { HospitalityStartClientPanel } from "@/components/hospitality-start-client-panel";
@@ -21,7 +22,7 @@ export default async function IntakeCallDetailPage({ params }: PageProps) {
 
   const { id } = await params;
   const admin = createServiceRoleClient();
-  const [rows, options, { data: esLinks }] = await Promise.all([
+  const [rows, options, { data: esLinks }, defaultSupervisorUserId] = await Promise.all([
     loadReferralExportRows(admin, [id]),
     loadHospitalityIntakeOptions(admin),
     admin
@@ -29,11 +30,17 @@ export default async function IntakeCallDetailPage({ params }: PageProps) {
       .select("es_user_id")
       .eq("client_id", id)
       .limit(1),
+    resolveDefaultClientSupervisorUserId(admin),
   ]);
   const row = rows[0];
   if (!row) notFound();
 
   const initialEsUserId = (esLinks?.[0]?.es_user_id as string | undefined) ?? null;
+  const initialSupervisorUserId =
+    row.supervisor_user_id ||
+    (defaultSupervisorUserId && options.supervisors.some((s) => s.id === defaultSupervisorUserId)
+      ? defaultSupervisorUserId
+      : null);
 
   return (
     <main className="px-6 py-10">
@@ -59,7 +66,7 @@ export default async function IntakeCallDetailPage({ params }: PageProps) {
           clientId={row.id}
           initialOfficeId={row.office_id}
           initialCounselorId={row.counselor_id}
-          initialSupervisorUserId={row.supervisor_user_id}
+          initialSupervisorUserId={initialSupervisorUserId}
           initialEsUserId={initialEsUserId}
           supervisors={options.supervisors}
           offices={options.offices}

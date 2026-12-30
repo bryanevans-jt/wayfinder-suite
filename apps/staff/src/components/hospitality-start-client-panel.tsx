@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
+import { caseloadAssigneePickerLabel } from "@wayfinder/supabase/caseload-assignee";
 import type {
   HospitalityCounselorOption,
   HospitalityEsOption,
@@ -171,7 +172,7 @@ export function HospitalityStartClientPanel({
           <option value="">Select a supervisor</option>
           {supervisorOptions.map((s) => (
             <option key={s.id} value={s.id}>
-              {s.name}
+              {caseloadAssigneePickerLabel(s.name, s.role)}
               {!s.primaryOfficeId ? " (no office)" : ""}
             </option>
           ))}

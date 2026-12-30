@@ -95,6 +95,37 @@ export function formatContactLogNarrativeLine(
   return `${base} (${formatIjpListHours(billedHours)} billed hrs)`;
 }
 
+/**
+ * Public progress-note text for GVRA / JTSG / TN report autofill.
+ * Intentionally ignores `contact_logs.notes` (internal ES notes).
+ */
+export function contactLogPublicTextForReport(log: {
+  public_outcome?: string | null;
+  outcome?: string | null;
+  notes?: string | null;
+}): string {
+  return contactLogDisplayText({
+    public_outcome: log.public_outcome,
+    outcome: log.outcome,
+    notes: null,
+  });
+}
+
+/**
+ * Body lines contributed by one contact log on a monthly services narrative.
+ * Internal notes are never included.
+ */
+export function contactLogNarrativeBodyLinesForReport(opts: {
+  whenLabel: string;
+  public_outcome?: string | null;
+  outcome?: string | null;
+  notes?: string | null;
+  billedHours: number | null;
+}): string[] {
+  const outcome = contactLogPublicTextForReport(opts) || "Contact";
+  return [formatContactLogNarrativeLine(opts.whenLabel, outcome, opts.billedHours)];
+}
+
 export function monthYearLabelForReport(monthKey: string): string {
   const match = /^(\d{4})-(\d{2})$/.exec(monthKey.trim());
   if (!match) return monthKey.trim();
@@ -344,21 +375,14 @@ export async function buildJobDevelopmentFromContactLogs(
 
   for (const { log, serviceDateYmd, billedHours, isDirect } of prepared.logs) {
     const when = formatReportDateFromYmd(serviceDateYmd);
-    const outcome =
-      contactLogDisplayText({
-        public_outcome: log.public_outcome as string | null | undefined,
-        outcome: log.outcome as string | null | undefined,
-        notes: null,
-      }) || "Contact";
+    const outcome = contactLogPublicTextForReport(log) || "Contact";
     bodyLines.push(formatContactLogNarrativeLine(when, outcome, billedHours));
     hourValues.push(billedHours);
     if (billedHours != null && billedHours > 0) {
       classified.push({ hours: billedHours, isDirect });
     }
-    const internal = (log.notes as string | null)?.trim();
-    if (internal) {
-      bodyLines.push(internal);
-    }
+    // Never append contact_logs.notes — that column is ES-only internal notes
+    // and must not appear on GVRA / JTSG / TN monthly report narratives.
     bodyLines.push("");
   }
 
@@ -440,13 +464,7 @@ export async function buildJobDevelopmentContactRows(
   }
 
   for (const { log, serviceDateYmd } of prepared?.logs ?? []) {
-    const outcome = contactLogDisplayText({
-      public_outcome: log.public_outcome as string | null | undefined,
-      outcome: log.outcome as string | null | undefined,
-      notes: null,
-    });
-    const notes = (log.notes as string | null)?.trim() ?? "";
-    const results = [outcome, notes].filter(Boolean).join(" — ");
+    const results = contactLogPublicTextForReport(log);
     if (!results) continue;
     rows.push({
       rdate: serviceDateYmd,

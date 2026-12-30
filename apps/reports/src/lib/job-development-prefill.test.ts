@@ -3,6 +3,8 @@ import { describe, it } from "node:test";
 import {
   assembleContactLogMonthNarrative,
   billedHoursForContactLogTimeEntry,
+  contactLogNarrativeBodyLinesForReport,
+  contactLogPublicTextForReport,
   effectiveContactLogServiceDateYmd,
   formatContactLogNarrativeLine,
   formatMonthlyBilledHoursTotalLine,
@@ -91,6 +93,71 @@ describe("formatContactLogNarrativeLine", () => {
       formatContactLogNarrativeLine("Nov 3, 2026", "Note only", null),
       "Nov 3, 2026 — Note only"
     );
+  });
+});
+
+describe("GVRA report contact log text excludes internal notes", () => {
+  it("uses public progress notes and ignores contact_logs.notes", () => {
+    assert.equal(
+      contactLogPublicTextForReport({
+        public_outcome: "Met with employer about openings",
+        notes: "INTERNAL: salary discussion — do not share",
+        outcome: null,
+      }),
+      "Met with employer about openings"
+    );
+  });
+
+  it("falls back to legacy outcome but never to internal notes", () => {
+    assert.equal(
+      contactLogPublicTextForReport({
+        public_outcome: null,
+        outcome: "Legacy public outcome",
+        notes: "staff-only detail",
+      }),
+      "Legacy public outcome"
+    );
+    assert.equal(
+      contactLogPublicTextForReport({
+        public_outcome: null,
+        outcome: null,
+        notes: "staff-only detail",
+      }),
+      ""
+    );
+  });
+
+  it("builds monthly narrative body lines without internal notes", () => {
+    const lines = contactLogNarrativeBodyLinesForReport({
+      whenLabel: "Nov 3, 2026",
+      public_outcome: "Job development outreach",
+      notes: "INTERNAL: client preference about night shift",
+      billedHours: 1.5,
+    });
+    assert.deepEqual(lines, [
+      "Nov 3, 2026 — Job development outreach (1.5 billed hrs)",
+    ]);
+    assert.equal(
+      lines.some((line) => /INTERNAL|night shift/i.test(line)),
+      false
+    );
+  });
+
+  it("still includes regular progress notes in the assembled month narrative", () => {
+    const bodyLines = contactLogNarrativeBodyLinesForReport({
+      whenLabel: "Nov 1, 2026",
+      public_outcome: "Coaching on interview prep",
+      notes: "do not export this",
+      billedHours: 1,
+    });
+    const text = assembleContactLogMonthNarrative({
+      monthKey: "2026-11",
+      bodyLines,
+      contactLogHoursSum: 1,
+      gvraReportingIncluded: false,
+    });
+    assert.match(text, /Coaching on interview prep/);
+    assert.doesNotMatch(text, /do not export this/);
   });
 });
 

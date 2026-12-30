@@ -16,7 +16,9 @@ import {
   intakeStatusLabel,
   referralStageLabel,
 } from "./referral-labels";
+import { resolveDefaultClientSupervisorUserId } from "./default-client-supervisor";
 import {
+  canAssignAsClientSupervisor,
   isAdminTierRole,
   isHospitalitySpecialistRole,
 } from "./roles";
@@ -897,6 +899,8 @@ export async function createPublicReferral(
     .filter((d) => d.archived_at)
     .sort((a, b) => String(b.archived_at).localeCompare(String(a.archived_at)))[0];
 
+  const defaultSupervisorId = await resolveDefaultClientSupervisorUserId(admin);
+
   const patch: Record<string, unknown> = {
     intake_status: "new_referral",
     ...(closedPrior ? { prior_client_id: closedPrior.id } : {}),
@@ -916,11 +920,21 @@ export async function createPublicReferral(
     home_city: addr.city,
     home_state: addr.state ?? (state === "GA" || state === "TN" ? state : null),
     home_zip: addr.zip,
+    ...(defaultSupervisorId ? { supervisor_user_id: defaultSupervisorId } : {}),
   };
 
   let { error: patchErr } = await admin.from("clients").update(patch).eq("id", created.id);
   if (patchErr?.message.includes("prior_client_id") && patch.prior_client_id) {
     delete patch.prior_client_id;
+    const retry = await admin.from("clients").update(patch).eq("id", created.id);
+    patchErr = retry.error;
+  }
+  if (
+    patchErr &&
+    patch.supervisor_user_id &&
+    /supervisor_user_id|does not exist|Could not find the '|schema cache/i.test(patchErr.message)
+  ) {
+    delete patch.supervisor_user_id;
     const retry = await admin.from("clients").update(patch).eq("id", created.id);
     patchErr = retry.error;
   }
@@ -1117,8 +1131,10 @@ export async function activateReferralToFirstStage(
   }
 ): Promise<{ ok: true } | { error: string }> {
   const clientSelectWithAuth =
-    "id, full_name, contact_email, intake_status, authorization_number, authorized_hours, authorization_end_date, current_service_id, current_stage_id, office_id, counselor_id, referred_at, created_at";
+    "id, full_name, contact_email, intake_status, authorization_number, authorized_hours, authorization_end_date, current_service_id, current_stage_id, office_id, counselor_id, supervisor_user_id, referred_at, created_at";
   const clientSelectCore =
+    "id, full_name, contact_email, intake_status, authorization_number, current_service_id, current_stage_id, office_id, counselor_id, supervisor_user_id, referred_at, created_at";
+  const clientSelectLegacy =
     "id, full_name, contact_email, intake_status, authorization_number, current_service_id, current_stage_id, office_id, counselor_id, referred_at, created_at";
   let clientLoad = await admin
     .from("clients")
@@ -1134,6 +1150,16 @@ export async function activateReferralToFirstStage(
     clientLoad = await admin
       .from("clients")
       .select(clientSelectCore)
+      .eq("id", opts.clientId)
+      .maybeSingle();
+  }
+  if (
+    clientLoad.error &&
+    /supervisor_user_id|does not exist|Could not find the '|schema cache/i.test(clientLoad.error.message)
+  ) {
+    clientLoad = await admin
+      .from("clients")
+      .select(clientSelectLegacy)
       .eq("id", opts.clientId)
       .maybeSingle();
   }
@@ -1191,16 +1217,21 @@ export async function activateReferralToFirstStage(
     assigneeRole = (assigneeProfile?.role as string | null) ?? null;
     assigneeName = (assigneeProfile?.full_name as string | null)?.trim() || assigneeUserId;
 
-    const supervisorId = await resolveSupervisorUserIdForFieldSpecialist(
-      admin,
-      assigneeUserId,
-      client.office_id as string | null
-    );
-    if (supervisorId) {
-      await admin
-        .from("clients")
-        .update({ supervisor_user_id: supervisorId })
-        .eq("id", opts.clientId);
+    const existingSupervisorId =
+      ((client as { supervisor_user_id?: string | null }).supervisor_user_id ?? "").trim() ||
+      null;
+    if (!existingSupervisorId) {
+      const supervisorId = await resolveSupervisorUserIdForFieldSpecialist(
+        admin,
+        assigneeUserId,
+        client.office_id as string | null
+      );
+      if (supervisorId) {
+        await admin
+          .from("clients")
+          .update({ supervisor_user_id: supervisorId })
+          .eq("id", opts.clientId);
+      }
     }
   }
 
@@ -1778,6 +1809,8 @@ export async function createReferralFromPriorEnrollment(
         home_zip: addr.zip,
       };
 
+  const defaultSupervisorId = await resolveDefaultClientSupervisorUserId(admin);
+
   const patch: Record<string, unknown> = {
     intake_status: "new_referral",
     intake_status_changed_at: nowIso,
@@ -1792,11 +1825,21 @@ export async function createReferralFromPriorEnrollment(
       (demographicsPatch.home_state as string | null) ??
       addr.state ??
       (state === "GA" || state === "TN" ? state : null),
+    ...(defaultSupervisorId ? { supervisor_user_id: defaultSupervisorId } : {}),
   };
 
   let { error: patchErr } = await admin.from("clients").update(patch).eq("id", created.id);
   if (patchErr?.message.includes("prior_client_id")) {
     delete patch.prior_client_id;
+    const retry = await admin.from("clients").update(patch).eq("id", created.id);
+    patchErr = retry.error;
+  }
+  if (
+    patchErr &&
+    patch.supervisor_user_id &&
+    /supervisor_user_id|does not exist|Could not find the '|schema cache/i.test(patchErr.message)
+  ) {
+    delete patch.supervisor_user_id;
     const retry = await admin.from("clients").update(patch).eq("id", created.id);
     patchErr = retry.error;
   }
@@ -2240,10 +2283,9 @@ export async function updateReferralClientInfo(
         .from("profiles")
         .select("id, role")
         .eq("id", supervisorId)
-        .eq("role", "supervisor")
         .eq("is_active", true)
         .maybeSingle();
-      if (!supervisor) {
+      if (!supervisor || !canAssignAsClientSupervisor(supervisor.role as string)) {
         return { error: "Supervisor not found" };
       }
       update.supervisor_user_id = supervisorId;

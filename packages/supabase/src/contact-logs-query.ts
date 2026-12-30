@@ -16,9 +16,14 @@ export type ContactLogContentFields = {
   outcome?: string | null;
 };
 
-/** Counselor-visible / VPR copy text from a contact log row. */
+/**
+ * Counselor-visible / VPR / GVRA-facing copy text from a contact log row.
+ * Never uses `notes` — that column is ES-only internal notes.
+ */
 export function contactLogDisplayText(row: ContactLogContentFields): string {
-  return (row.public_outcome ?? row.notes ?? row.outcome ?? "").trim();
+  const publicText = (row.public_outcome ?? "").trim();
+  if (publicText) return publicText;
+  return (row.outcome ?? "").trim();
 }
 
 function isMissingColumnError(message: string): boolean {

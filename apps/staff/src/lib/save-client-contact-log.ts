@@ -69,9 +69,12 @@ async function clientFkIds(
   return clientRow ? buildClientActivityInsertFkIds(clientRow) : [clientId];
 }
 
-function narrativeForContactTime(outcome: string, internalNotes: string): string {
-  const combined =
-    [outcome.trim(), internalNotes.trim()].filter(Boolean).join(" — ") || outcome.trim();
+/**
+ * Time-entry narrative for GVRA-facing / export paths.
+ * Uses counselor-visible notes only — never internal ES notes.
+ */
+function narrativeForContactTime(outcome: string): string {
+  const combined = outcome.trim();
   if (combined.length >= 10) {
     return combined;
   }
@@ -292,7 +295,7 @@ export async function saveClientContactLog(
 
   if (!skipTime && input.time?.activityTypeId && input.time.durationMinutes > 0) {
     try {
-      const narrative = narrativeForContactTime(outcome, input.internalNotes);
+      const narrative = narrativeForContactTime(outcome);
       await insertEsTimeEntry(admin, {
         esUserId: userId,
         clientId: input.clientId,
