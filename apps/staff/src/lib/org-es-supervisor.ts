@@ -1,19 +1,17 @@
 import type { createServiceRoleClient } from "@wayfinder/supabase/admin-server";
-import { resolveAuthUserIdByEmail } from "@wayfinder/supabase";
+import { resolveDefaultClientSupervisorUserId } from "@wayfinder/supabase/default-client-supervisor";
 import { isEsRole } from "@wayfinder/supabase/roles";
 
 type AdminClient = ReturnType<typeof createServiceRoleClient>;
 
-/** Org-wide Employment Specialist supervisor (CEO admin). */
-export const ORG_ES_SUPERVISOR_EMAIL = "ryan.herrington@thejoshuatree.org";
-
+/** Org-wide Employment Specialist supervisor: active vocational director by role. */
 export async function resolveOrgEsSupervisorUserId(
   admin: AdminClient
 ): Promise<string | null> {
-  return resolveAuthUserIdByEmail(admin, ORG_ES_SUPERVISOR_EMAIL.trim().toLowerCase());
+  return resolveDefaultClientSupervisorUserId(admin);
 }
 
-/** Link one active ES to Ryan; no-op for other roles or missing supervisor account. */
+/** Link one active ES to the vocational director; no-op for other roles or missing director. */
 export async function ensureOrgEsSupervisorAssignment(
   admin: AdminClient,
   esUserId: string

@@ -7,6 +7,7 @@ import {
   loadClientIdByContactEmail,
 } from "./client-name-dedupe";
 import { resolveAuthUserIdByEmail } from "./link-client-auth";
+import { ensureClientDefaultSupervisor } from "./default-client-supervisor";
 import { recordEsAssignmentChangedEvent } from "./es-assignment-audit";
 import { recordEsClientAssignmentEvent } from "./es-client-assignment-events";
 
@@ -141,6 +142,8 @@ export async function createClientAccount(
         await admin.from("clients").delete().eq("id", clientResult.id);
         return { error: assignErr };
       }
+    } else {
+      await ensureClientDefaultSupervisor(admin, clientResult.id);
     }
 
     return { clientId: clientResult.id };
@@ -184,6 +187,8 @@ export async function createClientAccount(
       }
       return { error: assignErr };
     }
+  } else {
+    await ensureClientDefaultSupervisor(admin, clientResult.id);
   }
 
   return { clientId: clientResult.id };
@@ -242,6 +247,7 @@ async function assignEsOnCreate(
     afterEsUserId: esId,
     source: opts.source,
   });
+  await ensureClientDefaultSupervisor(admin, opts.clientId);
   return null;
 }
 

@@ -16,6 +16,7 @@ import {
   caseloadAssigneeMutationGates,
   isCaseloadAssigneeRole,
 } from "@/lib/caseload-assignee";
+import { ensureClientDefaultSupervisor } from "@wayfinder/supabase/default-client-supervisor";
 import { recordEsAssignmentChangedEvent } from "@wayfinder/supabase/es-assignment-audit";
 import { recordEsClientAssignmentEvent } from "@wayfinder/supabase/es-client-assignment-events";
 import {
@@ -290,6 +291,7 @@ export async function POST(request: NextRequest) {
         actorUserId: user.id,
         source: "portal_assignments",
       });
+      await ensureClientDefaultSupervisor(admin, body.client_id);
       const { healReferralPipelineMarkersForClient } = await import(
         "@wayfinder/supabase/referral-intake"
       );

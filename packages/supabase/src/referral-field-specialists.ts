@@ -5,6 +5,11 @@ import {
   isCaseloadAssigneeRole,
   type CaseloadAssigneeRole,
 } from "./caseload-assignee";
+import {
+  ensureClientDefaultSupervisor,
+  resolveClientSupervisorFromCandidates,
+  resolveDefaultClientSupervisorUserId,
+} from "./default-client-supervisor";
 import { recordEsAssignmentChangedEvent } from "./es-assignment-audit";
 import { recordEsClientAssignmentEvent } from "./es-client-assignment-events";
 
@@ -110,7 +115,11 @@ export async function loadDirectReferralAssignEnabled(admin: SupabaseClient): Pr
   return data?.direct_referral_assign_enabled === true;
 }
 
-/** Prefer client's office supervisor link, then any active supervisor on supervisor_es_assignments. */
+/**
+ * Resolve a supervisor for display / fallback when clients.supervisor_user_id is empty.
+ * Accepts linked users with role supervisor or vocational_director (office-preferred),
+ * then falls back to the active vocational director by role.
+ */
 export async function resolveSupervisorUserIdForFieldSpecialist(
   admin: SupabaseClient,
   fieldSpecialistUserId: string,
@@ -124,34 +133,43 @@ export async function resolveSupervisorUserIdForFieldSpecialist(
   const supervisorIds = [
     ...new Set((links ?? []).map((r) => r.supervisor_user_id as string).filter(Boolean)),
   ];
-  if (supervisorIds.length === 0) return null;
 
-  const { data: profiles } = await admin
-    .from("profiles")
-    .select("id, role, is_active")
-    .in("id", supervisorIds);
+  const linkedProfiles =
+    supervisorIds.length === 0
+      ? []
+      : (
+          (
+            await admin
+              .from("profiles")
+              .select("id, role, is_active")
+              .in("id", supervisorIds)
+          ).data ?? []
+        ).map((p) => ({
+          id: p.id as string,
+          role: p.role as string | null,
+          is_active: p.is_active as boolean | null | undefined,
+        }));
 
-  const activeSupervisors = (profiles ?? []).filter(
-    (p) => p.role === "supervisor" && p.is_active !== false
-  );
-  if (activeSupervisors.length === 0) return null;
-
+  let preferredUserIds: string[] = [];
   const officeId = (clientOfficeId ?? "").trim();
-  if (officeId) {
+  if (officeId && linkedProfiles.length > 0) {
     const { data: officeLinks } = await admin
       .from("staff_office_assignments")
       .select("user_id")
       .eq("office_id", officeId)
       .in(
         "user_id",
-        activeSupervisors.map((p) => p.id as string)
+        linkedProfiles.map((p) => p.id)
       );
-    const inOffice = (officeLinks ?? []).map((r) => r.user_id as string);
-    if (inOffice.length === 1) return inOffice[0]!;
-    if (inOffice.length > 1) return inOffice[0]!;
+    preferredUserIds = (officeLinks ?? []).map((r) => r.user_id as string);
   }
 
-  return activeSupervisors[0]!.id as string;
+  const defaultVocationalDirectorId = await resolveDefaultClientSupervisorUserId(admin);
+  return resolveClientSupervisorFromCandidates({
+    linkedProfiles,
+    preferredUserIds,
+    defaultVocationalDirectorId,
+  });
 }
 
 export function fieldSpecialistRoleLabel(role: string | null | undefined): "ES" | "TS" {
@@ -188,7 +206,7 @@ export async function assignReferralFieldSpecialist(
 
   const { data: client } = await admin
     .from("clients")
-    .select("office_id")
+    .select("id")
     .eq("id", opts.clientId)
     .maybeSingle();
   if (!client) return { error: "Client not found" };
@@ -232,21 +250,8 @@ export async function assignReferralFieldSpecialist(
     .update({ current_es_user_id: specialistId })
     .eq("client_id", opts.clientId);
 
-  const supervisorId = await resolveSupervisorUserIdForFieldSpecialist(
-    admin,
-    specialistId,
-    client.office_id as string | null
-  );
-
-  if (supervisorId) {
-    const { error: supErr } = await admin
-      .from("clients")
-      .update({ supervisor_user_id: supervisorId, last_activity_at: new Date().toISOString() })
-      .eq("id", opts.clientId);
-    if (supErr && !/supervisor_user_id|does not exist|schema cache/i.test(supErr.message)) {
-      return { error: supErr.message };
-    }
-  }
+  // Default to the active vocational director when unset; never overwrite.
+  const supervisorId = await ensureClientDefaultSupervisor(admin, opts.clientId);
 
   await admin.from("client_intake_events").insert({
     client_id: opts.clientId,

@@ -104,7 +104,7 @@ export async function loadHospitalityIntakeOptions(admin: Admin): Promise<{
   const supervisors = supervisorIds
     .map((id) => ({
       id,
-      name: nameById.get(id) ?? "Supervisor",
+      name: nameById.get(id) ?? "Team member",
       primaryOfficeId: primaryOfficeByUser.get(id) ?? null,
       role: supervisorRoleById.get(id) ?? "supervisor",
     }))

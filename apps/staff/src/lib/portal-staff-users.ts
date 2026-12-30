@@ -1,4 +1,7 @@
 import type { createServiceRoleClient } from "@wayfinder/supabase/admin-server";
+import {
+  ensureClientDefaultSupervisor,
+} from "@wayfinder/supabase/default-client-supervisor";
 import { recordEsAssignmentChangedEvent } from "@wayfinder/supabase/es-assignment-audit";
 import { recordEsClientAssignmentEvent } from "@wayfinder/supabase/es-client-assignment-events";
 import { getSupabaseUrl, resolveAuthUserIdByEmail } from "@wayfinder/supabase";
@@ -6,6 +9,7 @@ import {
   COUNSELOR_NO_REFERRAL_EMAIL_MESSAGE,
   evaluateCounselorPortalLoginGate,
 } from "@wayfinder/supabase";
+import { canAssignAsClientSupervisor } from "@wayfinder/supabase/roles";
 import { findExactNormalizedCounselor } from "@wayfinder/supabase/counselor-dedupe";
 import { counselorLoginNotRegisteredMessage } from "@wayfinder/supabase/error-log";
 
@@ -793,7 +797,8 @@ async function isActiveSupervisor(admin: AdminClient, userId: string): Promise<b
     .select("role, is_active")
     .eq("id", userId)
     .maybeSingle();
-  return data?.role === "supervisor" && data.is_active !== false;
+  if (!data || data.is_active === false) return false;
+  return canAssignAsClientSupervisor(data.role as string | null);
 }
 
 /** Assign (or reassign) a client caseload row and message routing to one staff user. */
@@ -842,6 +847,8 @@ export async function assignClientCaseload(
     .update({ current_es_user_id: esUserId })
     .eq("client_id", clientId);
   if (threadErr) throw new Error(threadErr.message);
+
+  await ensureClientDefaultSupervisor(admin, clientId);
 }
 
 async function resolveSupervisorForClient(

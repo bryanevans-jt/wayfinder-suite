@@ -147,13 +147,14 @@ export function HospitalityStartClientPanel({
       <div>
         <h3 className="text-sm font-semibold text-brand-black">Start Client</h3>
         <p className="mt-1 text-sm text-brand-black/65">
-          Assign a supervisor, counselor, and Employment Specialist. Office defaults to the
-          counselor’s office (or the supervisor’s) and can still be changed.
+          Assign a supervisor, counselor, and Employment Specialist. New clients default to the
+          Director of Vocational Services. Office defaults to the counselor’s office (or the
+          supervisor’s) and can still be changed.
         </p>
       </div>
 
       <label className="block text-sm">
-        <span className="font-medium">Search supervisors</span>
+        <span className="font-medium">Search team members</span>
         <input
           className="mt-1 w-full rounded-lg border border-neutral-200 px-3 py-2"
           value={supervisorQuery}
@@ -169,7 +170,7 @@ export function HospitalityStartClientPanel({
           value={supervisorUserId}
           onChange={(e) => pickSupervisor(e.target.value)}
         >
-          <option value="">Select a supervisor</option>
+          <option value="">Select a team member</option>
           {supervisorOptions.map((s) => (
             <option key={s.id} value={s.id}>
               {caseloadAssigneePickerLabel(s.name, s.role)}

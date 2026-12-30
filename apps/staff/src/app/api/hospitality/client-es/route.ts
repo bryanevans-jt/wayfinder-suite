@@ -1,4 +1,5 @@
 import { createServiceRoleClient } from "@wayfinder/supabase/admin-server";
+import { ensureClientDefaultSupervisor } from "@wayfinder/supabase/default-client-supervisor";
 import { recordEsAssignmentChangedEvent } from "@wayfinder/supabase/es-assignment-audit";
 import { recordEsClientAssignmentEvent } from "@wayfinder/supabase/es-client-assignment-events";
 import { getAppSession, assertNotPreviewMutation } from "@wayfinder/supabase/preview-server";
@@ -138,6 +139,7 @@ export async function PATCH(request: Request) {
       actorUserId: session.effectiveUserId,
       source: "hospitality_client_es",
     });
+    await ensureClientDefaultSupervisor(admin, clientId);
   }
 
   await recordEsAssignmentChangedEvent(admin, {

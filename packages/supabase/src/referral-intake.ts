@@ -16,17 +16,21 @@ import {
   intakeStatusLabel,
   referralStageLabel,
 } from "./referral-labels";
-import { resolveDefaultClientSupervisorUserId } from "./default-client-supervisor";
+import {
+  ensureClientDefaultSupervisor,
+  resolveDefaultClientSupervisorUserId,
+} from "./default-client-supervisor";
 import {
   canAssignAsClientSupervisor,
   isAdminTierRole,
   isHospitalitySpecialistRole,
+  isVocationalDirectorRole,
 } from "./roles";
+import { isCaseloadAssigneeRole } from "./caseload-assignee";
 import {
   assignReferralFieldSpecialist,
   fieldSpecialistRoleLabel,
   loadDirectReferralAssignEnabled,
-  resolveSupervisorUserIdForFieldSpecialist,
 } from "./referral-field-specialists";
 import { recordEsAssignmentChangedEvent } from "./es-assignment-audit";
 import { recordEsClientAssignmentEvent } from "./es-client-assignment-events";
@@ -1217,22 +1221,7 @@ export async function activateReferralToFirstStage(
     assigneeRole = (assigneeProfile?.role as string | null) ?? null;
     assigneeName = (assigneeProfile?.full_name as string | null)?.trim() || assigneeUserId;
 
-    const existingSupervisorId =
-      ((client as { supervisor_user_id?: string | null }).supervisor_user_id ?? "").trim() ||
-      null;
-    if (!existingSupervisorId) {
-      const supervisorId = await resolveSupervisorUserIdForFieldSpecialist(
-        admin,
-        assigneeUserId,
-        client.office_id as string | null
-      );
-      if (supervisorId) {
-        await admin
-          .from("clients")
-          .update({ supervisor_user_id: supervisorId })
-          .eq("id", opts.clientId);
-      }
-    }
+    await ensureClientDefaultSupervisor(admin, opts.clientId);
   }
 
   const nowIso = new Date().toISOString();
@@ -2296,15 +2285,21 @@ export async function updateReferralClientInfo(
         .eq("user_id", supervisorId)
         .limit(1);
       const supervisorOfficeId = (offices?.[0]?.office_id as string | undefined) ?? null;
+      const directorSkipOfficeRequirement = isVocationalDirectorRole(
+        supervisor.role as string | null
+      );
       // Only auto-fill office when the caller did not send an officeId.
+      // Vocational directors may supervise org-wide without a staff office link.
       if (p.officeId === undefined) {
         if (supervisorOfficeId) {
           update.office_id = supervisorOfficeId;
-        } else {
+        } else if (!directorSkipOfficeRequirement) {
           return { error: "That supervisor has no office assigned" };
         }
       } else if (!(p.officeId ?? "").trim() && !supervisorOfficeId) {
-        return { error: "That supervisor has no office assigned" };
+        if (!directorSkipOfficeRequirement) {
+          return { error: "That supervisor has no office assigned" };
+        }
       } else if (!(p.officeId ?? "").trim() && supervisorOfficeId) {
         update.office_id = supervisorOfficeId;
       }
@@ -2414,9 +2409,10 @@ export async function updateReferralClientInfo(
           return { error: "Employment Specialist not found" };
         }
         const esRole = String(esProfile.role ?? "").toLowerCase();
-        if (esRole !== "es" && esRole !== "transition_specialist" && esRole !== "supervisor") {
+        if (!isCaseloadAssigneeRole(esRole)) {
           return {
-            error: "Caseload can only be assigned to an ES, Transition Specialist, or supervisor.",
+            error:
+              "Caseload can only be assigned to an ES, Transition Specialist, supervisor, or vocational director.",
           };
         }
       }
@@ -2447,6 +2443,7 @@ export async function updateReferralClientInfo(
           actorUserId: opts.actorUserId,
           source: "referral_intake",
         });
+        await ensureClientDefaultSupervisor(admin, opts.clientId);
       }
 
       await recordEsAssignmentChangedEvent(admin, {
